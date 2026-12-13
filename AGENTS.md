@@ -1,3 +1,36 @@
+# Chat
+
+A chat app for any OpenAI-compatible model server (Ollama, LM Studio, llama.cpp, OpenAI). One
+Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
+(chat.romellogoodman.com, on Vercel) and the page inside a macOS Electron app (`desktop/`).
+
+## Map
+
+- `src/components/chat/chat-app.tsx` — the whole screen: sidebar, thread, composer, settings; `respond` (line 79) streams a reply into a chat
+- `src/lib/store.ts` — chats and settings in localStorage via `useSyncExternalStore`; no database, no accounts
+- `src/lib/client.ts` — picks the route for a request: through `/api/*` or straight from the browser (`streamChat`, line 39)
+- `src/lib/openai.ts` — OpenAI wire format shared by browser and server: SSE parsing (`readChatStream`), model lists, errors
+- `src/app/api/{chat,models,health}` — the forwarding proxy; `src/lib/proxy.ts:4` turns it off on Vercel, because there it would be an open proxy
+- `desktop/` — Electron shell with its own `package.json`
+
+## More docs
+
+- `agent_docs/desktop.md` — how the Electron shell starts the server, builds, installs and draws its icon
+
+## Rules that hold everywhere
+
+- The web and desktop apps are the same page. Desktop-only behavior goes behind `window.chatAppDesktop` / `html[data-desktop]` (set in `src/app/layout.tsx:24`), never in a fork of a component.
+- `cacheComponents` is on: no `export const dynamic`; keep `new Date()`/`Date.now()` out of render paths that prerender (see the guard in `groupChats`, `src/components/chat/sidebar.tsx`).
+- shadcn here is the `base-nova` style on Base UI, not Radix: use `render={...}` rather than `asChild`, and menu labels need a group.
+
+## Verify a change
+
+```sh
+npx tsc --noEmit && npm run lint && npm run build
+```
+
+There are no tests yet. For UI changes, run `npm run dev` and use the app against a local model server (LM Studio on :1234 or Ollama on :11434).
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
