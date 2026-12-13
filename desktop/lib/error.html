@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Chat</title>
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: #fff; color: #171717; display: grid; place-items: center; padding: 0 48px;
+        font: 14px/1.6 -apple-system, system-ui, sans-serif; -webkit-app-region: drag;
+      }
+      p { max-width: 520px; } code { user-select: text; }
+      @media (prefers-color-scheme: dark) { body { background: #0a0a0a; color: #e5e5e5; } }
+    </style>
+  </head>
+  <body><p>The chat server couldn't start.<br /><code id="m"></code></p></body>
+</html>

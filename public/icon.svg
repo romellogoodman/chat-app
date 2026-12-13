@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5BF675"/>
+      <stop offset="1" stop-color="#0CBD2A"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: 824px rounded square inside the 1024 canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- the message bubble, with a tail at lower left -->
+  <path fill="#fff" d="M512 268c-166 0-300 104-300 232 0 70 40 133 104 176-4 38-22 76-56 108 62 2 116-20 152-52 32 8 66 12 100 12 166 0 300-104 300-232S678 268 512 268z"/>
+</svg>

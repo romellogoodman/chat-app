@@ -1,0 +1,19 @@
+{
+  "name": "chat-app-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Electron shell around chat-app's Next.js server",
+  "author": "Romello Goodman",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "icons": "node scripts/make-icons.mjs",
+    "build:mac": "node scripts/write-checkout.mjs && npm --prefix .. run build && electron-builder --mac --dir",
+    "install:mac": "npm run build:mac && node scripts/install-mac.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.15.3"
+  }
+}

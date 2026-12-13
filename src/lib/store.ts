@@ -1,0 +1,84 @@
+"use client";
+// Chats and settings live in localStorage, so the hosted site and the desktop app work the same
+// way with no database. The desktop app always serves on the same port, so its origin (and so its
+// storage) stays put between launches.
+import { useSyncExternalStore } from "react";
+import { DEFAULT_SETTINGS, type Chat, type Settings } from "./types";
+
+const CHATS_KEY = "chat-app:chats";
+const SETTINGS_KEY = "chat-app:settings";
+
+type State = { chats: Chat[]; settings: Settings; loaded: boolean };
+
+let state: State = { chats: [], settings: DEFAULT_SETTINGS, loaded: false };
+const listeners = new Set<() => void>();
+const SERVER_STATE: State = state;
+
+function load() {
+  if (state.loaded || typeof window === "undefined") return;
+  let chats: Chat[] = [];
+  let settings = DEFAULT_SETTINGS;
+  try {
+    chats = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
+  } catch {}
+  try {
+    settings = { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+  } catch {}
+  state = { chats, settings, loaded: true };
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function persist() {
+  // Streaming updates arrive many times a second; write at most every 300ms.
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  }, 300);
+}
+
+function set(next: Partial<State>) {
+  state = { ...state, ...next };
+  persist();
+  listeners.forEach((l) => l());
+}
+
+export function useStore() {
+  return useSyncExternalStore(
+    (l) => {
+      load();
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => {
+      load();
+      return state;
+    },
+    () => SERVER_STATE,
+  );
+}
+
+export function getState() {
+  load();
+  return state;
+}
+
+export const actions = {
+  setSettings(patch: Partial<Settings>) {
+    set({ settings: { ...getState().settings, ...patch } });
+  },
+  upsertChat(chat: Chat) {
+    const chats = getState().chats.filter((c) => c.id !== chat.id);
+    set({ chats: [chat, ...chats].sort((a, b) => b.updatedAt - a.updatedAt) });
+  },
+  updateChat(id: string, fn: (chat: Chat) => Chat) {
+    set({ chats: getState().chats.map((c) => (c.id === id ? fn(c) : c)) });
+  },
+  deleteChat(id: string) {
+    set({ chats: getState().chats.filter((c) => c.id !== id) });
+  },
+};
+
+export function uid() {
+  return crypto.randomUUID();
+}

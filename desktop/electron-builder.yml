@@ -1,0 +1,22 @@
+# The macOS .app only: a shell around the chat-app checkout it was built from (checkout.json).
+# `npm run build:mac` → dist/mac*/Chat.app; `npm run install:mac` moves it into /Applications.
+# No dmg, no signing, no notarizing, no publishing.
+appId: com.romellogoodman.chat
+productName: Chat
+directories:
+  buildResources: build
+  output: dist
+files:
+  - package.json
+  - main.mjs
+  - preload.cjs
+  - lib/**
+  - checkout.json
+mac:
+  target: dir
+  icon: build/icon.icns
+  category: public.app-category.productivity
+  identity: null
+  notarize: false
+npmRebuild: false
+publish: null
