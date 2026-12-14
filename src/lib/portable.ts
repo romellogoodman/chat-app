@@ -2,6 +2,7 @@
 // One file moves chats between the website, the desktop app, another computer or a backup.
 // No settings and never an API key: a file is something people send each other.
 import { z } from "zod";
+import { agentFromFile, interruptRun } from "./agent-runs";
 import { historyText } from "./gen-ui/parts";
 import type { Chat } from "./types";
 
@@ -104,7 +105,7 @@ export function parseChatsFile(text: string): ParsedChats {
   const damaged: ParsedChats["damaged"] = [];
   head.data.chats.forEach((raw, i) => {
     const parsed = chat.safeParse(raw);
-    if (parsed.success) chats.push(parsed.data as unknown as Chat);
+    if (parsed.success) chats.push(fromFile(parsed.data as unknown as Chat));
     else {
       const title = (raw as { title?: unknown } | null)?.title;
       damaged.push({
@@ -114,6 +115,12 @@ export function parseChatsFile(text: string): ParsedChats {
     }
   });
   return { chats, damaged };
+}
+
+/** Agent chats arrive settled and without the sender's permissions (src/lib/agent-runs.ts). */
+function fromFile(c: Chat): Chat {
+  if (!c.agent && !c.messages.some((m) => m.steps || m.run)) return c;
+  return { ...c, ...(c.agent && { agent: agentFromFile(c.agent) }), messages: c.messages.map(interruptRun) };
 }
 
 function describe(error: z.ZodError) {

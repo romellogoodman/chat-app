@@ -7,6 +7,7 @@ import type { AgentAnswer, AgentEvent } from "../../desktop/bridge";
 import { fillPrompt } from "./prompts";
 import { actions, getState, uid } from "./store";
 import { contextLength } from "./context";
+import { interruptRun, unsettled } from "./agent-runs";
 import { ANTHROPIC_DEFAULT_MODEL, type AgentStep, type ApprovalMode, type Chat, type Message, type Settings } from "./types";
 
 const desktop = () => (typeof window === "undefined" ? undefined : window.chatAppDesktop);
@@ -227,26 +228,6 @@ export function listenForAgents() {
   subscribed = true;
   desktop()?.onAgentEvent?.(({ chatId, event }) => handleAgentEvent(chatId, event));
   void settleStaleRuns();
-}
-
-/** A message whose run never settled: steps still going or waiting, and no end recorded. */
-function unsettled(m: Message) {
-  return (
-    m.role === "assistant" &&
-    Boolean(m.run || m.steps) &&
-    (m.run?.ms === undefined ||
-      Boolean(m.steps?.some((s) => s.type === "tool" && (s.status === "pending" || s.status === "running" || s.approval))))
-  );
-}
-
-/** Marks a run that was cut off (the app quit, the window closed or reloaded, pi died) as
- *  interrupted: its open tool steps and approval cards can't finish any more. */
-export function interruptRun(m: Message): Message {
-  if (!unsettled(m)) return m;
-  const steps = m.steps?.map((s) =>
-    s.type === "tool" && (s.status === "pending" || s.status === "running" || s.approval) ? { ...s, status: "interrupted" as const, approval: undefined } : s,
-  );
-  return { ...m, steps, content: steps ? textOf(steps) || m.content : m.content, run: { startedAt: m.createdAt, ...m.run, interrupted: true } };
 }
 
 /** On load: chats whose last run never settled and whose agent isn't working any more. */
