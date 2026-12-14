@@ -21,7 +21,7 @@ import type { ApprovalMode, Project, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const control =
-  "no-drag flex h-8 items-center gap-1.5 rounded-lg px-[9px] text-sm whitespace-nowrap text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-[15px]";
+  "no-drag flex h-8 min-w-0 shrink items-center gap-1.5 rounded-lg px-[9px] text-sm whitespace-nowrap text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-[15px]";
 
 export function ChatAgentSwitch({ agent, onChange }: { agent: boolean; onChange: (agent: boolean) => void }) {
   const seg = (on: boolean) =>
@@ -55,8 +55,8 @@ export function ModeMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={control}>
-        <Shield /> {MODE_LABELS[mode]}
-        {network && <Globe aria-label="Network allowed" />} <ChevronDown className="!size-3.5" />
+        <Shield className="shrink-0" /> <span className="truncate">{MODE_LABELS[mode]}</span>
+        {network && <Globe aria-label="Network allowed" />} <ChevronDown className="!size-3.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto">
         <DropdownMenuGroup>
@@ -94,7 +94,7 @@ export function FolderChip({ project }: { project: Project }) {
       onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)}
       className={control}
     >
-      <FolderOpen /> <span className="max-w-32 truncate">{project.name}</span>
+      <FolderOpen className="shrink-0" /> <span className="max-w-32 truncate">{project.name}</span>
     </button>
   );
 }

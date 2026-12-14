@@ -65,6 +65,14 @@ function clipPath(p: string, max = 56) {
   return tail.length + 4 >= max ? `…/${parts.at(-1)}` : `${parts[0] || "/"}${parts[0] ? "/" : ""}…/${tail}`;
 }
 
+/** Text (an error, say) with the project folder's absolute path taken out of the paths in it. */
+function inFolder(text: string, folder?: string) {
+  if (!folder) return text;
+  const root = folder.replace(/\/+$/, "");
+  const forms = [...new Set([root, root.replace(/^\/private(?=\/(tmp|var)\/)/, ""), root.startsWith("/tmp/") || root.startsWith("/var/") ? "/private" + root : root])];
+  return forms.reduce((t, f) => t.split(f + "/").join(""), text);
+}
+
 /** A path as people want to read it: relative inside the project's folder, else shortened. */
 export function shortPath(p?: string, folder?: string) {
   if (!p) return "";
@@ -200,9 +208,13 @@ function EditCard({ step }: { step: Tool }) {
               ? step.name === "write"
                 ? "Didn't finish writing"
                 : "Didn't finish editing"
-              : step.name === "write"
-                ? "Wrote"
-                : "Edited"}
+              : failed
+                ? step.name === "write"
+                  ? "Couldn't write"
+                  : "Couldn't edit"
+                : step.name === "write"
+                  ? "Wrote"
+                  : "Edited"}
         </span>
         <span title={str(step.args?.path)} className="min-w-0 flex-1 truncate font-mono text-[13px]">
           {path}
@@ -211,7 +223,9 @@ function EditCard({ step }: { step: Tool }) {
         {patch && !failed && <Counts {...counts} />}
       </div>
       {failed && step.output ? (
-        <p className="border-t border-foreground/6 px-3 py-2 text-[13px] text-red-600 dark:text-red-400">{step.output}</p>
+        <p className="border-t border-foreground/6 px-3 py-2 text-[13px] text-red-600 dark:text-red-400">
+          {inFolder(step.output, ui?.folder)}
+        </p>
       ) : (
         patch && (
           <div className="border-t border-foreground/6 py-1">
@@ -279,7 +293,7 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
         </span>
         {ui.folder && (
           <span title={ui.folder} className="max-w-[40%] shrink-0 truncate text-xs text-faint">
-            in {shortPath(ui.folder)}
+            in {clipPath(tidy(ui.folder), 32)}
           </span>
         )}
       </div>
@@ -305,7 +319,7 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
               type="checkbox"
               checked={ui.network}
               onChange={(e) => setAgentNetwork(ui.chatId, e.target.checked)}
-              className="size-3.5 accent-primary"
+              className="size-3.5 accent-primary dark:scheme-dark"
             />
             <Globe className="size-3.5" /> Allow network
           </label>
