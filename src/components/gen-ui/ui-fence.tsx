@@ -3,16 +3,11 @@
 // shows a skeleton while the fence is open, and stays an ordinary code block if it doesn't fit.
 import { useEffect, useState, type ReactNode } from "react";
 import { parsePartialJson } from "ai";
+import { fenceKey } from "@/lib/gen-ui/parts";
 import { WIDGET_SCHEMAS, type WidgetType } from "@/lib/gen-ui/schemas";
 import { WIDGETS } from "./registry";
+import { WidgetRoot } from "./context";
 import { WidgetSkeleton } from "./widget-frame";
-
-/** A short stable key for a fence's saved state. */
-function hash(text: string) {
-  let h = 0;
-  for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
-  return `ui:${(h >>> 0).toString(36)}`;
-}
 
 function tryParse(text: string): unknown {
   try {
@@ -45,5 +40,9 @@ export function UiFence({ source, incomplete, fallback }: { source: string; inco
   const parsed = schema?.safeParse(input);
   if (!parsed?.success) return fallback;
   const { Component } = WIDGETS[`show_${type}`];
-  return <Component input={parsed.data as never} widgetKey={hash(source)} />;
+  return (
+    <WidgetRoot type={type!} widgetKey={fenceKey(source)}>
+      <Component input={parsed.data as never} widgetKey={fenceKey(source)} />
+    </WidgetRoot>
+  );
 }
