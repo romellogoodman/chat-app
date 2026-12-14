@@ -30,6 +30,7 @@ export function Steps({ input, widgetKey }: { input: StepsInput; widgetKey: stri
             <label className="flex cursor-pointer items-start gap-3 rounded-md py-1.5">
               <Checkbox
                 checked={checked.has(i)}
+                aria-label={s.text}
                 onCheckedChange={(on) => toggle(i, on === true)}
                 className="mt-[3px] flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/50 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground"
               >

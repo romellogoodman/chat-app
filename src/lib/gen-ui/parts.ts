@@ -46,6 +46,15 @@ export function shownText(m: Message, p: ToolPart) {
   return `Shown to the person.${said ? ` ${said}` : ""}`;
 }
 
+/** What the model is told a page tool (widgets_act) did: its output without what only the page
+ *  needs, how to undo it. */
+export function pageToolText(output: unknown) {
+  if (!output || typeof output !== "object") return JSON.stringify(output ?? null);
+  const rest: Record<string, unknown> = { ...output };
+  delete rest.undo;
+  return JSON.stringify(rest);
+}
+
 /** The ```ui fences of a reply's text with what the person did in each written after it. */
 function fencesWithState(m: Message, text: string) {
   if (!m.widgetState) return text;

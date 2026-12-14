@@ -7,6 +7,7 @@ import { authHeaders, errorText, joinUrl, parseModels, type ModelInfo } from "./
 import type { ChatMessage } from "./attachments";
 import { chatModel, modelMessages } from "./model";
 import { isToolPart } from "./gen-ui/parts";
+import { actPrompt, hasWidgets, widgetTools } from "./gen-ui/bridge";
 import { fillPrompt } from "./prompts";
 import type { MessagePart, Settings } from "./types";
 
@@ -74,8 +75,11 @@ export async function streamChat(
   const server = await viaServer(settings);
   // Anthropic has no tools here, so it gets widgets the Inline JSON way.
   const tools = settings.interactive === "tools" && settings.provider !== "anthropic";
+  // With widgets on screen, Tools mode can also change them in place (src/lib/gen-ui/bridge.ts).
+  const act = tools && hasWidgets();
   if (settings.interactive !== "off") {
-    messages = [{ role: "system", content: tools ? TOOLS_PROMPT : JSON_PROMPT }, ...messages];
+    const prompt = tools ? (act ? `${TOOLS_PROMPT}\n\n${actPrompt()}` : TOOLS_PROMPT) : JSON_PROMPT;
+    messages = [{ role: "system", content: prompt }, ...messages];
   }
   if (settings.provider === "anthropic") {
     const reply: ReplySoFar = { content: "", reasoning: "" };
@@ -95,10 +99,15 @@ export async function streamChat(
     model: chatModel(settings, server),
     ...modelMessages(messages, tools),
     ...(tools && {
-      tools: genUITools,
+      tools: act ? { ...genUITools, ...widgetTools } : genUITools,
       // One step may show a widget; a second lets the model add its note after it, without tools.
-      stopWhen: isStepCount(2),
-      prepareStep: ({ stepNumber }) => (stepNumber > 0 ? { activeTools: [] } : {}),
+      // Changing widgets on screen may take a look first and a retry: up to four steps, the last
+      // one text.
+      stopWhen: isStepCount(act ? 4 : 2),
+      prepareStep: ({ stepNumber, steps }) => {
+        const shown = steps.some((s) => s.toolCalls.some((c) => c.toolName.startsWith("show_")));
+        return stepNumber > 0 && (!act || shown || stepNumber >= 3) ? { activeTools: [] } : {};
+      },
     }),
     abortSignal: signal,
     // A failed request shows its error at once, as it did before the AI SDK.

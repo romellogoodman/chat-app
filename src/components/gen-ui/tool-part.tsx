@@ -5,9 +5,13 @@ import { toolName, type ToolPart } from "@/lib/gen-ui/parts";
 import { RawWidget, WidgetError, WidgetSkeleton } from "./widget-frame";
 import { WIDGETS } from "./registry";
 import { WidgetRoot } from "./context";
+import { ActLine } from "./act-line";
 
 export function ToolPartView({ part }: { part: ToolPart }) {
   const name = toolName(part);
+  // The model's look at the widgets says nothing; its changes get a line with Undo.
+  if (name === "widgets_snapshot") return null;
+  if (name === "widgets_act") return <ActLine part={part} />;
   const widget = WIDGETS[name];
   if (!widget) return <RawWidget name={name} value={part.input} />;
   if (part.state === "input-streaming") return <WidgetSkeleton label={`Building ${widget.label}…`} />;

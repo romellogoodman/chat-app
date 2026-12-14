@@ -5,7 +5,7 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { AssistantModelMessage, ModelMessage } from "ai";
 import type { ChatMessage } from "./attachments";
-import { isToolPart, shownText, toolName } from "./gen-ui/parts";
+import { isToolPart, pageToolText, shownText, toolName } from "./gen-ui/parts";
 import type { Message, Settings } from "./types";
 
 /** A fetch for the provider: drops an empty model id (LM Studio and llama.cpp then answer with the
@@ -60,10 +60,11 @@ function toolTurns(reply: Message): ModelMessage[] {
     if (!isToolPart(p) || p.input === undefined) continue;
     const call = { toolCallId: p.toolCallId, toolName: toolName(p) };
     out.push({ role: "assistant", content: [...content, { type: "tool-call", ...call, input: p.input }] });
-    out.push({
-      role: "tool",
-      content: [{ type: "tool-result", ...call, output: { type: "text", value: shownText(reply, p) } }],
-    });
+    // A widget answers with what the person did in it; a page tool (widgets_act) with what it did.
+    const output = call.toolName.startsWith("show_")
+      ? { type: "text" as const, value: shownText(reply, p) }
+      : { type: "text" as const, value: pageToolText(p.output) };
+    out.push({ role: "tool", content: [{ type: "tool-result", ...call, output }] });
     content = [];
   }
   if (content.length) out.push({ role: "assistant", content });

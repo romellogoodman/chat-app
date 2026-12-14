@@ -1,10 +1,16 @@
 "use client";
 // The widget bridge: UI SDK's agent, scoped to the widgets in replies (each inside a
-// [data-gen-ui] element, see WidgetRoot). Report: what the person changed in a widget since the
-// last turn goes into the next user turn.
+// [data-gen-ui] element, see WidgetRoot). Two paths:
+// - Report: what the person changed in a widget since the last turn goes into the next user turn.
+// - Act (Tools mode): the model reads and changes the newest widgets in place, through browser-run
+//   AI SDK tools, since our streamText runs in the page.
+import { tool } from "ai";
+import { z } from "zod";
 import { createAgent, type AgentComponent, type ObservedChange } from "@ui-sdk/react/agent";
 import { elementOf } from "@ui-sdk/react/observe";
 import type { ChatMessage } from "../attachments";
+import { getState } from "../store";
+import { pageToolText } from "./parts";
 import type { Message } from "../types";
 
 const ROOT = "[data-gen-ui]";
@@ -17,8 +23,13 @@ function rootOf(ref: string): HTMLElement | null {
   }
 }
 
-// Nothing acts through the bridge yet; it only listens.
-const agent = typeof window === "undefined" ? null : createAgent({ allow: () => false });
+// Steps run only while one of our tool calls is acting, only on widgets, and never on what a page
+// marks for a person.
+let acting = false;
+const agent =
+  typeof window === "undefined"
+    ? null
+    : createAgent({ allow: (step) => acting && !step.confirm && rootOf(step.ref) !== null, timeout: 10_000 });
 
 // ── Report ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -68,4 +79,149 @@ export function withWidgetChanges(history: ChatMessage[], messages: Message[]) {
   if (!mine.length || last?.role !== "user") return history;
   const text = `(Since your last reply, in the widgets above I ${mine.map(changeText).join("; ")}.)`;
   return [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${text}` }];
+}
+
+// ── Act ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** The widget roots of the newest reply that has any. Older replies stay out of the model's reach,
+ *  so a name like "Pie" can't fit two widgets. */
+function scope() {
+  const roots = [...document.querySelectorAll<HTMLElement>(ROOT)];
+  const newest = roots.at(-1)?.dataset.messageId;
+  return { inScope: roots.filter((r) => r.dataset.messageId === newest), outOfScope: roots.filter((r) => r.dataset.messageId !== newest) };
+}
+
+/** The bridge's snapshot of the newest widgets, trimmed for a small model. */
+function widgetSnapshot(inScope: HTMLElement[]) {
+  return (agent?.snapshot() ?? []).filter((c) => {
+    if (c.offPage || c.ref === "closed" || c.ref === "more") return false;
+    const root = rootOf(c.ref);
+    return root !== null && inScope.includes(root);
+  });
+}
+
+function compact(c: AgentComponent) {
+  const { ref, component, label, value, checked, pressed, items, actions } = c;
+  return { ref, component, label, value, checked, pressed, items, actions };
+}
+
+/** What a widget-changing call says it did, and how to put it back, saved as its tool output. */
+export type ActOutput = {
+  ok: boolean;
+  error?: string;
+  /** "switched "Chart types" from "Bar" to "Pie"", for the line under the reply and the history. */
+  said?: string;
+  /** Each widget's saved state before the call, by the reply it's in. */
+  undo?: { messageId: string; key: string; before: unknown }[];
+};
+
+function stateOf(messageId: string, key: string) {
+  for (const c of getState().chats) {
+    const m = c.messages.find((m) => m.id === messageId);
+    if (m) return m.widgetState?.[key];
+  }
+}
+
+async function act(steps: { ref: string; action: string; args?: unknown[] }[], signal?: AbortSignal): Promise<ActOutput> {
+  if (!agent) return { ok: false, error: "No widgets here." };
+  const { inScope, outOfScope } = scope();
+  if (!inScope.length) return { ok: false, error: "There are no widgets on screen to change." };
+  const before = new Map(inScope.map((r) => [r, stateOf(r.dataset.messageId!, r.dataset.widgetKey!)]));
+  const entries = widgetSnapshot(inScope);
+  const changes: Noted[] = [];
+  const pressed: string[] = [];
+  const stop = agent.subscribe((change) => {
+    if (change.source !== "agent" || !["value", "checked", "pressed"].includes(change.key)) return;
+    const entry = entries.find((e) => e.ref === change.ref);
+    changes.push({
+      messageId: "",
+      ref: change.ref,
+      key: change.key,
+      label: change.label,
+      previous: shown(change.ref, change.previous, entry),
+      value: shown(change.ref, change.value, entry),
+    });
+  });
+  // Hide older widgets for the length of the call; the bridge reads the mark as it resolves names.
+  outOfScope.forEach((r) => r.setAttribute("data-agent-hidden", ""));
+  acting = true;
+  try {
+    const result = await agent.act({ steps }, { signal });
+    // Let the store's update reach the widgets before reading their state back.
+    await new Promise((r) => setTimeout(r, 50));
+    const changed = [...before].filter(([r, was]) => stateOf(r.dataset.messageId!, r.dataset.widgetKey!) !== was);
+    const undo = changed.map(([r, was]) => ({ messageId: r.dataset.messageId!, key: r.dataset.widgetKey!, before: was }));
+    // A Choices button has no value of its own: its saved pick says what was pressed.
+    for (const [r] of changed) {
+      const now = stateOf(r.dataset.messageId!, r.dataset.widgetKey!);
+      if (r.dataset.genUi === "choices" && Array.isArray(now)) pressed.push(`picked ${now.map((l) => `"${l}"`).join(", ")}`);
+    }
+    const said = [...changes.filter((c) => c.previous !== c.value).map(changeText), ...pressed].join("; ") || undefined;
+    return {
+      ok: result.ok,
+      ...(result.error && { error: result.error.message }),
+      ...(said && { said: said.charAt(0).toUpperCase() + said.slice(1) }),
+      ...(undo.length && { undo }),
+    };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  } finally {
+    acting = false;
+    stop();
+    outOfScope.forEach((r) => r.removeAttribute("data-agent-hidden"));
+  }
+}
+
+/** Whether any widget is on screen for the model to change. */
+export function hasWidgets() {
+  return typeof document !== "undefined" && document.querySelector(ROOT) !== null;
+}
+
+/** The bridge as AI SDK tools whose execute runs in this page. */
+export const widgetTools = {
+  widgets_snapshot: tool({
+    description:
+      "List the controls of the widgets already on screen (tabs, choice buttons, checkboxes): each one's ref, label, current value or checked state, items and actions. Only needed when you can't name what to change.",
+    inputSchema: z.object({}),
+    execute: async () => {
+      const { inScope } = scope();
+      return { components: widgetSnapshot(inScope).map(compact) };
+    },
+  }),
+  widgets_act: tool({
+    description:
+      'Change a widget already on screen, the way the person would, instead of showing a new one: switch a tab, pick a choice, check a step. Name each control by its label or the item\'s text. Examples: show the "Pie" tab: {"steps":[{"ref":"Pie","action":"press"}]}. Pick a choice: {"steps":[{"ref":"<option label>","action":"press"}]}. Check a step: {"steps":[{"ref":"<step text>","action":"setChecked","args":[true]}]}.',
+    inputSchema: z.object({
+      steps: z
+        .array(
+          z.object({
+            ref: z.string().describe("The control's label, an item's text, or a ref from widgets_snapshot"),
+            action: z.string().describe("press, setValue or setChecked"),
+            args: z.array(z.unknown()).optional(),
+          }),
+        )
+        .min(1),
+    }),
+    execute: ({ steps }, { abortSignal }) => act(steps, abortSignal),
+    toModelOutput: ({ output }) => ({ type: "text", value: pageToolText(output) }),
+  }),
+};
+
+const ACT_PROMPT = `Widgets you showed earlier are still on screen, and you can change them in place with widgets_act. When the person asks to see or change something in one ("show me Pie" when Pie is one of the tabs, "pick Wednesday", "tick the first step"), call widgets_act instead of answering in words or showing a new widget, then say in one short sentence what you changed.`;
+
+/** One control on screen in a few words, like `tabs "Charts": Bar (open), Line, Pie`. */
+function controlLine(c: AgentComponent) {
+  const name = c.label ? ` "${c.label}"` : "";
+  if (c.items?.length) return `${c.component}${name}: ${c.items.map((i) => (i.value === c.value ? `${i.label} (open)` : i.label)).join(", ")}`;
+  if ("checked" in c) return `${c.component}${name}: ${c.checked ? "checked" : "not checked"}`;
+  if ("pressed" in c) return `${c.component}${name}: ${c.pressed ? "on" : "off"}`;
+  return `${c.component}${name}`;
+}
+
+/** The prompt for changing widgets, with the newest widgets' controls listed, so a small model
+ *  can name one without looking first. */
+export function actPrompt() {
+  const controls = widgetSnapshot(scope().inScope).filter((c) => c.actions.length);
+  const listed = controls.slice(0, 24).map((c) => `- ${controlLine(c)}`).join("\n");
+  return listed ? `${ACT_PROMPT}\nOn screen now:\n${listed}` : ACT_PROMPT;
 }
