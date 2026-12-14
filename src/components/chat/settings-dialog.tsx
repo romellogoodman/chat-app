@@ -428,6 +428,7 @@ function SettingsForm({
           </p>
         </div>
         <ChatsSection startImport={startImport} />
+        <UpdatesSection />
       </div>
 
       <DialogFooter>
@@ -509,6 +510,53 @@ function ModelServers({ onChange }: { onChange: () => void }) {
         })}
       </div>
       {error && <p className="text-xs break-words text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/** Desktop only: the app's version and Check for Updates. */
+function UpdatesSection() {
+  const [desktop] = useState(() => window.chatAppDesktop);
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  const [checking, setChecking] = useState(false);
+  if (!desktop?.checkForUpdates) return null;
+
+  const check = async () => {
+    setChecking(true);
+    setStatus(null);
+    try {
+      const r = await desktop.checkForUpdates!();
+      setStatus(
+        r.state === "up-to-date"
+          ? { text: `Up to date (${r.version ?? desktop.version}).` }
+          : r.state === "available"
+            ? { text: `Version ${r.version} is available: choose Check for Updates… in the app menu to install it.` }
+            : { text: r.message ?? "Couldn't check for updates.", error: r.state === "error" },
+      );
+    } catch (e) {
+      setStatus({ text: (e as Error).message, error: true });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-2">
+      <Label>App</Label>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="pr-1.5 text-sm">Version {desktop.version}</span>
+        <button type="button" onClick={check} disabled={checking} className={chip}>
+          {checking ? "Checking…" : "Check for updates"}
+        </button>
+      </div>
+      {status && (
+        <p
+          role={status.error ? "alert" : "status"}
+          className={cn("text-xs leading-relaxed break-words text-muted-foreground", status.error && "text-destructive")}
+        >
+          {status.text}
+        </p>
+      )}
     </div>
   );
 }
