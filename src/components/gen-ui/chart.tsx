@@ -22,8 +22,11 @@ function ticks(min: number, max: number, count = 4) {
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
   const out: number[] = [];
-  for (let v = Math.floor(min / step) * step; v <= max + step / 2; v += step) out.push(Number(v.toPrecision(12)));
-  return out;
+  // From the step at or below min to the first at or above max.
+  for (let v = Math.floor(min / step) * step; ; v += step) {
+    out.push(Number(v.toPrecision(12)));
+    if (v >= max - step * 1e-9) return out;
+  }
 }
 
 function clip(text: string, max: number) {

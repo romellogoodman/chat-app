@@ -7,6 +7,7 @@ import { Check, Copy } from "lucide-react";
 import remend from "remend";
 import { openFenceLine, splitBlocks } from "@/lib/markdown-blocks";
 import { cn } from "@/lib/utils";
+import { UiFence } from "@/components/gen-ui/ui-fence";
 
 type HastNode = { type: string; value?: string; children?: HastNode[] };
 
@@ -90,14 +91,25 @@ function makeComponents(openLine: number): Components {
       const block =
         /language-|hljs/.test(className || "") ||
         String(children).includes("\n");
+      const incomplete = openLine >= 0 && node?.position?.start.line === openLine + 1;
+      if (block && /\blanguage-ui\b/.test(className || ""))
+        return (
+          <UiFence
+            source={textOf(node as HastNode | undefined)}
+            incomplete={incomplete}
+            fallback={
+              <CodeBlock className={className} code={textOf(node as HastNode | undefined)}>
+                {children}
+              </CodeBlock>
+            }
+          />
+        );
       if (block)
         return (
           <CodeBlock
             className={className}
             code={textOf(node as HastNode | undefined)}
-            incomplete={
-              openLine >= 0 && node?.position?.start.line === openLine + 1
-            }
+            incomplete={incomplete}
           >
             {children}
           </CodeBlock>

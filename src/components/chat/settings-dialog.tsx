@@ -23,6 +23,7 @@ import {
   needsModel,
   providerInfo,
   type Connection,
+  type Interactive,
   type Provider,
   type Settings,
 } from "@/lib/types";
@@ -158,6 +159,20 @@ function SettingsForm({
     { value: "server", label: "Through this app" },
     { value: "browser", label: "From the browser" },
   ];
+
+  const interactiveModes: { value: Interactive; label: string }[] = [
+    { value: "off", label: "Off" },
+    { value: "tools", label: "Tools" },
+    { value: "json", label: "Inline JSON" },
+  ];
+  const interactiveHint =
+    draft.interactive === "off"
+      ? "Replies are text. Turn this on to let the model show variants, choices, charts and checklists in its reply."
+      : draft.interactive === "tools"
+        ? draft.provider === "anthropic"
+          ? "Claude gets the widgets as inline JSON here, since this app talks to it without tools."
+          : "The model shows widgets by calling tools. Needs a model that calls tools well, like Qwen or Gemma 4."
+        : "The model writes each widget as a block of JSON in its text. Works with models that call tools poorly.";
 
   const keyHint =
     draft.provider === "anthropic" && proxy
@@ -351,6 +366,31 @@ function SettingsForm({
               </p>
             </>
           )}
+        </div>
+
+        <div className="grid gap-2">
+          <Label id="interactive-label">Interactive replies</Label>
+          <div
+            role="radiogroup"
+            aria-labelledby="interactive-label"
+            className="flex flex-wrap gap-1.5"
+          >
+            {interactiveModes.map((m) => (
+              <button
+                key={m.value}
+                type="button"
+                role="radio"
+                aria-checked={draft.interactive === m.value}
+                onClick={() => patch({ interactive: m.value })}
+                className={cn(chip, draft.interactive === m.value && chipOn)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {interactiveHint}
+          </p>
         </div>
 
         <div className="grid gap-2">
