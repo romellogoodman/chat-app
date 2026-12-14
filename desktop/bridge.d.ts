@@ -66,8 +66,8 @@ export interface ChatAppDesktop {
   /** macOS's save dialog, starting in Downloads with `name` (.json or .md only), then writes
    *  `text` there. The saved file's name, or null when cancelled. */
   saveFile?(name: string, text: string): Promise<string | null>;
-  /** macOS's open dialog for one .json file (up to 200 MB); its name and text, or null when
-   *  cancelled. */
+  /** macOS's open dialog for one .json file (up to 200 MB) or a ChatGPT/Claude export .zip (its
+   *  conversations.json, read with unzip); its name and text, or null when cancelled. */
   openChatsFile?(): Promise<{ name: string; text: string } | null>;
 
   // 4 · Secrets, encrypted with a key in the macOS Keychain. Names: [A-Za-z0-9._:-]{1,128}.
@@ -94,8 +94,32 @@ export interface ChatAppDesktop {
   stopModelServer?(id: ModelServerId): Promise<void>;
 
   // 8 · Prompt links: chat://new?prompt=…&model=…
-  /** Fill a new chat's draft; never send it. Links that arrive before anything listens are held. */
-  onOpenPrompt?(cb: (p: { prompt: string; model?: string }) => void): Unsubscribe;
+  /** Fill a new chat's draft; links never send it. `send` is set only for words typed into quick
+   *  entry (⌥Space), which start the chat and send. Held until something listens. */
+  onOpenPrompt?(cb: (p: { prompt: string; model?: string; send?: boolean }) => void): Unsubscribe;
+  /** Files and folders sent from Finder (Send to Chat), dropped on the Dock icon or opened with
+   *  Chat, read like the attach dialog's picks: attach them to a new chat's draft. Held until
+   *  something listens. */
+  onOpenFiles?(cb: (picks: PickedAttachment[]) => void): Unsubscribe;
+
+  // 16 · Quick entry: the floating box at BASE/quick (desktop/lib/quick-entry.mjs)
+  /** The global shortcut in use ("⌥Space", or "⌃⌥Space" when another app holds ⌥Space); null when
+   *  neither could be registered. */
+  quickEntryShortcut?(): Promise<string | null>;
+  /** From the quick entry box only: hide it, start a new chat in the main window and send `text`. */
+  quickSubmit?(text: string): void;
+  /** From the quick entry box only. */
+  quickHide?(): void;
+  /** From the quick entry box only: the height its content wants (clamped by the app). */
+  quickResize?(height: number): void;
+  /** The quick entry box was shown (focus the field). */
+  onQuickShown?(cb: () => void): Unsubscribe;
+
+  // 17 · Finder: Send to Chat (two Quick Actions in ~/Library/Services, desktop/lib/services.mjs)
+  /** Whether both are there. */
+  finderServices?(): Promise<boolean>;
+  /** Adds (true) or removes (false) them; resolves to whether they're there now. */
+  setFinderServices?(on: boolean): Promise<boolean>;
 
   // 9 · Windows
   /** Opens BASE/?chat=<id>, or BASE/ for a new chat, in a new window. Ids: [A-Za-z0-9_-]{1,128}. */

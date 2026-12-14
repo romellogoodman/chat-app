@@ -15,8 +15,10 @@ import {
   shell,
   systemPreferences,
 } from "electron";
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { agentsBusy, registerAgents, stopAllAgents, windowClosed } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
@@ -24,16 +26,21 @@ import { captureScreen } from "./lib/screenshot.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
 import { BASE, ensureServer, stopOwnServer } from "./lib/server.mjs";
 import { folderFor, forgetFolder, listFolder, PROJECT_ID, readInside, setFolder } from "./lib/projects.mjs";
+import { hideQuickEntry, isQuickEntry, prepareQuickEntry, quickEntryShortcut, resizeQuickEntry, setUpQuickEntry } from "./lib/quick-entry.mjs";
+import { installServices, removeServices, servicesInstalled } from "./lib/services.mjs";
 import { prefs } from "./lib/store.mjs";
 import { checkForUpdates, downloadAndInstall } from "./lib/updates.mjs";
 import { claimWindowState, trackWindowState } from "./lib/window-state.mjs";
 
+const execFileAsync = promisify(execFile);
 const here = import.meta.dirname;
 const DEV_ICON = path.join(here, "build", "icon-dev.png");
 const ORIGIN = new URL(BASE).origin;
 const SCHEME = "chat";
 const SCREENSHOT_HOTKEY = "CommandOrControl+Shift+2";
 const MENU_ACTIONS = ["new-chat", "settings", "toggle-sidebar", "find", "open-chat-window"];
+// The packaged app's id (electron-builder.yml): what Finder's Send to Chat opens files with.
+const APP_ID = "com.romellogoodman.chat";
 
 // The installed app and `npm start` share userData, and so one single-instance lock: a second copy
 // only brings the first forward. CHAT_APP_USER_DATA gives a dev copy its own folder to run alongside.
@@ -68,14 +75,7 @@ function createWindow() {
     titleBarStyle: "hidden",
     trafficLightPosition: { x: 18, y: 20 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#181818" : "#f9f9f9",
-    webPreferences: {
-      preload: path.join(here, "preload.cjs"),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: true,
-      additionalArguments: [`--chat-app-version=${app.getVersion()}`],
-    },
+    webPreferences: webPreferences(),
   });
   windows.set(win, { busy: false, subs: new Set() });
   trackWindowState(win, slot);
@@ -115,17 +115,33 @@ function createWindow() {
   return win;
 }
 
+function webPreferences() {
+  return {
+    preload: path.join(here, "preload.cjs"),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    spellcheck: true,
+    additionalArguments: [`--chat-app-version=${app.getVersion()}`],
+  };
+}
+
 let serverReady = null;
 
-async function loadInto(win, url) {
+function ensureReady() {
   serverReady ??= ensureServer().catch((error) => {
     serverReady = null; // let the next window try again
     throw error;
   });
+  return serverReady;
+}
+
+async function loadInto(win, url) {
+  const ready = ensureReady();
   // Show a waiting page if the server takes more than a moment.
   const slow = setTimeout(() => win.loadFile(path.join(here, "lib", "starting.html")), 300);
   try {
-    await serverReady;
+    await ready;
     clearTimeout(slow);
     await win.loadURL(url);
   } catch (error) {
@@ -165,7 +181,7 @@ function send(win, channel, payload) {
 }
 
 /** Events a page may not be listening for yet (it's still loading): held until it subscribes. */
-const pending = { "open-prompt": [], screenshot: [] };
+const pending = { "open-prompt": [], "open-files": [], screenshot: [] };
 
 function deliver(channel, payload) {
   const win = target() ?? bringUp();
@@ -217,7 +233,7 @@ function menuAction(action) {
 
 function senderWindow(event) {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || !windows.has(win)) return null;
+  if (!win || !(windows.has(win) || isQuickEntry(win))) return null;
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame) return null;
   try {
@@ -274,7 +290,8 @@ on("set-theme-source", (_win, source) => {
   for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#181818" : "#f9f9f9");
 });
 on("subscribe", (win, channel, listening) => {
-  if (!["menu-action", "open-prompt", "screenshot", "find-result", "agent-event"].includes(channel) || !isBool(listening)) return;
+  if (!windows.has(win)) return;
+  if (!["menu-action", "open-prompt", "open-files", "screenshot", "find-result", "agent-event"].includes(channel) || !isBool(listening)) return;
   const { subs } = windows.get(win);
   if (listening) {
     subs.add(channel);
@@ -286,7 +303,7 @@ on("subscribe", (win, channel, listening) => {
 
 // 6 · Busy flag for the quit guard.
 on("set-busy", (win, busy) => {
-  if (isBool(busy)) windows.get(win).busy = busy;
+  if (isBool(busy) && windows.has(win)) windows.get(win).busy = busy;
 });
 
 // 7 · Model servers.
@@ -343,15 +360,11 @@ async function screenshotHotkey() {
 // path and top-level names.
 const ATTACH_MAX_BYTES = 20 * 1024 * 1024;
 const FOLDER_MAX_ENTRIES = 200;
-handle("pick-attachments", async (win) => {
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-    title: "Attach files or folders",
-    buttonLabel: "Attach",
-    properties: ["openFile", "openDirectory", "multiSelections"],
-  });
-  if (canceled) return [];
+/** Files and folders by path, as the page attaches them: files with their bytes, folders with
+ *  their top-level names. Only paths the person chose (a dialog, Finder, the Dock) come here. */
+async function readPicks(paths) {
   const out = [];
-  for (const p of filePaths.slice(0, 20)) {
+  for (const p of paths.slice(0, 20)) {
     const name = path.basename(p);
     try {
       const info = await fs.stat(p);
@@ -371,6 +384,16 @@ handle("pick-attachments", async (win) => {
     }
   }
   return out;
+}
+
+handle("pick-attachments", async (win) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: "Attach files or folders",
+    buttonLabel: "Attach",
+    properties: ["openFile", "openDirectory", "multiSelections"],
+  });
+  if (canceled) return [];
+  return readPicks(filePaths);
 });
 
 // 3 · Chat files: export and import through macOS's save and open dialogs. The page passes a file
@@ -391,18 +414,83 @@ handle("save-file", async (win, name, text) => {
   return path.basename(filePath);
 });
 
+// A ChatGPT or Claude data export comes as a .zip (pictures and all, sometimes gigabytes); only its
+// conversations.json is read, with macOS's own unzip.
+async function conversationsFromZip(file) {
+  const run = (args) => execFileAsync("/usr/bin/unzip", args, { maxBuffer: CHATS_FILE_MAX_BYTES, encoding: "utf8" });
+  let listing;
+  try {
+    listing = (await run(["-Z1", file])).stdout;
+  } catch {
+    throw new Error("That .zip file is damaged or isn't a zip file.");
+  }
+  const entry = listing
+    .split("\n")
+    .filter((name) => (name === "conversations.json" || name.endsWith("/conversations.json")) && !name.startsWith("__MACOSX/"))
+    .sort((a, b) => a.split("/").length - b.split("/").length)[0];
+  if (!entry) throw new Error(`${path.basename(file)} has no conversations.json in it: is it a ChatGPT or Claude data export?`);
+  try {
+    return (await run(["-p", file, entry.replace(/[[\]*?\\]/g, "\\$&")])).stdout;
+  } catch (error) {
+    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("That export's conversations.json is too large to import.");
+    throw new Error("Couldn't read conversations.json from that .zip file.");
+  }
+}
+
 handle("open-chats-file", async (win) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     title: "Import chats",
+    message: "A chats file from Chat, or a ChatGPT or Claude data export (.zip or conversations.json)",
     buttonLabel: "Import",
     properties: ["openFile"],
-    filters: [{ name: "Chats", extensions: ["json"] }],
+    filters: [{ name: "Chats", extensions: ["json", "zip"] }],
   });
   if (canceled || !filePaths[0]) return null;
   const file = filePaths[0];
+  if (path.extname(file).toLowerCase() === ".zip") return { name: path.basename(file), text: await conversationsFromZip(file) };
   if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("That file is too large to import.");
   return { name: path.basename(file), text: await fs.readFile(file, "utf8") };
 });
+
+// 16 · Quick entry (lib/quick-entry.mjs): the floating box sends its words here; they start a new
+// chat in the main window and are sent.
+const PROMPT_MAX = 100_000;
+on("quick-submit", (win, text) => {
+  if (!isQuickEntry(win) || typeof text !== "string" || !text.trim() || text.length > PROMPT_MAX) return;
+  hideQuickEntry();
+  bringForward(target() ?? bringUp());
+  deliver("open-prompt", { prompt: text, send: true });
+});
+on("quick-hide", (win) => {
+  if (isQuickEntry(win)) hideQuickEntry();
+});
+on("quick-resize", (win, height) => {
+  if (isQuickEntry(win)) resizeQuickEntry(height);
+});
+handle("quick-entry-shortcut", () => quickEntryShortcut());
+
+// 17 · Finder: Send to Chat (lib/services.mjs adds the Quick Actions; files arrive as open-file,
+// text as a chat:// prompt link), and files dropped on the Dock icon or opened with Chat.
+handle("finder-services", () => servicesInstalled(APP_ID));
+handle("set-finder-services", async (_win, on) => {
+  if (!isBool(on)) throw new Error("Not allowed.");
+  await (on ? installServices(APP_ID) : removeServices(APP_ID));
+  return servicesInstalled(APP_ID);
+});
+
+// macOS sends one open-file per item; gather the ones that arrive together into one draft.
+let openedPaths = [];
+let openedTimer = null;
+function openFiles(paths) {
+  openedPaths.push(...paths);
+  clearTimeout(openedTimer);
+  openedTimer = setTimeout(async () => {
+    const batch = openedPaths.splice(0);
+    const picks = await readPicks(batch);
+    bringForward(target() ?? bringUp());
+    deliver("open-files", picks);
+  }, 150);
+}
 
 // 12 · Microphone.
 handle("ask-microphone", async () => {
@@ -665,8 +753,15 @@ function openPromptLink(raw) {
 
 const linkInArgv = (argv) => argv.find((arg) => typeof arg === "string" && arg.startsWith(`${SCHEME}:`));
 
-// Before ready on purpose: macOS sends the link that launched the app as an early open-url.
+// Before ready on purpose: macOS sends the link or files that launched the app as early events.
 const earlyLinks = [];
+const earlyFiles = [];
+app.on("open-file", (event, filePath) => {
+  event.preventDefault();
+  if (typeof filePath !== "string" || !path.isAbsolute(filePath)) return;
+  if (app.isReady()) openFiles([filePath]);
+  else earlyFiles.push(filePath);
+});
 app.on("open-url", (event, url) => {
   event.preventDefault();
   if (app.isReady()) openPromptLink(url);
@@ -690,8 +785,16 @@ app.whenReady().then(() => {
   if (!globalShortcut.register(SCREENSHOT_HOTKEY, screenshotHotkey)) {
     console.warn(`chat-app: ${SCREENSHOT_HOTKEY} is taken by another app; screenshots only from the page.`);
   }
+  setUpQuickEntry({
+    url: `${BASE}/quick`,
+    ready: ensureReady,
+    webPreferences: webPreferences(),
+  });
   bringUp();
   for (const url of [...earlyLinks.splice(0), linkInArgv(process.argv)].filter(Boolean)) openPromptLink(url);
+  if (earlyFiles.length) openFiles(earlyFiles.splice(0));
+  // Load the quick entry box once the main window is up, so ⌥Space shows it at once.
+  setTimeout(() => prepareQuickEntry()?.catch(() => {}), 1500);
   app.on("activate", () => {
     if (windows.size === 0) bringUp();
   });

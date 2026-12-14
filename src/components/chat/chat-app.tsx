@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
+import { chatModels } from "@/lib/openai";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
   inferProvider,
@@ -117,7 +118,7 @@ export function ChatApp() {
       for (const preset of PRESETS.filter((p) => p.baseUrl.includes("localhost"))) {
         const found = await listModels({ ...getState().settings, provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl }).catch(() => null);
         if (!found?.length) continue;
-        const model = found.find((m) => !/embed/i.test(m.id)) ?? found[0];
+        const model = chatModels(found)[0] ?? found[0];
         actions.setSettings({ provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl, model: model.id });
         return;
       }
@@ -479,15 +480,41 @@ export function ChatApp() {
   }, [newChat]);
 
   // Desktop: a prompt link (chat://new?prompt=…&model=…) fills a new chat's draft and picks its
-  // model. It's never sent for you.
+  // model. It's never sent for you; words from quick entry (⌥Space) are, once the new chat's
+  // draft holds them (the next render).
+  const sendRef = useRef(send);
   useEffect(() => {
-    return window.chatAppDesktop?.onOpenPrompt?.(({ prompt, model }) => {
+    sendRef.current = send;
+  });
+  const sendQueued = useRef(false);
+  const [sendTick, setSendTick] = useState(0);
+  useEffect(() => {
+    if (!sendQueued.current) return;
+    sendQueued.current = false;
+    sendRef.current();
+  }, [sendTick]);
+  useEffect(() => {
+    return window.chatAppDesktop?.onOpenPrompt?.(({ prompt, model, send }) => {
       newChat();
       setInput(prompt);
       setSendError(null);
       if (model) actions.setSettings({ model });
+      if (send) {
+        sendQueued.current = true;
+        setSendTick((t) => t + 1);
+      }
     });
   }, [newChat]);
+
+  // Desktop: files and folders from Finder's Send to Chat, the Dock icon or Open With go into a
+  // new chat's draft.
+  const { addPicked } = attach;
+  useEffect(() => {
+    return window.chatAppDesktop?.onOpenFiles?.((picks) => {
+      newChat();
+      void addPicked(picks);
+    });
+  }, [newChat, addPicked]);
 
   // Desktop: a screenshot taken with the app's ⌘⇧2 lands in the draft.
   const { addScreenshot } = attach;

@@ -100,6 +100,8 @@ export type Chat = {
   pinnedAt?: number;
   /** Agent chats (desktop): pi runs in the project's folder. */
   agent?: AgentChat;
+  /** Imported from another app's data export (its id is then "chatgpt-…" / "claude-…"). */
+  source?: "chatgpt" | "claude";
 };
 
 /** How an agent chat asks before acting (chat-gate in desktop/agent/chat-gate.ts). */

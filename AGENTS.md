@@ -22,6 +22,8 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 - Projects are pages, not dialogs (state `page` in `chat-app.tsx`, addresses `?projects`, `?projects=new`, `?project=<id>`, `?project=<id>&edit`): `projects-page.tsx` (the card grid), `project-home.tsx` (a project's page: composer, its chats, the Instructions / Files / Folder rail), `project-form.tsx` (New project and Edit project, one form). `src/lib/project-theme.ts` + `project-mark.tsx`: a project's icon and color, as `[data-project-color]` CSS variables in `globals.css`
 - `src/lib/search.ts` + `search-dialog.tsx` — Search (⌘K, or Edit › Search Chats… on desktop): keyword search over titles and message text, in the page; no embeddings
 - `src/lib/agent.ts` + `src/components/chat/agent-*.tsx`, `review-pane.tsx` — agent chats (desktop): pi events → message `steps`, approvals, review and undo
+- `src/lib/importers/` — ChatGPT and Claude data exports (conversations.json, or the .zip via `zip.ts`) → chats with ids `chatgpt-…` / `claude-…`; `parseImport` in `portable.ts` picks the reader
+- `src/app/quick` + `src/components/chat/quick-entry.tsx` — the desktop app's ⌥Space floating composer
 - `desktop/` — Electron shell with its own `package.json`
 
 ## More docs

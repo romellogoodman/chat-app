@@ -222,3 +222,6 @@ html[data-desktop] .desktop-inset { padding-left: 84px; }
 .hljs-number, .hljs-built_in, .hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-attribute { color: var(--code-number); }
 .hljs-title, .hljs-section, .hljs-function .hljs-title, .hljs-name { color: var(--code-title); }
 .hljs-deletion { color: var(--destructive); }
+
+/* Desktop quick entry (/quick): the window is transparent around the card. */
+html:has(.quick-entry), html:has(.quick-entry) body { background: transparent; }

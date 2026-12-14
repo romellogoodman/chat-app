@@ -60,6 +60,21 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   stopModelServer: (id) => invoke("stop-model-server", String(id)),
 
   onOpenPrompt: (cb) => subscribe("open-prompt", cb),
+  onOpenFiles: (cb) => subscribe("open-files", cb),
+
+  quickEntryShortcut: () => invoke("quick-entry-shortcut"),
+  quickSubmit: (text) => send("quick-submit", String(text)),
+  quickHide: () => send("quick-hide"),
+  quickResize: (height) => send("quick-resize", Number(height)),
+  onQuickShown: (cb) => {
+    if (typeof cb !== "function") throw new TypeError("Pass a function.");
+    const listener = () => cb();
+    ipcRenderer.on("chat:quick-shown", listener);
+    return () => ipcRenderer.off("chat:quick-shown", listener);
+  },
+
+  finderServices: () => invoke("finder-services"),
+  setFinderServices: (on) => invoke("set-finder-services", Boolean(on)),
 
   openWindow: (chatId) => send("open-window", chatId == null ? null : String(chatId)),
 
