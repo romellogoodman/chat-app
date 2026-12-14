@@ -12,6 +12,7 @@ import {
   type Message,
 } from "@/lib/types";
 import { toChatMessage, type ChatMessage } from "@/lib/attachments";
+import { exportAllChats } from "@/lib/files";
 import { historyText } from "@/lib/gen-ui/parts";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
@@ -288,6 +289,24 @@ export function ChatApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [newChat]);
+
+  // The desktop app's menu. Listening means the app sends every menu command here (rather than
+  // the shortcuts above), so this handles them all.
+  const activeRef = useRef(activeId);
+  useEffect(() => {
+    activeRef.current = activeId;
+  }, [activeId]);
+  useEffect(() => {
+    return window.chatAppDesktop?.onMenuAction?.((action) => {
+      if (action === "new-chat") newChat();
+      else if (action === "settings") setSettingsOpen(true);
+      else if (action === "toggle-sidebar") setSidebarOpen((o) => !o);
+      else if (action === "open-chat-window")
+        window.chatAppDesktop?.openWindow?.(activeRef.current ?? undefined);
+      else if (action === "export-chats")
+        exportAllChats().catch((e) => console.error("Export failed", e));
+    });
   }, [newChat]);
 
   const last = chat?.messages.at(-1);

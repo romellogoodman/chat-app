@@ -1,5 +1,6 @@
 "use client";
 import {
+  Download,
   MoreHorizontal,
   PanelLeft,
   Settings as SettingsIcon,
@@ -11,8 +12,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { exportChat } from "@/lib/files";
 import { actions } from "@/lib/store";
 import type { Chat } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -117,6 +120,11 @@ function ChatRow({
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <Pencil className="size-4" /> Rename
             </DropdownMenuItem>
+            {/* The list's Chat may hold stale messages; these read the stored one by id. */}
+            <DropdownMenuItem onClick={() => void exportChat(chat.id)}>
+              <Download className="size-4" /> Export chat
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
               onClick={() => actions.deleteChat(chat.id)}

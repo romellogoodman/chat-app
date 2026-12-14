@@ -358,6 +358,37 @@ handle("pick-attachments", async (win) => {
   return out;
 });
 
+// 3 · Chat files: export and import through macOS's save and open dialogs. The page passes a file
+// name and the text; where it goes is whatever the person picks in the dialog.
+const CHATS_FILE_MAX_BYTES = 200 * 1024 * 1024;
+handle("save-file", async (win, name, text) => {
+  if (typeof name !== "string" || typeof text !== "string") throw new Error("Not allowed.");
+  const base = path.basename(name).slice(-200);
+  const ext = path.extname(base).toLowerCase();
+  if (ext !== ".json" && ext !== ".md") throw new Error("Only .json and .md files.");
+  if (Buffer.byteLength(text) > CHATS_FILE_MAX_BYTES) throw new Error("Too large to save.");
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath("downloads"), base),
+    filters: [ext === ".md" ? { name: "Markdown", extensions: ["md"] } : { name: "JSON", extensions: ["json"] }],
+  });
+  if (canceled || !filePath) return null;
+  await fs.writeFile(filePath, text, "utf8");
+  return path.basename(filePath);
+});
+
+handle("open-chats-file", async (win) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: "Import chats",
+    buttonLabel: "Import",
+    properties: ["openFile"],
+    filters: [{ name: "Chats", extensions: ["json"] }],
+  });
+  if (canceled || !filePaths[0]) return null;
+  const file = filePaths[0];
+  if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("That file is too large to import.");
+  return { name: path.basename(file), text: await fs.readFile(file, "utf8") };
+});
+
 // 12 · Microphone.
 handle("ask-microphone", async () => {
   if (process.platform !== "darwin") return true;
@@ -503,6 +534,9 @@ function buildMenu() {
           { label: "New Chat", accelerator: "CmdOrCtrl+Shift+O", click: () => menuAction("new-chat") },
           { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => openWindow() },
           { label: "Open Chat in New Window", click: () => menuAction("open-chat-window") },
+          { type: "separator" },
+          { label: "Export Chats…", click: () => menuAction("export-chats") },
+          { label: "Import Chats…", click: () => menuAction("import-chats") },
           { type: "separator" },
           { role: "close" },
         ],
