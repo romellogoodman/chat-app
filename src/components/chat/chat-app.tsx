@@ -169,16 +169,20 @@ export function ChatApp() {
     respond(id!);
   };
 
-  const retry = () => {
-    if (!chat || runningId) return;
-    const last = chat.messages.at(-1);
+  // Stable across streamed tokens (it reads the chat from the store), so MessageView's memo holds.
+  const chatId = chat?.id;
+  const running = runningId !== null;
+  const retry = useCallback(() => {
+    const current = getState().chats.find((c) => c.id === chatId);
+    if (!current || running) return;
+    const last = current.messages.at(-1);
     if (last?.role !== "assistant") return;
-    actions.updateChat(chat.id, (c) => ({
+    actions.updateChat(current.id, (c) => ({
       ...c,
       messages: c.messages.slice(0, -1),
     }));
-    respond(chat.id);
-  };
+    respond(current.id);
+  }, [chatId, running, respond]);
 
   const stop = () => abortRef.current?.abort();
 

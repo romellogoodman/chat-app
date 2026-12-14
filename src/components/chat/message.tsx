@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   Check,
   ChevronRight,
@@ -43,7 +43,9 @@ function IconAction({
   );
 }
 
-export function MessageView({
+// Memoized: while a reply streams, only that message's props change, so the rest of the thread
+// skips rendering.
+export const MessageView = memo(function MessageView({
   message,
   streaming,
   onRetry,
@@ -139,4 +141,4 @@ export function MessageView({
       )}
     </div>
   );
-}
+});
