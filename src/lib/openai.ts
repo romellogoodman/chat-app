@@ -11,6 +11,11 @@ export function authHeaders(apiKey: string): Record<string, string> {
 /** `name` is a display name, when the server gives one (Anthropic does). */
 export type ModelInfo = { id: string; name?: string };
 
+/** The models a chat can use: embedding models ("…embed…") only turn text into numbers. */
+export function chatModels(models: ModelInfo[]) {
+  return models.filter((m) => !/embed/i.test(m.id));
+}
+
 export function parseModels(json: unknown): ModelInfo[] {
   const data = (json as { data?: unknown; models?: unknown })?.data ?? (json as { models?: unknown })?.models;
   if (!Array.isArray(data)) return [];
