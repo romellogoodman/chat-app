@@ -93,7 +93,7 @@ export function MessageView({
               showThinking && "rotate-90",
             )}
           />
-          {streaming && !message.content ? "Thinking…" : "Thought process"}
+          {streaming && !message.content ? "Thinking…" : "Reasoning"}
         </button>
       )}
       {message.reasoning && showThinking && (

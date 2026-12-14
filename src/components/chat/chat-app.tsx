@@ -214,7 +214,7 @@ export function ChatApp() {
       onSend={send}
       onStop={stop}
       running={runningId !== null}
-      placeholder={chat ? "Reply…" : "Ask anything"}
+      placeholder={chat ? "Reply…" : "Write a message"}
       footer={
         <ModelPicker
           settings={settings}
@@ -273,18 +273,19 @@ export function ChatApp() {
         {loaded && !chat ? (
           <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
             <h1 className="mb-8 text-center text-[28px] font-medium tracking-tight">
-              What can I help with?
+              New chat
             </h1>
             <div className="w-full max-w-3xl">{composer}</div>
             {!settings.model && (
               <p className="mt-3 text-center text-sm text-muted-foreground">
-                Connected to {settings.baseUrl}.{" "}
+                No model selected on {settings.baseUrl}. Choose one below, or{" "}
                 <button
                   className="underline underline-offset-2"
                   onClick={() => setSettingsOpen(true)}
                 >
-                  Change server
+                  change server
                 </button>
+                .
               </p>
             )}
           </div>
@@ -323,9 +324,6 @@ export function ChatApp() {
             )}
             <div className="mx-auto w-full max-w-3xl px-4 pb-4">
               {composer}
-              <p className="pt-2 text-center text-xs text-muted-foreground">
-                Models make mistakes. Check what matters.
-              </p>
             </div>
           </>
         )}

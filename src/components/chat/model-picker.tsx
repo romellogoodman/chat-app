@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { listModels } from "@/lib/client";
@@ -64,6 +65,7 @@ export function ModelPicker({
             {m.id === settings.model && <Check className="ml-auto size-4" />}
           </DropdownMenuItem>
         ))}
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={onOpenSettings}
           className="text-muted-foreground"
