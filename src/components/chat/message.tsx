@@ -12,6 +12,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { Message } from "@/lib/types";
+import { isToolPart } from "@/lib/gen-ui/parts";
+import { WidgetHostContext } from "@/components/gen-ui/context";
+import { ToolPartView } from "@/components/gen-ui/tool-part";
 import { SentAttachments } from "./attachments";
 import { Reasoning } from "./reasoning";
 
@@ -108,16 +111,42 @@ export const MessageView = memo(function MessageView({
           Waiting for {message.model || "the loaded model"}…
         </p>
       )}
-      {message.content && (
-        <Suspense
-          fallback={
-            <div className="prose-chat whitespace-pre-wrap">
-              {message.content}
-            </div>
-          }
+      {message.parts ? (
+        // A reply that showed widgets: its text and widgets in the order they came.
+        <WidgetHostContext
+          value={{ messageId: message.id, state: message.widgetState, streaming }}
         >
-          <Markdown text={message.content} streaming={streaming} />
-        </Suspense>
+          {message.parts.map((part, i) =>
+            part.type === "text" ? (
+              part.text && (
+                <Suspense
+                  key={i}
+                  fallback={<div className="prose-chat whitespace-pre-wrap">{part.text}</div>}
+                >
+                  <Markdown text={part.text} streaming={streaming && i === message.parts!.length - 1} />
+                </Suspense>
+              )
+            ) : isToolPart(part) ? (
+              <ToolPartView key={part.toolCallId} part={part} />
+            ) : null,
+          )}
+        </WidgetHostContext>
+      ) : (
+        message.content && (
+          <WidgetHostContext
+            value={{ messageId: message.id, state: message.widgetState, streaming }}
+          >
+            <Suspense
+              fallback={
+                <div className="prose-chat whitespace-pre-wrap">
+                  {message.content}
+                </div>
+              }
+            >
+              <Markdown text={message.content} streaming={streaming} />
+            </Suspense>
+          </WidgetHostContext>
+        )
       )}
       {message.error && (
         <div className="mt-1 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">

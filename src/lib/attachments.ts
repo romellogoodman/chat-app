@@ -158,26 +158,17 @@ export function messageText(m: Pick<Message, "content" | "attachments">) {
 }
 
 /** What goes to the model for one message: its text, and its pictures as data URLs. */
-export type ChatMessage = { role: string; content: string; images?: string[] };
+export type ChatMessage = {
+  role: string;
+  content: string;
+  images?: string[];
+  /** Replies that showed widgets, so Tools mode can send them back as tool calls. */
+  reply?: Message;
+};
 
 export function toChatMessage(m: Message): ChatMessage {
   const images = (m.attachments ?? []).filter((a) => a.kind === "image" && a.dataUrl).map((a) => a.dataUrl!);
   return { role: m.role, content: messageText(m), ...(images.length && { images }) };
-}
-
-/** OpenAI's chat format: plain text, or text and image_url parts when there are pictures. */
-export function openaiMessages(messages: ChatMessage[]) {
-  return messages.map(({ role, content, images }) =>
-    images?.length
-      ? {
-          role,
-          content: [
-            ...(content ? [{ type: "text", text: content }] : []),
-            ...images.map((url) => ({ type: "image_url", image_url: { url } })),
-          ],
-        }
-      : { role, content },
-  );
 }
 
 /** "data:image/png;base64,AAAA" → its type and data. */

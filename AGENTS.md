@@ -6,12 +6,15 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 
 ## Map
 
-- `src/components/chat/chat-app.tsx` — the whole screen: sidebar, thread, composer, settings; `respond` (line 79) streams a reply into a chat
+- `src/components/chat/chat-app.tsx` — the whole screen: sidebar, thread, composer, settings; `respond` (line 77) streams a reply into a chat
 - `src/lib/store.ts` — chats and settings in localStorage via `useSyncExternalStore`; no database, no accounts
-- `src/lib/client.ts` — picks the route for a request: through `/api/*` or straight from the browser (`streamChat`, line 39)
-- `src/lib/openai.ts` — OpenAI wire format shared by browser and server: SSE parsing (`readChatStream`), model lists, errors
+- `src/lib/client.ts` — picks the route for a request: through `/api/*` or straight from the browser (`streamChat`, line 66)
+- `src/lib/model.ts` — OpenAI-compatible servers through the AI SDK (`streamText` runs in the page); its `fetch` goes through `/api/chat` or straight to the server
+- `src/lib/openai.ts` — OpenAI wire format shared by browser and server: model lists, errors
 - `src/components/chat/composer.tsx` — the message box ("C · Tray": a card for attachments, words and Send in a grey tray with Attach, the model and Dictate); `attachments.tsx` + `src/lib/attachments.ts` (caps, and how pictures/text/folders go to each provider), `voice.tsx` + `src/lib/transcribe.ts` (dictation)
 - `src/app/api/transcribe` — local dictation (warm `scripts/whisper-server.py`, Cohere Transcribe 2 Nano via mlx-audio and `uv`, the same model orcc uses); only where the proxy is on
+- `src/lib/gen-ui/` — the widget kit's contract: zod schemas (shared by tools and ```ui fences), the tools and their prompts, and how past widgets go back to the model
+- `src/components/gen-ui/` — the widgets (Variants, Choices, Chart, Steps) and their registry; the only place `@ui-sdk/react` is used. Style UI SDK state with `aria-selected:`/`aria-pressed:`, not `data-selected:` (shadcn's variant expects `="true"`)
 - `src/app/api/{chat,models,health}` — the forwarding proxy; `src/lib/proxy.ts:4` turns it off on Vercel, because there it would be an open proxy
 - `desktop/` — Electron shell with its own `package.json`
 

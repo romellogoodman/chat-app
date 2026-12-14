@@ -20,47 +20,6 @@ export function parseModels(json: unknown): ModelInfo[] {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/**
- * Reads a chat-completions SSE stream, calling onDelta with each piece of text.
- * Handles `data: [DONE]`, partial lines across chunks, and reasoning fields some servers send.
- */
-export async function readChatStream(
-  body: ReadableStream<Uint8Array>,
-  onDelta: (text: string, kind: "content" | "reasoning") => void,
-) {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, nl).trim();
-      buffer = buffer.slice(nl + 1);
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") return;
-      let json: {
-        choices?: { delta?: { content?: string; reasoning_content?: string; reasoning?: string } }[];
-        error?: { message?: string } | string;
-      };
-      try {
-        json = JSON.parse(data);
-      } catch {
-        continue;
-      }
-      if (json.error) throw new Error(typeof json.error === "string" ? json.error : json.error.message || "Model error");
-      const delta = json.choices?.[0]?.delta;
-      if (!delta) continue;
-      const reasoning = delta.reasoning_content ?? delta.reasoning;
-      if (reasoning) onDelta(reasoning, "reasoning");
-      if (delta.content) onDelta(delta.content, "content");
-    }
-  }
-}
-
 /** A readable message from a failed response. */
 export async function errorText(res: Response) {
   const text = await res.text().catch(() => "");

@@ -1,10 +1,14 @@
 "use client";
 // Talks to the model, either through this app's /api routes or straight from the browser.
 import { anthropicChat, anthropicModels } from "./anthropic";
-import { authHeaders, errorText, joinUrl, parseModels, readChatStream, type ModelInfo } from "./openai";
-import { openaiMessages, type ChatMessage } from "./attachments";
+import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type UIMessage } from "ai";
+import { genUITools, JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
+import { authHeaders, errorText, joinUrl, parseModels, type ModelInfo } from "./openai";
+import type { ChatMessage } from "./attachments";
+import { chatModel, modelMessages } from "./model";
+import { isToolPart } from "./gen-ui/parts";
 import { fillPrompt } from "./prompts";
-import type { Settings } from "./types";
+import type { MessagePart, Settings } from "./types";
 
 let proxyAvailable: Promise<boolean> | undefined;
 
@@ -40,47 +44,76 @@ export async function listModels(settings: Settings): Promise<ModelInfo[]> {
   return parseModels(await res.json());
 }
 
+/** What a reply holds so far: its whole text and thinking, not just the newest piece, and its parts
+ *  in order when it called a tool. */
+export type ReplySoFar = { content: string; reasoning: string; parts?: MessagePart[] };
+
+/** The parts worth saving: text and tools. Reasoning is saved on its own; step markers aren't. */
+function keptParts(parts: MessagePart[]) {
+  if (!parts.some(isToolPart)) return undefined;
+  return parts.filter((p) => p.type === "text" || isToolPart(p));
+}
+
+
+/** Every reasoning or text part of a UIMessage, joined. */
+function partsText(parts: UIMessage["parts"], type: "text" | "reasoning") {
+  return parts
+    .flatMap((p) => (p.type === type ? [p.text] : []))
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 export async function streamChat(
   settings: Settings,
   messages: ChatMessage[],
-  onDelta: (text: string, kind: "content" | "reasoning") => void,
+  onUpdate: (reply: ReplySoFar) => void,
   signal: AbortSignal,
 ) {
   // Fill {{date}} and {{model}} in the system prompt at send time.
   messages = messages.map((m) => (m.role === "system" ? { ...m, content: fillPrompt(m.content, settings.model) } : m));
+  const server = await viaServer(settings);
+  // Anthropic has no tools here, so it gets widgets the Inline JSON way.
+  const tools = settings.interactive === "tools" && settings.provider !== "anthropic";
+  if (settings.interactive !== "off") {
+    messages = [{ role: "system", content: tools ? TOOLS_PROMPT : JSON_PROMPT }, ...messages];
+  }
   if (settings.provider === "anthropic") {
-    return anthropicChat(settings.apiKey, settings.model, messages, onDelta, signal, await viaServer(settings));
-  }
-  // No model: LM Studio and llama.cpp answer with the model they have loaded.
-  const body = { ...(settings.model && { model: settings.model }), messages: openaiMessages(messages), stream: true };
-  let res: Response;
-  if (await viaServer(settings)) {
-    res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseUrl: settings.baseUrl, apiKey: settings.apiKey, body }),
+    const reply: ReplySoFar = { content: "", reasoning: "" };
+    return anthropicChat(
+      settings.apiKey,
+      settings.model,
+      messages,
+      (text, kind) => {
+        reply[kind] += text;
+        onUpdate({ ...reply });
+      },
       signal,
-    });
-    if (!res.ok) {
-      const json = await res.json().catch(() => ({}));
-      throw new Error(json.error || res.statusText);
-    }
-  } else {
-    try {
-      res = await fetch(joinUrl(settings.baseUrl, "/chat/completions"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders(settings.apiKey) },
-        body: JSON.stringify(body),
-        signal,
-      });
-    } catch (e) {
-      if ((e as Error).name === "AbortError") throw e;
-      throw new Error(
-        `Couldn't reach ${settings.baseUrl} from the browser. If it's a local server, allow this site's origin (Ollama: OLLAMA_ORIGINS; LM Studio: enable CORS).`,
-      );
-    }
-    if (!res.ok) throw new Error(await errorText(res));
+      server,
+    );
   }
-  if (!res.body) throw new Error("Empty response");
-  await readChatStream(res.body, onDelta);
+  const result = streamText({
+    model: chatModel(settings, server),
+    ...modelMessages(messages, tools),
+    ...(tools && {
+      tools: genUITools,
+      // One step may show a widget; a second lets the model add its note after it, without tools.
+      stopWhen: isStepCount(2),
+      prepareStep: ({ stepNumber }) => (stepNumber > 0 ? { activeTools: [] } : {}),
+    }),
+    abortSignal: signal,
+    // A failed request shows its error at once, as it did before the AI SDK.
+    maxRetries: 0,
+  });
+  const stream = toUIMessageStream({
+    stream: result.stream,
+    onError: (e) => (e instanceof Error ? e.message : String(e)),
+  });
+  for await (const message of readUIMessageStream({ stream, terminateOnError: true })) {
+    onUpdate({
+      content: partsText(message.parts, "text"),
+      reasoning: partsText(message.parts, "reasoning"),
+      parts: keptParts(message.parts),
+    });
+  }
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 }

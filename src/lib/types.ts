@@ -1,3 +1,4 @@
+import type { UIMessage } from "ai";
 import { PROMPT_PRESETS } from "./prompts";
 
 export type Role = "system" | "user" | "assistant";
@@ -34,8 +35,16 @@ export type Message = {
   model?: string;
   /** User messages: what was attached. */
   attachments?: Attachment[];
+  /** Assistant replies that showed a widget: their text and tool parts in order (AI SDK UIMessage
+   *  parts, without reasoning, which stays in `reasoning`). `content` keeps the text alone, for
+   *  copying, titles and chats saved before parts. */
+  parts?: MessagePart[];
+  /** What the reader did inside this reply's widgets (checked steps, picked tab), by widget key. */
+  widgetState?: Record<string, unknown>;
   createdAt: number;
 };
+
+export type MessagePart = UIMessage["parts"][number];
 
 export type Chat = {
   id: string;
@@ -108,6 +117,10 @@ export const PRESETS = PROVIDERS.filter((p) => p.id !== "anthropic" && p.id !== 
 
 export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
 
+/** Widgets in replies: none, through tool calls, or as ```ui JSON fences in the text (for models
+ *  that call tools poorly, and for Anthropic, which stays on its own text-only path). */
+export type Interactive = "off" | "tools" | "json";
+
 export type Settings = {
   provider: Provider;
   /** The server address in use: the provider's default, a local override, or a Custom URL. */
@@ -122,6 +135,7 @@ export type Settings = {
   /** What the Custom choice holds, kept while a preset is picked. */
   customPrompt: string;
   connection: Connection;
+  interactive: Interactive;
   /** Address, key and model last used with each provider, restored when switching back. */
   providers: Partial<Record<Provider, { baseUrl: string; apiKey: string; model: string }>>;
 };
@@ -135,5 +149,6 @@ export const DEFAULT_SETTINGS: Settings = {
   systemPrompt: PROMPT_PRESETS[0].text,
   customPrompt: "",
   connection: "auto",
+  interactive: "off",
   providers: {},
 };

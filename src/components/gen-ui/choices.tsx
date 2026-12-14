@@ -1,0 +1,66 @@
+"use client";
+// A decision the model can't make alone: buttons that send the pick as the reader's next message.
+import { useState } from "react";
+import { Toggle } from "@ui-sdk/react/toggle";
+import type { ChoicesInput } from "@/lib/gen-ui/schemas";
+import { cn } from "@/lib/utils";
+import { useWidget } from "./context";
+
+const option =
+  "flex flex-col items-start rounded-lg border px-3 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none";
+
+export function Choices({ input, widgetKey }: { input: ChoicesInput; widgetKey: string }) {
+  // What was sent, saved so the card shows it after a reload.
+  const { state: sent, setState, send, canSend } = useWidget<string[]>(widgetKey);
+  const [picked, setPicked] = useState<string[]>([]);
+  const done = Boolean(sent?.length);
+  const submit = (labels: string[]) => {
+    setState(labels);
+    send(labels.join(", "));
+  };
+  const detail = (d?: string) => d && <span className="text-xs text-muted-foreground">{d}</span>;
+  return (
+    <div className="not-prose my-4" role="group" aria-label={input.question}>
+      <p className="mb-2 text-[15px] font-medium">{input.question}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {input.options.map((o, i) =>
+          input.multi ? (
+            <Toggle
+              key={i}
+              pressed={done ? sent!.includes(o.label) : picked.includes(o.label)}
+              onPressedChange={(on) =>
+                setPicked((p) => (on ? [...p, o.label] : p.filter((l) => l !== o.label)))
+              }
+              disabled={done || !canSend}
+              className={cn(option, "aria-pressed:border-foreground/40 aria-pressed:bg-muted", done && "opacity-60")}
+            >
+              {o.label}
+              {detail(o.detail)}
+            </Toggle>
+          ) : (
+            <button
+              key={i}
+              type="button"
+              disabled={done || !canSend}
+              onClick={() => submit([o.label])}
+              className={cn(option, sent?.includes(o.label) && "border-foreground/40 bg-muted", done && !sent?.includes(o.label) && "opacity-50")}
+            >
+              {o.label}
+              {detail(o.detail)}
+            </button>
+          ),
+        )}
+      </div>
+      {input.multi && !done && (
+        <button
+          type="button"
+          disabled={!picked.length || !canSend}
+          onClick={() => submit(picked)}
+          className="mt-2 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline disabled:opacity-50"
+        >
+          {picked.length ? `Send ${picked.length} picked` : "Pick one or more"}
+        </button>
+      )}
+    </div>
+  );
+}
