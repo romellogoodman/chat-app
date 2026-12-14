@@ -3,7 +3,14 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
-import { PRESETS, type Chat, type Message } from "@/lib/types";
+import {
+  inferProvider,
+  needsModel,
+  PRESETS,
+  providerInfo,
+  type Chat,
+  type Message,
+} from "@/lib/types";
 import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
@@ -42,10 +49,10 @@ export function ChatApp() {
       // First run on this machine: find a local server (Ollama, LM Studio, llama.cpp) and a chat model.
       if (!proxy || localStorage.getItem("chat-app:settings")) return;
       for (const preset of PRESETS.filter((p) => p.baseUrl.includes("localhost"))) {
-        const found = await listModels({ ...getState().settings, baseUrl: preset.baseUrl }).catch(() => null);
+        const found = await listModels({ ...getState().settings, provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl }).catch(() => null);
         if (!found?.length) continue;
         const model = found.find((m) => !/embed/i.test(m.id)) ?? found[0];
-        actions.setSettings({ baseUrl: preset.baseUrl, model: model.id });
+        actions.setSettings({ provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl, model: model.id });
         return;
       }
     });
@@ -119,7 +126,7 @@ export function ChatApp() {
     abortRef.current = controller;
     setRunningId(chatId);
     try {
-      if (!settings.model)
+      if (needsModel(settings) && !settings.model)
         throw new Error(
           "Choose a model first: use the menu under the message box.",
         );
@@ -154,7 +161,7 @@ export function ChatApp() {
   const send = () => {
     const text = input.trim();
     if (!text || runningId) return false;
-    if (!settings.model) {
+    if (needsModel(settings) && !settings.model) {
       setSendError("Choose a model first, from the menu in the message box.");
       return false;
     }
@@ -328,14 +335,15 @@ export function ChatApp() {
               <h1 className="mb-3 px-1 text-base font-medium">New chat</h1>
               {composer}
             </div>
-            {loaded && !settings.model && (
+            {loaded && needsModel(settings) && !settings.model && (
               <p className="mt-3 text-center text-sm text-muted-foreground">
-                No model selected on {settings.baseUrl}. Choose one below, or{" "}
+                No model selected on {providerInfo(settings.provider).name}.
+                Choose one below, or{" "}
                 <button
                   className="underline underline-offset-2"
                   onClick={() => setSettingsOpen(true)}
                 >
-                  change server
+                  change provider
                 </button>
                 .
               </p>

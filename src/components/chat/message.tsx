@@ -99,7 +99,7 @@ export const MessageView = memo(function MessageView({
       )}
       {waiting && (
         <p role="status" className="text-sm text-muted-foreground">
-          Waiting for {message.model || "the model"}…
+          Waiting for {message.model || "the loaded model"}…
         </p>
       )}
       {message.content && (

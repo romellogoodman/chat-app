@@ -11,7 +11,7 @@ import {
 import { listModels } from "@/lib/client";
 import type { ModelInfo } from "@/lib/openai";
 import { actions } from "@/lib/store";
-import type { Settings } from "@/lib/types";
+import { needsModel, providerInfo, type Settings } from "@/lib/types";
 
 export function ModelPicker({
   settings,
@@ -33,14 +33,23 @@ export function ModelPicker({
       });
   };
 
+  const optional = !needsModel(settings);
+  // Anthropic lists display names; keep the chosen one's name once the list has loaded.
+  const current = models?.find((m) => m.id === settings.model);
+  const label = settings.model
+    ? (current?.name ?? settings.model)
+    : optional
+      ? "Loaded model"
+      : "Choose a model";
+
   return (
     <DropdownMenu onOpenChange={(open) => open && refresh()}>
       <DropdownMenuTrigger className="flex max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
-        <span className="truncate">{settings.model || "Choose a model"}</span>
+        <span className="truncate">{label}</span>
         <ChevronDown className="size-3.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-80 w-72">
-        <div className="truncate px-1.5 py-1 text-xs font-medium text-muted-foreground">{settings.baseUrl}</div>
+        <div className="truncate px-1.5 py-1 text-xs font-medium text-muted-foreground">{providerInfo(settings.provider).name}</div>
         {models === null && (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">
             Loading…
@@ -56,12 +65,18 @@ export function ModelPicker({
             No models found on this server.
           </div>
         )}
+        {optional && models !== null && !error && (
+          <DropdownMenuItem onClick={() => actions.setSettings({ model: "" })}>
+            <span className="truncate">Loaded model</span>
+            {!settings.model && <Check className="ml-auto size-4" />}
+          </DropdownMenuItem>
+        )}
         {models?.map((m) => (
           <DropdownMenuItem
             key={m.id}
             onClick={() => actions.setSettings({ model: m.id })}
           >
-            <span className="truncate">{m.id}</span>
+            <span className="truncate">{m.name ?? m.id}</span>
             {m.id === settings.model && <Check className="ml-auto size-4" />}
           </DropdownMenuItem>
         ))}
