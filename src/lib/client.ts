@@ -1,6 +1,8 @@
 "use client";
 // Talks to the model, either through this app's /api routes or straight from the browser.
+import { anthropicChat, anthropicModels } from "./anthropic";
 import { authHeaders, errorText, joinUrl, parseModels, readChatStream, type ModelInfo } from "./openai";
+import { fillPrompt } from "./prompts";
 import type { Settings } from "./types";
 
 let proxyAvailable: Promise<boolean> | undefined;
@@ -21,6 +23,7 @@ export async function viaServer(settings: Settings) {
 }
 
 export async function listModels(settings: Settings): Promise<ModelInfo[]> {
+  if (settings.provider === "anthropic") return anthropicModels(settings.apiKey, await viaServer(settings));
   if (await viaServer(settings)) {
     const res = await fetch("/api/models", {
       method: "POST",
@@ -42,7 +45,13 @@ export async function streamChat(
   onDelta: (text: string, kind: "content" | "reasoning") => void,
   signal: AbortSignal,
 ) {
-  const body = { model: settings.model, messages, stream: true };
+  // Fill {{date}} and {{model}} in the system prompt at send time.
+  messages = messages.map((m) => (m.role === "system" ? { ...m, content: fillPrompt(m.content, settings.model) } : m));
+  if (settings.provider === "anthropic") {
+    return anthropicChat(settings.apiKey, settings.model, messages, onDelta, signal, await viaServer(settings));
+  }
+  // No model: LM Studio and llama.cpp answer with the model they have loaded.
+  const body = { ...(settings.model && { model: settings.model }), messages, stream: true };
   let res: Response;
   if (await viaServer(settings)) {
     res = await fetch("/api/chat", {
