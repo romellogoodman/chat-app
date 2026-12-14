@@ -16,6 +16,21 @@ function uploadedSources(project: Project): ContextSource[] {
   }));
 }
 
+/** The project folder's files (desktop), listed and read live from disk through the app. */
+async function folderSources(project: Project): Promise<ContextSource[]> {
+  const desktop = typeof window === "undefined" ? undefined : window.chatAppDesktop;
+  if (!project.folder || !desktop?.listProjectFiles || !desktop.readProjectFile) return [];
+  const listing = await desktop.listProjectFiles(project.id).catch(() => null);
+  if (!listing) return [];
+  const pins = new Set(project.folderPins ?? []);
+  return listing.files.map((f) => ({
+    name: f.path,
+    size: f.size,
+    pinned: pins.has(f.path),
+    load: () => desktop.readProjectFile!(project.id, f.path).catch(() => null),
+  }));
+}
+
 /** Tokens the conversation already takes (text only; pictures aren't counted). */
 export function historyTokens(settings: Settings, messages: Pick<Message, "content">[]) {
   return (
@@ -35,7 +50,7 @@ export async function projectContext(
   return planContext({
     name: project.name,
     instructions: project.instructions,
-    sources: uploadedSources(project),
+    sources: [...uploadedSources(project), ...(await folderSources(project))],
     budget,
   });
 }

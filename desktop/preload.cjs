@@ -77,4 +77,11 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   askMicrophone: () => invoke("ask-microphone"),
 
   checkForUpdates: () => invoke("check-for-updates"),
+
+  pickProjectFolder: (projectId) => invoke("pick-project-folder", String(projectId)),
+  projectFolder: (projectId) => invoke("project-folder", String(projectId)),
+  forgetProjectFolder: (projectId) => invoke("forget-project-folder", String(projectId)),
+  listProjectFiles: (projectId) => invoke("list-project-files", String(projectId)),
+  readProjectFile: (projectId, relPath) => invoke("read-project-file", String(projectId), String(relPath)),
+  openProjectFolder: (projectId) => invoke("open-project-folder", String(projectId)),
 });

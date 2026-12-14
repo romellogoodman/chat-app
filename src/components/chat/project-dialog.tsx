@@ -2,8 +2,9 @@
 // A project's settings: its name, instructions and files (and, on desktop, its folder).
 // Mounted only while open, so each opening starts from the saved project. Files are stored as soon
 // as they're added (IndexedDB); the name and instructions on Save.
-import { useRef, useState } from "react";
-import { FileText, Pin, PinOff, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FileText, Folder, Pin, PinOff, Trash2, Upload } from "lucide-react";
+import type { ProjectFolderListing } from "../../../desktop/bridge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -115,7 +116,10 @@ function ProjectForm({
         </p>
       </div>
       {project ? (
-        <ProjectFiles project={project} />
+        <>
+          <ProjectFiles project={project} />
+          <ProjectFolder project={project} />
+        </>
       ) : (
         <p className="text-xs text-muted-foreground">You can add files once the project is made.</p>
       )}
@@ -130,6 +134,7 @@ function ProjectForm({
                 size="sm"
                 onClick={() => {
                   void removeProjectFiles(project.id).catch(() => {});
+                  void window.chatAppDesktop?.forgetProjectFolder?.(project.id).catch(() => {});
                   actions.deleteProject(project.id);
                   onDeleted?.(project.id);
                   onDone();
@@ -260,6 +265,147 @@ function ProjectFiles({ project }: { project: Project }) {
       <p role={notice ? "alert" : undefined} className={cn("text-xs text-muted-foreground", notice && "text-destructive")}>
         {notice ??
           "Pinned files go with every message, as far as the model's context allows; the rest are listed by name."}
+      </p>
+    </div>
+  );
+}
+
+/** Desktop only: a folder on disk whose files are read live at send time; agent chats run in it. */
+function ProjectFolder({ project }: { project: Project }) {
+  const desktop = typeof window === "undefined" ? undefined : window.chatAppDesktop;
+  const [listing, setListing] = useState<ProjectFolderListing | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+
+  const folder = project.folder;
+  useEffect(() => {
+    if (!folder || !desktop?.listProjectFiles) return;
+    let live = true;
+    desktop.listProjectFiles(project.id).then(
+      (l) => {
+        if (!live) return;
+        setListing(l);
+        setError(null);
+      },
+      (e) => live && setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")),
+    );
+    return () => {
+      live = false;
+    };
+  }, [folder, project.id, desktop]);
+
+  if (!desktop?.pickProjectFolder) return null;
+
+  const choose = async () => {
+    try {
+      const picked = await desktop.pickProjectFolder!(project.id);
+      if (picked) actions.updateProject(project.id, (p) => ({ ...p, folder: picked, folderPins: [] }));
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    }
+  };
+  const remove = async () => {
+    await desktop.forgetProjectFolder?.(project.id).catch(() => {});
+    setListing(null);
+    actions.updateProject(project.id, (p) => ({ ...p, folder: undefined, folderPins: undefined }));
+  };
+  const pins = new Set(project.folderPins ?? []);
+  const togglePin = (rel: string) =>
+    actions.updateProject(project.id, (p) => {
+      const next = new Set(p.folderPins ?? []);
+      if (next.has(rel)) next.delete(rel);
+      else next.add(rel);
+      return { ...p, folderPins: [...next] };
+    });
+  const q = filter.trim().toLowerCase();
+  const files = (listing?.files ?? [])
+    .filter((f) => !q || f.path.toLowerCase().includes(q))
+    .sort((a, b) => Number(pins.has(b.path)) - Number(pins.has(a.path)))
+    .slice(0, 200);
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center justify-between">
+        <Label>Folder</Label>
+        <div className="flex items-center gap-1">
+          {folder && (
+            <button
+              type="button"
+              onClick={() => void desktop.openProjectFolder?.(project.id)}
+              className="rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
+            >
+              Show in Finder
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void choose()}
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
+          >
+            <Folder className="size-3.5" /> {folder ? "Change…" : "Choose folder…"}
+          </button>
+          {folder && (
+            <button
+              type="button"
+              onClick={() => void remove()}
+              className="rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+      {folder ? (
+        <div className="rounded-lg border p-1">
+          <div className="flex items-center gap-2 px-2.5 py-1.5 text-sm">
+            <Folder className="size-4 shrink-0 text-faint" />
+            <span className="min-w-0 flex-1 truncate" title={folder}>
+              {folder}
+            </span>
+            {listing && (
+              <span className="shrink-0 text-xs text-faint">
+                {listing.files.length}
+                {listing.truncated ? "+" : ""} files
+              </span>
+            )}
+          </div>
+          {listing && listing.files.length > 0 && (
+            <>
+              <input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Find a file to pin"
+                aria-label="Find a file to pin"
+                className="mx-1 mb-1 h-8 w-[calc(100%-0.5rem)] rounded-md bg-foreground/4 px-2.5 text-sm outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-ring/50"
+              />
+              <ul className="max-h-48 overflow-y-auto">
+                {files.map((f) => (
+                  <li key={f.path} className="flex items-center gap-2 rounded-md py-0.5 pr-1 pl-2.5 text-sm hover:bg-foreground/4">
+                    <span className={cn("min-w-0 flex-1 truncate", !pins.has(f.path) && "text-muted-foreground")}>
+                      {f.path}
+                    </span>
+                    <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>
+                    <button
+                      type="button"
+                      onClick={() => togglePin(f.path)}
+                      aria-label={pins.has(f.path) ? `Don't always send ${f.path}` : `Always send ${f.path}`}
+                      aria-pressed={pins.has(f.path)}
+                      className={iconButton}
+                    >
+                      {pins.has(f.path) ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      ) : null}
+      <p role={error ? "alert" : undefined} className={cn("text-xs text-muted-foreground", error && "text-destructive")}>
+        {error ??
+          (folder
+            ? "Read fresh from disk with each message: pinned files go in, the rest are listed by name. Agent chats work in this folder."
+            : "Link a folder on this Mac to send its files and to run a coding agent in it.")}
       </p>
     </div>
   );

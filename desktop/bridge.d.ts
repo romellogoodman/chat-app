@@ -117,6 +117,29 @@ export interface ChatAppDesktop {
 
   // 13 · Updates
   checkForUpdates?(): Promise<UpdateCheck>;
+
+  // 14 · Project folders. The app keeps which folder belongs to which project (ids:
+  // [A-Za-z0-9_-]{1,128}); the page only ever names the project.
+  /** macOS's open dialog for one folder; its real path once remembered, or null when cancelled. */
+  pickProjectFolder?(projectId: string): Promise<string | null>;
+  /** The folder remembered for the project, or null. */
+  projectFolder?(projectId: string): Promise<string | null>;
+  forgetProjectFolder?(projectId: string): Promise<void>;
+  /** Files under the folder (paths relative to it, "/"-separated; no hidden, .git, node_modules or
+   *  build folders; at most 2000). Rejects if the project has no folder. */
+  listProjectFiles?(projectId: string): Promise<ProjectFolderListing>;
+  /** A text file's contents (up to 2 MB). Rejects for paths that resolve outside the folder,
+   *  symlinks included, and for binary files. */
+  readProjectFile?(projectId: string, relPath: string): Promise<string>;
+  /** Shows the folder in Finder. */
+  openProjectFolder?(projectId: string): Promise<void>;
+}
+
+export interface ProjectFolderListing {
+  folder: string;
+  files: { path: string; size: number }[];
+  /** More files than were listed. */
+  truncated: boolean;
 }
 
 declare global {

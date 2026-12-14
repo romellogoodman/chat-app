@@ -78,6 +78,8 @@ export type Project = {
   /** Desktop: the folder's path, for display. The app's own allow-list (in the main process) is
    *  what decides whether the page may read it. */
   folder?: string;
+  /** Folder files (paths relative to the folder) always sent, read fresh from disk at send time. */
+  folderPins?: string[];
   pinned?: boolean;
   createdAt: number;
   updatedAt: number;
