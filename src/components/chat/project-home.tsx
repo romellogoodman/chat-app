@@ -178,7 +178,10 @@ export function ProjectHome({
                         >
                           <Pin className={cn("size-3", f.pinned && "fill-current")} />
                         </button>
-                        {!f.folder && (
+                        {f.folder ? (
+                          // Folder files are unpinned, not removed: keeps the pins in one column.
+                          <span className="size-6 shrink-0" />
+                        ) : (
                           <button type="button" onClick={() => removeFileFrom(project.id, f.id)} aria-label={`Remove ${f.name}`} className={removeButton}>
                             <X className="size-3" />
                           </button>

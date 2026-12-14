@@ -102,7 +102,8 @@ export function ChatApp() {
   const canAgent = Boolean(project?.folder) && agentsAvailable();
   const isAgent = chat ? Boolean(chat.agent) : draftAgent && canAgent;
   const agentState = chat ? agentStatus[chat.id] : undefined;
-  const preflight = usePreflight(project, settings, isAgent);
+  // Also on a project's page, whose Folder panel shows the git status.
+  const preflight = usePreflight(project, settings, isAgent || (!chat && Boolean(project)));
 
   useEffect(() => {
     hasProxy().then(async (proxy) => {
@@ -697,13 +698,13 @@ export function ChatApp() {
               </button>
             </>
           )}
-          {page || (!chat && project) ? (
+          {page?.kind === "projects" ? null : page || (!chat && project) ? (
             // A Projects page: "Projects › …".
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center text-sm">
               <button onClick={openProjects} className={crumb}>
                 <Folders className="size-[15px] shrink-0 text-faint" /> Projects
               </button>
-              {page?.kind !== "projects" && (
+              {(
                 <>
                   <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />
                   {page?.kind === "project-form" && formProject && (
@@ -715,7 +716,7 @@ export function ChatApp() {
                     </>
                   )}
                   <span className="truncate font-medium">
-                    {page?.kind === "project-form" ? (formProject ? "Settings" : "New project") : project?.name}
+                    {page?.kind === "project-form" ? (formProject ? "Edit" : "New project") : project?.name}
                   </span>
                 </>
               )}
@@ -821,7 +822,7 @@ export function ChatApp() {
         ) : !chat && project ? (
           <ProjectHome
             project={project}
-            chats={chats.filter((c) => c.projectId === project.id)}
+            chats={chats.filter((c) => c.projectId === project.id).sort((a, b) => b.updatedAt - a.updatedAt)}
             composer={composer}
             preflight={preflight ?? null}
             onSelect={selectChat}
