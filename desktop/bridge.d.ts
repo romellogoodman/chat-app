@@ -8,6 +8,7 @@ export type MenuAction =
   | "settings"
   | "toggle-sidebar"
   | "find"
+  | "search"
   | "open-chat-window"
   | "export-chats"
   | "import-chats";

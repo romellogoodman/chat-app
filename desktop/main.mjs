@@ -184,6 +184,7 @@ const FALLBACK_KEYS = {
   "new-chat": { keyCode: "O", modifiers: ["shift"] },
   "toggle-sidebar": { keyCode: "B", modifiers: [] },
   settings: { keyCode: ",", modifiers: [] },
+  search: { keyCode: "K", modifiers: [] },
 };
 
 function menuAction(action) {
@@ -601,6 +602,7 @@ function buildMenu() {
           { role: "selectAll" },
           { type: "separator" },
           { label: "Find…", accelerator: "CmdOrCtrl+F", click: () => menuAction("find") },
+          { label: "Search Chats…", accelerator: "CmdOrCtrl+K", click: () => menuAction("search") },
         ],
       },
       {
