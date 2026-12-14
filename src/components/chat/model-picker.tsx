@@ -44,12 +44,12 @@ export function ModelPicker({
 
   return (
     <DropdownMenu onOpenChange={(open) => open && refresh()}>
-      <DropdownMenuTrigger className="flex h-[30px] max-w-full min-w-0 items-center gap-1 rounded-full px-2.5 text-sm text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[popup-open]:bg-foreground/6 data-[popup-open]:text-foreground">
+      <DropdownMenuTrigger className="no-drag flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-lg px-[9px] text-sm text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[popup-open]:bg-foreground/6 data-[popup-open]:text-foreground">
         <span className="truncate">{label}</span>
         <ChevronDown className="size-3.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-80 w-72">
-        <div className="truncate px-1.5 py-1 text-xs font-medium text-muted-foreground">{providerInfo(settings.provider).name}</div>
+        <div className="truncate px-1.5 py-1 text-xs font-medium text-faint">{providerInfo(settings.provider).name}</div>
         {models === null && (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">
             Loading…

@@ -13,7 +13,7 @@ import {
 } from "@/lib/attachments";
 import type { Attachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { trayButton } from "./tray";
+import { controlButton } from "./control";
 
 const never = () => () => {};
 /** In the desktop app with its attach dialog (false while rendering on the server). */
@@ -115,7 +115,7 @@ function mimeFromName(name: string) {
   return (ext && types[ext]) || "";
 }
 
-/** Attach in the tray: the desktop app's dialog (files and folders), else the file picker. */
+/** Attach, in the composer: the desktop app's dialog (files and folders), else the file picker. */
 export function AttachButton({
   onFiles,
   onPickDesktop,
@@ -134,7 +134,7 @@ export function AttachButton({
         disabled={disabled}
         title={`${desktop ? "Attach files or folders" : "Attach pictures or text files"}. ${LIMITS_NOTE}`}
         onClick={() => (desktop ? onPickDesktop() : input.current?.click())}
-        className={trayButton}
+        className={controlButton}
       >
         <Paperclip />
         Attach
@@ -174,10 +174,10 @@ export function DraftAttachments({
 }) {
   if (!items.length) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2 pb-2">
+    <div className="flex flex-wrap items-center gap-2 pb-2.5">
       {items.map((a) =>
         a.kind === "image" ? (
-          <figure key={a.id} title={detail(a)} className="group/att relative m-0 size-12 overflow-hidden rounded-xl border">
+          <figure key={a.id} title={detail(a)} className="group/att relative m-0 size-12 overflow-hidden rounded-xl ring-1 ring-foreground/10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={a.dataUrl} alt={a.name} className="size-full object-cover" />
             <RemoveButton
@@ -190,9 +190,9 @@ export function DraftAttachments({
           <span
             key={a.id}
             title={detail(a)}
-            className="relative inline-flex h-12 max-w-64 items-center gap-2 rounded-xl bg-muted pr-8 pl-1.5 text-sm font-medium"
+            className="relative inline-flex h-12 max-w-64 items-center gap-2 rounded-xl bg-foreground/5 pr-8 pl-1.5 text-sm font-medium ring-1 ring-foreground/6"
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-background text-muted-foreground dark:bg-card [&_svg]:size-4">
+            <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-background text-muted-foreground [&_svg]:size-4">
               {iconFor(a)}
             </span>
             <span className="truncate">{a.name}</span>
@@ -239,7 +239,7 @@ export function SentAttachments({ items }: { items: Attachment[] }) {
               src={a.dataUrl}
               alt={a.name}
               title={a.name}
-              className="max-h-48 max-w-full rounded-xl border object-contain"
+              className="max-h-48 max-w-full rounded-2xl ring-1 ring-foreground/8 object-contain"
             />
           ))}
         </div>
@@ -250,7 +250,7 @@ export function SentAttachments({ items }: { items: Attachment[] }) {
             <span
               key={a.id}
               title={detail(a)}
-              className="inline-flex h-8 max-w-64 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+              className="inline-flex h-8 max-w-64 items-center gap-1.5 rounded-xl bg-muted px-3 text-sm [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
             >
               {iconFor(a)}
               <span className="truncate">{a.name}</span>

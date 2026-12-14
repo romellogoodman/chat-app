@@ -1,4 +1,4 @@
-// The recording bars in the composer's tray (ported from orcc's src/lib/mic-level.mjs, seven bars
+// The recording bars in the composer (ported from orcc's src/lib/mic-level.mjs, seven bars
 // instead of four): how loud the microphone is, and how tall each bar stands for it. A bar's height
 // is a scale from REST (silence: short, still) to 1 (a full voice). The bars are uneven and sway a
 // little while there is sound, so they read as a voice and not as one meter; silence holds still.
