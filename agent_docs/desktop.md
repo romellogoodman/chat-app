@@ -2,8 +2,9 @@
 
 Read this before changing anything under `desktop/` or how the page behaves inside Electron.
 
-- `desktop/main.mjs` makes one window (hidden title bar; the page's 40px title strip (the tray's top edge) is the title bar and
-  `.desktop-inset` in `src/app/globals.css` leaves 80px for the traffic lights).
+- `desktop/main.mjs` makes one window (hidden title bar, background the sidebar's grey; the 52px top
+  row of the sidebar, or of the thread while the sidebar is closed, is the title bar, and
+  `.desktop-inset` in `src/app/globals.css` leaves 84px for the traffic lights).
 - `desktop/lib/server.mjs` attaches to a chat-app already answering `/api/health` on `127.0.0.1:4848`
   (`PORT`, line 11), else runs the checkout's production build with `next start` under Electron's own
   Node (`ELECTRON_RUN_AS_NODE`). It only stops a server it started. The port is fixed on purpose:
