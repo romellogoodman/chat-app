@@ -45,14 +45,18 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Microphone | `askMicrophone()` | `systemPreferences.askForMediaAccess`; the session grants audio (not video) to `BASE` only |
 | Updates | `checkForUpdates()` | `lib/updates.mjs`: electron-updater, generic feed from `CHAT_APP_UPDATE_URL` or `userData/update.json` |
 | Project folders | `pickProjectFolder(id)`, `listProjectFiles(id)`, `readProjectFile(id, rel)`, `openProjectFolder(id)` | `lib/projects.mjs`: project → folder in `userData/projects.json` (only main writes it, only from the open dialog); reads resolve symlinks and stay inside; listings follow `.gitignore` |
-| Agent chats | `startAgent`, `sendToAgent`, `answerApproval`, `abortAgent`, `stopAgent`, `onAgentEvent`, `agentPreflight` | `lib/agents-main.mjs` → `lib/agent.mjs`: `pi --mode rpc` per chat in the project folder, `PI_CODING_AGENT_DIR=userData/pi-agent` (models.json from Chat's settings), sessions in `userData/agent-sessions`, only `agent/chat-gate.ts` loaded |
+| Agent chats | `startAgent`, `sendToAgent`, `answerApproval`, `abortAgent`, `stopAgent`, `onAgentEvent`, `agentPreflight`, `agentState`, `setAgentNetwork` | `lib/agents-main.mjs` → `lib/agent.mjs`: `pi --mode rpc` per chat in the project folder, `PI_CODING_AGENT_DIR=userData/pi-agent` (models.json from Chat's settings), sessions in `userData/agent-sessions`, only `agent/chat-gate.ts` loaded |
 | Checkpoints | `agentCheckpoint`, `agentChanges`, `agentUndo`, `openProjectPath` | `lib/git.mjs`: a commit built with a temporary index under `refs/chat-app/checkpoints/<chat>`; branch, index and stash untouched |
 
 - Menu actions go to the focused window. A page that hasn't called `onMenuAction` gets its own
   shortcuts as keystrokes instead (⌘⇧O, ⌘B, ⌘,), so the menu keeps working before the page is wired.
 - Agents: pi must be on the login shell's PATH or under nvm (`npm i -g @earendil-works/pi-coding-agent`).
   `agent/chat-gate.ts` asks before `edit`/`write`/`bash` (modes ask | edits | all) and blocks writes
-  outside the folder; it's a guard, not a sandbox. `lib/agent.mjs` and `lib/git.mjs` don't import
+  outside the folder. It also swaps in pi's bash with a spawn hook that runs every command under
+  `sandbox-exec`: reads anywhere except `userData/pi-agent` (keys), writes only in the folder and
+  temp/cache folders, no network unless the chat's "Allow network" file (`pi-agent/network/<chat>`,
+  written by `setAgentNetwork`) says so. Anthropic runs on pi's own `anthropic` provider with the key
+  in `pi-agent/auth.json` (0600); other providers are a `chat` provider in `pi-agent/models.json`. `lib/agent.mjs` and `lib/git.mjs` don't import
   Electron, so a Node script can drive them directly.
 - Permissions are allow-listed for `BASE`: microphone (audio only), notifications, clipboard,
   fullscreen. Everything else is denied.

@@ -338,5 +338,5 @@ export const MODE_LABELS: Record<ApprovalMode, string> = {
 export const MODE_ABOUT: Record<ApprovalMode, string> = {
   ask: "Asks before every edit and shell command",
   edits: "Edits inside the folder go ahead; shell commands ask",
-  all: "Nothing asks; writes outside the folder are still blocked",
+  all: "Nothing asks; shell commands stay sandboxed to the folder",
 };
