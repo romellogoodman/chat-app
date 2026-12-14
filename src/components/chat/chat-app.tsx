@@ -1,5 +1,5 @@
 "use client";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
@@ -12,7 +12,9 @@ import {
   type Message,
 } from "@/lib/types";
 import { toChatMessage, type ChatMessage } from "@/lib/attachments";
+import { historyText } from "@/lib/gen-ui/parts";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
+import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
@@ -78,7 +80,10 @@ export function ChatApp() {
     if (!current) return;
     const history: ChatMessage[] = current.messages
       .filter((m) => !m.error || m.content)
-      .map(toChatMessage);
+      .map((m) => {
+        const message = toChatMessage(m);
+        return { ...message, content: historyText(m, message.content) };
+      });
     if (settings.systemPrompt.trim())
       history.unshift({
         role: "system",
@@ -115,7 +120,7 @@ export function ChatApp() {
       if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
       if (!pending) return;
-      const { content, reasoning } = pending;
+      const { content, reasoning, parts } = pending;
       pending = null;
       const ended = thinkMs === undefined && thinkStart !== null && content;
       if (ended) thinkMs = thinkEnd - thinkStart!;
@@ -123,6 +128,7 @@ export function ChatApp() {
         ...m,
         content,
         ...(reasoning && { reasoning }),
+        ...(parts && { parts }),
         ...(ended && { reasoningMs: thinkMs }),
       }));
     };
@@ -167,15 +173,8 @@ export function ChatApp() {
     }
   }, []);
 
-  const send = () => {
-    const text = input.trim();
-    const attachments = attach.items;
-    if ((!text && !attachments.length) || runningId) return false;
-    if (needsModel(settings) && !settings.model) {
-      setSendError("Choose a model first, from the menu under the message box.");
-      return false;
-    }
-    setSendError(null);
+  /** Adds a user message to the open chat (or a new one) and asks for a reply. */
+  const submit = (text: string, attachments: Message["attachments"] = []) => {
     const now = Date.now();
     const message: Message = {
       id: uid(),
@@ -203,11 +202,46 @@ export function ChatApp() {
         updatedAt: now,
       });
     }
+    respond(id!);
+  };
+
+  const send = () => {
+    const text = input.trim();
+    const attachments = attach.items;
+    if ((!text && !attachments.length) || runningId) return false;
+    if (needsModel(settings) && !settings.model) {
+      setSendError("Choose a model first, from the menu under the message box.");
+      return false;
+    }
+    setSendError(null);
     setInput("");
     attach.clear();
-    respond(id!);
+    submit(text, attachments);
     return true;
   };
+
+  // What widgets in a reply can do: send a pick as the next message (the draft stays as it is)
+  // and save their own state on their message.
+  const submitRef = useRef(submit);
+  useEffect(() => {
+    submitRef.current = submit;
+  });
+  const genUI = useMemo<GenUIActions>(
+    () => ({
+      canSend: runningId === null,
+      send: (text) => {
+        if (runningId === null) submitRef.current(text);
+      },
+      setWidgetState: (messageId, key, value) =>
+        actions.updateChat(activeId ?? "", (c) => ({
+          ...c,
+          messages: c.messages.map((m) =>
+            m.id === messageId ? { ...m, widgetState: { ...m.widgetState, [key]: value } } : m,
+          ),
+        })),
+    }),
+    [runningId, activeId],
+  );
 
   // Stable across streamed tokens (it reads the chat from the store), so MessageView's memo holds.
   const chatId = chat?.id;
@@ -403,12 +437,14 @@ export function ChatApp() {
           </div>
         ) : (
           <>
-            <Thread
-              key={chat.id}
-              chat={chat}
-              streaming={runningId === chat.id}
-              onRetry={retry}
-            />
+            <GenUIContext value={genUI}>
+              <Thread
+                key={chat.id}
+                chat={chat}
+                streaming={runningId === chat.id}
+                onRetry={retry}
+              />
+            </GenUIContext>
             <div className="mx-auto w-full max-w-3xl px-4 pb-3">
               {composer}
             </div>

@@ -5,8 +5,9 @@ import { readUIMessageStream, streamText, toUIMessageStream, type UIMessage } fr
 import { authHeaders, errorText, joinUrl, parseModels, type ModelInfo } from "./openai";
 import type { ChatMessage } from "./attachments";
 import { chatModel, modelMessages } from "./model";
+import { isToolPart } from "./gen-ui/parts";
 import { fillPrompt } from "./prompts";
-import type { Settings } from "./types";
+import type { MessagePart, Settings } from "./types";
 
 let proxyAvailable: Promise<boolean> | undefined;
 
@@ -42,8 +43,16 @@ export async function listModels(settings: Settings): Promise<ModelInfo[]> {
   return parseModels(await res.json());
 }
 
-/** What a reply holds so far: its whole text and thinking, not just the newest piece. */
-export type ReplySoFar = { content: string; reasoning: string };
+/** What a reply holds so far: its whole text and thinking, not just the newest piece, and its parts
+ *  in order when it called a tool. */
+export type ReplySoFar = { content: string; reasoning: string; parts?: MessagePart[] };
+
+/** The parts worth saving: text and tools. Reasoning is saved on its own; step markers aren't. */
+function keptParts(parts: MessagePart[]) {
+  if (!parts.some(isToolPart)) return undefined;
+  return parts.filter((p) => p.type === "text" || isToolPart(p));
+}
+
 
 /** Every reasoning or text part of a UIMessage, joined. */
 function partsText(parts: UIMessage["parts"], type: "text" | "reasoning") {
@@ -88,7 +97,11 @@ export async function streamChat(
     onError: (e) => (e instanceof Error ? e.message : String(e)),
   });
   for await (const message of readUIMessageStream({ stream, terminateOnError: true })) {
-    onUpdate({ content: partsText(message.parts, "text"), reasoning: partsText(message.parts, "reasoning") });
+    onUpdate({
+      content: partsText(message.parts, "text"),
+      reasoning: partsText(message.parts, "reasoning"),
+      parts: keptParts(message.parts),
+    });
   }
   if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 }

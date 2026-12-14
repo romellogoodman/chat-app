@@ -1,3 +1,4 @@
+import type { UIMessage } from "ai";
 import { PROMPT_PRESETS } from "./prompts";
 
 export type Role = "system" | "user" | "assistant";
@@ -34,8 +35,16 @@ export type Message = {
   model?: string;
   /** User messages: what was attached. */
   attachments?: Attachment[];
+  /** Assistant replies that showed a widget: their text and tool parts in order (AI SDK UIMessage
+   *  parts, without reasoning, which stays in `reasoning`). `content` keeps the text alone, for
+   *  copying, titles and chats saved before parts. */
+  parts?: MessagePart[];
+  /** What the reader did inside this reply's widgets (checked steps, picked tab), by widget key. */
+  widgetState?: Record<string, unknown>;
   createdAt: number;
 };
+
+export type MessagePart = UIMessage["parts"][number];
 
 export type Chat = {
   id: string;
