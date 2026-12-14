@@ -39,6 +39,8 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Quit guard | `setBusy(bool)` | ⌘Q or closing a busy window asks; "Don't ask again" → `userData/prefs.json` |
 | Model servers | `modelServers()`, `startModelServer(id)`, `stopModelServer(id)` | `lib/model-servers.mjs`: `ollama serve` (stopped on quit) / `lms server start\|stop`, found on the login shell's PATH |
 | Prompt links | `onOpenPrompt(cb)` | `chat://new?prompt=…&model=…` via `open-url` / `second-instance`; held until the page subscribes |
+| Quick entry | `quickEntryShortcut()`, `quickSubmit(text)`, `quickHide()`, `quickResize(h)`, `onQuickShown(cb)` | `lib/quick-entry.mjs`: global ⌥Space (⌃⌥Space if taken) toggles a frameless, transparent `panel` window on `BASE/quick` (`src/components/chat/quick-entry.tsx`, the composer alone); Enter → `open-prompt` with `send: true` in the main window; Esc or blur hides |
+| Finder, Dock | `onOpenFiles(cb)`, `finderServices()`, `setFinderServices(on)` | `open-file` (Dock drop, Open With, Send to Chat) → `readPicks` → a new chat's draft; `lib/services.mjs` writes two Quick Actions to `~/Library/Services` from Settings › App |
 | Windows | `openWindow(chatId?)` | `BASE/?chat=<id>` or `BASE/` in a new window |
 | Find | `find(text, opts)`, `stopFind()`, `onFindResult(cb)` | `webContents.findInPage` |
 | Screenshot | `captureScreen()`, `onScreenshot(cb)` | `lib/screenshot.mjs`: `screencapture -i -x`; global hotkey ⌘⇧2 |
@@ -58,6 +60,18 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
   fullscreen. Everything else is denied.
 - `chat://` belongs to the packaged app only (`protocols` in `electron-builder.yml`); under
   `npm start`, test links with `npx electron . "chat://new?prompt=hi"` while it's running.
+- Finder's Send to Chat: Electron has no NSServices provider, so it's two Automator Quick Actions
+  (written by `lib/services.mjs`, only when the person presses Add in Settings › App): **Send to
+  Chat** runs `open -b com.romellogoodman.chat <paths>` (→ `open-file`, attached to a new draft;
+  folders as their top-level names), **New Chat with Text** opens `chat://new?prompt=…` (a draft,
+  never sent). To turn them on: System Settings › Keyboard › Keyboard Shortcuts… › Services, tick
+  them under Files and Folders and Text; Finder shows them under right-click › Quick Actions (or
+  Services). They target the packaged app's id, so under `npm start` they open the installed copy.
+  `CFBundleDocumentTypes` (rank Alternate) in `electron-builder.yml` makes Dock drops and Open With
+  work. Test `open-file` in a dev copy with `open -a desktop/node_modules/electron/dist/Electron.app <file>`.
+- Quick entry: the page at `/quick` sends its height (`quickResize`); the window keeps its top edge.
+  Under Playwright, pages are pinned to light: `emulateMedia({ colorScheme: null })` to follow the
+  app's theme.
 - Screenshots of other apps' windows need Screen Recording permission for Chat; without it macOS
   returns only the desktop. Installing updates needs a signed build (Squirrel.Mac), which this
   project doesn't make yet; checking works unsigned.

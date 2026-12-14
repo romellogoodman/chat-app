@@ -25,5 +25,15 @@ mac:
   notarize: false
   extendInfo:
     NSMicrophoneUsageDescription: Chat uses the microphone for dictation when you ask it to.
+    # Drop on the Dock icon and Open With › Chat: any file or folder, attached to a new chat's draft
+    # (app "open-file"). Alternate rank: never the default app for anything. Finder's Send to Chat
+    # is a Quick Action instead of NSServices here: Electron has no services provider to receive it.
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: Files and folders to attach
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - public.item
+          - public.folder
 npmRebuild: false
 publish: null

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type {} from "../../../desktop/bridge";
+import type { PickedAttachment } from "../../../desktop/bridge";
 import { Camera, FileText, Folder, Paperclip, X } from "lucide-react";
 import {
   ACCEPT,
@@ -86,9 +86,8 @@ export function useAttachments() {
     [add],
   );
 
-  /** The desktop app's dialog: files and folders together. */
-  const pickDesktop = useCallback(async () => {
-    const picked = (await window.chatAppDesktop?.pickAttachments?.().catch(() => [])) ?? [];
+  /** Files and folders the desktop app read for the page: from its dialog, or sent from Finder. */
+  const addPicked = useCallback(async (picked: PickedAttachment[]) => {
     const files: File[] = [];
     const folders: Attachment[] = [];
     const refused: string[] = [];
@@ -102,6 +101,12 @@ export function useAttachments() {
     const why = [refused.length ? `Couldn't attach ${refused.join(", ")}.` : "", error ?? ""].filter(Boolean).join(" ");
     add([...folders, ...added], why || null);
   }, [add]);
+
+  /** The desktop app's dialog: files and folders together. */
+  const pickDesktop = useCallback(async () => {
+    const picked = (await window.chatAppDesktop?.pickAttachments?.().catch(() => [])) ?? [];
+    await addPicked(picked);
+  }, [addPicked]);
 
   /** A screenshot from the desktop app (a PNG data URL), attached like a pasted picture. */
   const addScreenshot = useCallback(
@@ -122,7 +127,7 @@ export function useAttachments() {
     setError(null);
   }, []);
 
-  return { items, error, setError, addFiles, addDrop, pickDesktop, addScreenshot, remove, clear };
+  return { items, error, setError, addFiles, addDrop, addPicked, pickDesktop, addScreenshot, remove, clear };
 }
 
 // The desktop dialog's files have no type; pictures need theirs to be read as pictures.

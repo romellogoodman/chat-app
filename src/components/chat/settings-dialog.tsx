@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { listModels } from "@/lib/client";
 import { exportAllChats, importChatsFile } from "@/lib/files";
 import { PROMPT_PRESETS } from "@/lib/prompts";
-import type { ModelInfo } from "@/lib/openai";
+import { chatModels, type ModelInfo } from "@/lib/openai";
 import { actions, keysInKeychain, useChatList } from "@/lib/store";
 import {
   ANTHROPIC_DEFAULT_MODEL,
@@ -95,16 +95,12 @@ function SettingsForm({
     )
       .then((list) => {
         if (id !== request.current) return;
-        setModels(list);
+        const chat = chatModels(list);
+        setModels(chat);
         setError(null);
         // Where a model is required and none is chosen, start with the first chat model.
         setDraft((d) =>
-          d.model || !list.length || !needsModel(d)
-            ? d
-            : {
-                ...d,
-                model: (list.find((m) => !/embed/i.test(m.id)) ?? list[0]).id,
-              },
+          d.model || !chat.length || !needsModel(d) ? d : { ...d, model: chat[0].id },
         );
       })
       .catch((e) => {
@@ -514,12 +510,34 @@ function ModelServers({ onChange }: { onChange: () => void }) {
   );
 }
 
-/** Desktop only: the app's version and Check for Updates. */
+/** Desktop only: the app's version and Check for Updates, the quick entry shortcut, and Finder's
+ *  Send to Chat. */
 function UpdatesSection() {
   const [desktop] = useState(() => window.chatAppDesktop);
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
   const [checking, setChecking] = useState(false);
+  // undefined: still asking; null: no shortcut could be registered.
+  const [shortcut, setShortcut] = useState<string | null | undefined>(undefined);
+  const [finder, setFinder] = useState<boolean | undefined>(undefined);
+  const [finderBusy, setFinderBusy] = useState(false);
+  const [finderError, setFinderError] = useState<string | null>(null);
+  useEffect(() => {
+    desktop?.quickEntryShortcut?.().then(setShortcut, () => setShortcut(null));
+    desktop?.finderServices?.().then(setFinder, () => setFinder(undefined));
+  }, [desktop]);
   if (!desktop?.checkForUpdates) return null;
+
+  const toggleFinder = async () => {
+    setFinderBusy(true);
+    setFinderError(null);
+    try {
+      setFinder(await desktop.setFinderServices!(!finder));
+    } catch (e) {
+      setFinderError((e as Error).message.replace(/^.*Error: /, ""));
+    } finally {
+      setFinderBusy(false);
+    }
+  };
 
   const check = async () => {
     setChecking(true);
@@ -549,6 +567,32 @@ function UpdatesSection() {
           {checking ? "Checking…" : "Check for updates"}
         </button>
       </div>
+      {shortcut !== undefined && desktop.quickEntryShortcut && (
+        <p className="text-sm">
+          Quick entry{" "}
+          {shortcut ? (
+            <kbd className="rounded-md bg-foreground/6 px-1.5 py-0.5 font-sans text-xs">{shortcut}</kbd>
+          ) : (
+            <span className="text-xs text-muted-foreground">off: ⌥Space and ⌃⌥Space are both taken by other apps</span>
+          )}
+        </p>
+      )}
+      {finder !== undefined && desktop.setFinderServices && (
+        <div className="grid gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="pr-1.5 text-sm">Send to Chat in Finder</span>
+            <button type="button" onClick={toggleFinder} disabled={finderBusy} className={chip}>
+              {finder ? "Remove" : "Add"}
+            </button>
+          </div>
+          <p className={cn("text-xs leading-relaxed text-muted-foreground", finderError && "text-destructive")}>
+            {finderError ??
+              (finder
+                ? "Right-click files, folders or selected text › Quick Actions or Services › Send to Chat / New Chat with Text. If they don't show, turn them on in System Settings › Keyboard › Keyboard Shortcuts › Services."
+                : "Adds Send to Chat (files and folders) and New Chat with Text to Finder's Quick Actions and the Services menu.")}
+          </p>
+        </div>
+      )}
       {status && (
         <p
           role={status.error ? "alert" : "status"}
