@@ -76,6 +76,30 @@ export function ChatApp() {
     else setTimeout(preloadMarkdown, 1000);
   }, []);
 
+  // Desktop: replies that finished while no window of ours was focused, shown on the Dock icon.
+  // The app clears the badge itself when a window comes forward; the count restarts then too.
+  const unseen = useRef(0);
+  const noteFinished = useCallback(() => {
+    const setBadge = window.chatAppDesktop?.setBadge;
+    if (!setBadge || document.hasFocus()) return;
+    unseen.current += 1;
+    setBadge(String(unseen.current));
+  }, []);
+  useEffect(() => {
+    if (!window.chatAppDesktop?.setBadge) return;
+    const seen = () => {
+      if (!unseen.current) return;
+      unseen.current = 0;
+      window.chatAppDesktop?.setBadge?.(null);
+    };
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
+  }, []);
+  // Desktop: while a reply streams, ⌘Q or closing the window asks first.
+  useEffect(() => {
+    window.chatAppDesktop?.setBusy?.(runningId !== null);
+  }, [runningId]);
+
   /** Streams an assistant reply onto the end of `chatId`'s messages. */
   const respond = useCallback(async (chatId: string) => {
     const { settings } = getState();
@@ -141,6 +165,7 @@ export function ChatApp() {
       edit((m) => ({ ...m, reasoningMs: thinkMs }));
     };
 
+    let stopped = false;
     const controller = new AbortController();
     abortRef.current = controller;
     setRunningId(chatId);
@@ -168,13 +193,14 @@ export function ChatApp() {
     } catch (e) {
       flush();
       finishThinking();
-      if ((e as Error).name !== "AbortError")
-        edit((m) => ({ ...m, error: (e as Error).message }));
+      if ((e as Error).name === "AbortError") stopped = true;
+      else edit((m) => ({ ...m, error: (e as Error).message }));
     } finally {
       abortRef.current = null;
       setRunningId(null);
+      if (!stopped) noteFinished();
     }
-  }, []);
+  }, [noteFinished]);
 
   /** Adds a user message to the open chat (or a new one) and asks for a reply. */
   const submit = (text: string, attachments: Message["attachments"] = []) => {
