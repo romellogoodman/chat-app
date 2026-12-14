@@ -446,6 +446,21 @@ export function ChatApp() {
     if (id && getState().chats.some((c) => c.id === id)) setActiveId(id);
   }, []);
 
+  // A project's home is its own page: ?project=<id> opens it (web and desktop), and the address
+  // follows while it's showing, so a Projects list can link to it.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("project");
+    if (id && getState().projects.some((p) => p.id === id)) newChatIn(id);
+  }, [newChatIn]);
+  const homeOf = !chat && project ? project.id : null;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if ((url.searchParams.get("project") ?? null) === homeOf) return;
+    if (homeOf) url.searchParams.set("project", homeOf);
+    else url.searchParams.delete("project");
+    history.replaceState(history.state, "", url);
+  }, [homeOf]);
+
   const last = chat?.messages.at(-1);
   const status: ComposerStatus = agentState
     ? "streaming"

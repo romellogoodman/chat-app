@@ -4,7 +4,7 @@
 // its words show muted in the draft (local transcriber only). Done runs a last pass and puts the
 // words in the draft as ordinary text; Esc or × throws the take away. It never sends by itself.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Mic, X } from "lucide-react";
+import { Loader2, Mic } from "lucide-react";
 import type {} from "../../../desktop/bridge";
 import { barHeights, BAR_COUNT, follow, levelOf, REST, STEADY } from "@/lib/mic-level";
 import { transcribeLocal, transcribeOpenAI, type Dictation } from "@/lib/transcribe";
@@ -232,42 +232,11 @@ export function DictateControls({
   voice: ReturnType<typeof useVoice>;
   dictation: Dictation;
 }) {
-  // Esc throws the take away.
-  const { state, discard } = voice;
-  useEffect(() => {
-    if (state !== "recording") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        discard();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [state, discard]);
-
+  const { state } = voice;
   if (state === "recording")
     return (
-      <span role="status" className="flex h-8 items-center gap-2.5 pl-1">
+      <span role="status" className="flex h-8 items-center gap-2.5 px-[9px]">
         <Listening level={voice.level} since={voice.since} />
-        <span className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={voice.finish}
-            className="h-8 rounded-lg bg-foreground/8 px-3 text-sm font-medium text-foreground outline-none hover:bg-foreground/12 focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            Done
-          </button>
-          <button
-            type="button"
-            onClick={voice.discard}
-            aria-label="Discard recording"
-            title="Discard (Esc)"
-            className="grid size-8 place-items-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-4"
-          >
-            <X />
-          </button>
-        </span>
       </span>
     );
   if (state === "transcribing")
