@@ -95,6 +95,10 @@ export function ChatApp() {
     window.addEventListener("focus", seen);
     return () => window.removeEventListener("focus", seen);
   }, []);
+  // Desktop: the page always follows the system's light or dark, so native menus and dialogs do too.
+  useEffect(() => {
+    window.chatAppDesktop?.setThemeSource?.("system");
+  }, []);
   // Desktop: while a reply streams, ⌘Q or closing the window asks first.
   useEffect(() => {
     window.chatAppDesktop?.setBusy?.(runningId !== null);
