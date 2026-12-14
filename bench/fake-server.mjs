@@ -16,7 +16,7 @@ export function startFakeServer(port) {
       return res.end(JSON.stringify({ data: [{ id: "bench" }] }));
     }
     if (req.url.endsWith("/chat/completions")) {
-      for await (const _ of req);
+      await new Promise((r) => req.on("end", r).resume());
       res.writeHead(200, { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
       const events = [
         ...ctl.next.reasoning.map((t) => ({ reasoning_content: t })),

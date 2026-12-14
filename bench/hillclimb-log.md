@@ -11,3 +11,12 @@ Noise at baseline: task CI ±50–210 ms on 11–15 s; smallest gain worth keepi
 | Round | Change | long-reply task | long-history task | heldout task | bundle gzip KB | load lcp / hydrated | Kept |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 0 | baseline | 14884 ±51 | 11237 ±210 | 14551 ±143 | 345 | 568 / 530 | — |
+
+Rows from round 1 on: blocking time (sum of long-task time over 50 ms while streaming) is the
+primary metric. Once a render gets cheaper, React commits more often within the same saturated
+main thread, so task time alone understates gains; commits are shown to make that visible.
+
+| Round | Change | long-reply task / blocking / commits | long-history task / blocking / commits | heldout task / blocking / commits | Kept |
+| --- | --- | --- | --- | --- | --- |
+| 0 | baseline | 14884 / 3952 / 237 | 11237 / 1757 / 281 | 14551 / 2072 / 530 | — |
+| 1 | Markdown split into top-level blocks, memoized; only the last block re-parses while streaming | 12535 / 120 / 1390 | 11490 / 19 / 741 | 14017 / 61 / 1225 | yes |
