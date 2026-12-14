@@ -356,6 +356,13 @@ export function ChatApp() {
     });
   }, [newChat]);
 
+  // Desktop: a window opened for one chat (Open Chat in New Window) comes with ?chat=<id>.
+  useEffect(() => {
+    if (!window.chatAppDesktop) return;
+    const id = new URLSearchParams(window.location.search).get("chat");
+    if (id && getState().chats.some((c) => c.id === id)) setActiveId(id);
+  }, []);
+
   const last = chat?.messages.at(-1);
   const status: ComposerStatus =
     runningId !== null && runningId === chat?.id
