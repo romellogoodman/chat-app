@@ -853,14 +853,22 @@ export function ChatApp() {
           <ProjectForm
             key={page.id ?? "new"}
             project={formProject}
+            // Leaving the form (saved, made, cancelled, deleted) takes its place in the history,
+            // so Back doesn't return to a form that's done.
             onDone={(id, refused) => {
               if (refused?.length) setRefusedOnCreate({ id, refused });
               newChatIn(id);
+              navRef.current = "replace";
             }}
-            onCancel={() => (formProject ? newChatIn(formProject.id) : openProjects())}
+            onCancel={() => {
+              if (formProject) newChatIn(formProject.id);
+              else openProjects();
+              navRef.current = "replace";
+            }}
             onDeleted={(id) => {
               if (draftProjectId === id) setDraftProjectId(null);
               openProjects();
+              navRef.current = "replace";
             }}
           />
         ) : !chat && project ? (
