@@ -1,20 +1,64 @@
-// Chat's desktop shell: one window on the checkout's Next.js server (lib/server.mjs).
-// The page is the same one the website serves; the preload only tells it it's in the app.
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, shell } from "electron";
+// Chat's desktop shell: windows on the checkout's Next.js server (lib/server.mjs), plus the
+// desktop-only features the page reaches through window.chatAppDesktop (preload.cjs, typed in
+// bridge.d.ts). Every IPC message is checked here: it must come from the top frame of one of our
+// windows showing BASE, with arguments of the expected types.
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  session,
+  shell,
+  systemPreferences,
+} from "electron";
 import path from "node:path";
+import { attachContextMenu } from "./lib/context-menu.mjs";
+import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
+import { captureScreen } from "./lib/screenshot.mjs";
+import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
 import { BASE, ensureServer, stopOwnServer } from "./lib/server.mjs";
+import { prefs } from "./lib/store.mjs";
+import { checkForUpdates, downloadAndInstall } from "./lib/updates.mjs";
+import { claimWindowState, trackWindowState } from "./lib/window-state.mjs";
 
 const here = import.meta.dirname;
 const DEV_ICON = path.join(here, "build", "icon-dev.png");
+const ORIGIN = new URL(BASE).origin;
+const SCHEME = "chat";
+const SCREENSHOT_HOTKEY = "CommandOrControl+Shift+2";
+const MENU_ACTIONS = ["new-chat", "settings", "toggle-sidebar", "find", "open-chat-window"];
 
-if (!app.requestSingleInstanceLock()) app.quit();
+// The installed app and `npm start` share userData, and so one single-instance lock: a second copy
+// only brings the first forward. CHAT_APP_USER_DATA gives a dev copy its own folder to run alongside.
+if (process.env.CHAT_APP_USER_DATA) app.setPath("userData", path.resolve(process.env.CHAT_APP_USER_DATA));
 
-let win = null;
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+// ── Windows ────────────────────────────────────────────────────────────────────────────────────
+
+/** Our windows, each with what its page has told us: busy streaming, which events it listens to. */
+const windows = new Map(); // BrowserWindow → { busy: boolean, subs: Set<string> }
+let lastFocused = null;
+let quitting = false;
+
+function target() {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && windows.has(focused)) return focused;
+  if (lastFocused && windows.has(lastFocused)) return lastFocused;
+  return windows.keys().next().value ?? null;
+}
 
 function createWindow() {
-  win = new BrowserWindow({
-    width: 1200,
-    height: 820,
+  const { slot, bounds, maximized, fullScreen } = claimWindowState();
+  const win = new BrowserWindow({
+    ...bounds,
     minWidth: 480,
     minHeight: 400,
     show: false,
@@ -26,19 +70,40 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: true,
+      additionalArguments: [`--chat-app-version=${app.getVersion()}`],
     },
   });
-  win.once("ready-to-show", () => win.show());
-  win.on("closed", () => (win = null));
+  windows.set(win, { busy: false, subs: new Set() });
+  trackWindowState(win, slot);
+  attachContextMenu(win);
+  win.once("ready-to-show", () => {
+    if (maximized) win.maximize();
+    if (fullScreen) win.setFullScreen(true);
+    win.show();
+  });
+  win.on("focus", () => (lastFocused = win));
+  win.on("close", (event) => confirmCloseWhileBusy(win, event));
+  win.on("closed", () => {
+    windows.delete(win);
+    if (lastFocused === win) lastFocused = null;
+  });
+
+  const wc = win.webContents;
+  // A fresh page load forgets what the old page said.
+  wc.on("did-navigate", () => windows.set(win, { busy: false, subs: new Set() }));
+  wc.on("render-process-gone", () => windows.set(win, { busy: false, subs: new Set() }));
+  wc.on("found-in-page", (_event, result) => {
+    if (result.finalUpdate) send(win, "find-result", { matches: result.matches, active: result.activeMatchOrdinal });
+  });
 
   // Links to anywhere else open in the browser.
-  const external = (url) => !url.startsWith(BASE);
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) shell.openExternal(url);
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url) && !url.startsWith(BASE)) shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.on("will-navigate", (event, url) => {
-    if (external(url)) {
+  wc.on("will-navigate", (event, url) => {
+    if (!url.startsWith(BASE)) {
       event.preventDefault();
       if (/^https?:/.test(url)) shell.openExternal(url);
     }
@@ -46,61 +111,464 @@ function createWindow() {
   return win;
 }
 
-async function bringUp() {
-  const w = win ?? createWindow();
-  const ready = ensureServer();
+let serverReady = null;
+
+async function loadInto(win, url) {
+  serverReady ??= ensureServer().catch((error) => {
+    serverReady = null; // let the next window try again
+    throw error;
+  });
   // Show a waiting page if the server takes more than a moment.
-  const slow = setTimeout(() => w.loadFile(path.join(here, "lib", "starting.html")), 300);
+  const slow = setTimeout(() => win.loadFile(path.join(here, "lib", "starting.html")), 300);
   try {
-    await ready;
+    await serverReady;
     clearTimeout(slow);
-    await w.loadURL(BASE + "/");
+    await win.loadURL(url);
   } catch (error) {
     clearTimeout(slow);
-    await w.loadFile(path.join(here, "lib", "error.html"));
-    w.webContents.executeJavaScript(`document.getElementById("m").textContent = ${JSON.stringify(String(error.message))}`);
-    w.show();
+    await win.loadFile(path.join(here, "lib", "error.html"));
+    win.webContents.executeJavaScript(`document.getElementById("m").textContent = ${JSON.stringify(String(error.message))}`);
+    win.show();
   }
 }
 
+/** Shows the most recent window, or opens one if there are none. */
+function bringUp() {
+  const existing = target();
+  if (existing) {
+    if (existing.isMinimized()) existing.restore();
+    existing.show();
+    existing.focus();
+    return existing;
+  }
+  const win = createWindow();
+  loadInto(win, BASE + "/");
+  return win;
+}
+
+const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+function openWindow(chatId) {
+  const win = createWindow();
+  loadInto(win, chatId ? `${BASE}/?chat=${encodeURIComponent(chatId)}` : `${BASE}/`);
+  return win;
+}
+
+// ── Talking to pages ───────────────────────────────────────────────────────────────────────────
+
+function send(win, channel, payload) {
+  if (!win.isDestroyed()) win.webContents.send(`chat:${channel}`, payload);
+}
+
+/** Events a page may not be listening for yet (it's still loading): held until it subscribes. */
+const pending = { "open-prompt": [], screenshot: [] };
+
+function deliver(channel, payload) {
+  const win = target() ?? bringUp();
+  if (windows.get(win)?.subs.has(channel)) send(win, channel, payload);
+  else pending[channel].push(payload);
+}
+
+function flush(win, channel) {
+  const queue = pending[channel];
+  if (!queue) return;
+  while (queue.length) send(win, channel, queue.shift());
+}
+
+// Keys the page already handles itself; used when a page isn't listening for menu actions.
+const FALLBACK_KEYS = {
+  "new-chat": { keyCode: "O", modifiers: ["shift"] },
+  "toggle-sidebar": { keyCode: "B", modifiers: [] },
+  settings: { keyCode: ",", modifiers: [] },
+};
+
+function menuAction(action) {
+  const win = target();
+  if (!win) {
+    if (action === "new-chat" || action === "open-chat-window") bringUp();
+    return;
+  }
+  if (windows.get(win).subs.has("menu-action")) return send(win, "menu-action", action);
+  if (action === "open-chat-window") return openWindow();
+  const key = FALLBACK_KEYS[action];
+  if (key) {
+    const mod = process.platform === "darwin" ? "cmd" : "control";
+    win.webContents.sendInputEvent({ type: "keyDown", keyCode: key.keyCode, modifiers: [mod, ...key.modifiers] });
+  }
+}
+
+// ── IPC: narrow, typed, and only from our own pages ────────────────────────────────────────────
+
+function senderWindow(event) {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || !windows.has(win)) return null;
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame) return null;
+  try {
+    if (new URL(frame.url).origin !== ORIGIN) return null;
+  } catch {
+    return null;
+  }
+  return win;
+}
+
+function on(channel, handler) {
+  ipcMain.on(`chat:${channel}`, (event, ...args) => {
+    const win = senderWindow(event);
+    if (win) handler(win, ...args);
+  });
+}
+
+function handle(channel, handler) {
+  ipcMain.handle(`chat:${channel}`, (event, ...args) => {
+    const win = senderWindow(event);
+    if (!win) throw new Error("Not allowed.");
+    return handler(win, ...args);
+  });
+}
+
+const isBool = (v) => typeof v === "boolean";
+const optionalBool = (v) => v === undefined || isBool(v);
+
+// 1 · Dock badge, cleared when any of our windows comes forward.
+on("set-badge", (_win, text) => {
+  if (!app.dock) return;
+  if (text === null || text === "") return app.dock.setBadge("");
+  if (typeof text !== "string" || text.length > 16) return;
+  app.dock.setBadge(text);
+  if (!BrowserWindow.getFocusedWindow()) app.dock.bounce("informational");
+});
+app.on("browser-window-focus", () => app.dock?.setBadge(""));
+
+// 4 · Secrets.
+handle("get-secret", (_win, name) => {
+  if (typeof name !== "string" || !SECRET_NAME.test(name)) throw new Error("Bad secret name.");
+  return getSecret(name);
+});
+handle("set-secret", (_win, name, value) => {
+  if (typeof name !== "string" || !SECRET_NAME.test(name)) throw new Error("Bad secret name.");
+  if (value !== null && typeof value !== "string") throw new Error("A secret must be a string or null.");
+  return setSecret(name, value);
+});
+
+// 5 · Theme, and which events the page listens for.
+on("set-theme-source", (_win, source) => {
+  if (!["system", "light", "dark"].includes(source)) return;
+  nativeTheme.themeSource = source;
+  for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff");
+});
+on("subscribe", (win, channel, listening) => {
+  if (!["menu-action", "open-prompt", "screenshot", "find-result"].includes(channel) || !isBool(listening)) return;
+  const { subs } = windows.get(win);
+  if (listening) {
+    subs.add(channel);
+    flush(win, channel);
+  } else {
+    subs.delete(channel);
+  }
+});
+
+// 6 · Busy flag for the quit guard.
+on("set-busy", (win, busy) => {
+  if (isBool(busy)) windows.get(win).busy = busy;
+});
+
+// 7 · Model servers.
+handle("model-servers", () => modelServers());
+handle("start-model-server", (_win, id) => {
+  if (!MODEL_SERVER_IDS.includes(id)) throw new Error("Unknown model server.");
+  return startModelServer(id);
+});
+handle("stop-model-server", (_win, id) => {
+  if (!MODEL_SERVER_IDS.includes(id)) throw new Error("Unknown model server.");
+  return stopModelServer(id);
+});
+
+// 9 · More windows.
+on("open-window", (_win, chatId) => {
+  if (chatId === undefined || chatId === null || chatId === "") openWindow();
+  else if (typeof chatId === "string" && CHAT_ID.test(chatId)) openWindow(chatId);
+});
+
+// 10 · Find in page.
+on("find", (win, text, opts) => {
+  if (typeof text !== "string" || text.length === 0 || text.length > 1000) return;
+  const options = opts && typeof opts === "object" ? opts : {};
+  if (!optionalBool(options.forward) || !optionalBool(options.findNext)) return;
+  win.webContents.findInPage(text, { forward: options.forward ?? true, findNext: options.findNext ?? false });
+});
+on("stop-find", (win) => win.webContents.stopFindInPage("clearSelection"));
+
+// 11 · Screenshots.
+function bringForward(win) {
+  app.focus({ steal: true });
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+}
+handle("capture-screen", async (win) => {
+  const dataUrl = await captureScreen();
+  bringForward(win);
+  return dataUrl;
+});
+async function screenshotHotkey() {
+  const dataUrl = await captureScreen().catch(() => null);
+  if (!dataUrl) return;
+  const win = target() ?? bringUp();
+  bringForward(win);
+  deliver("screenshot", dataUrl);
+}
+
+// 12 · Microphone.
+handle("ask-microphone", async () => {
+  if (process.platform !== "darwin") return true;
+  const status = systemPreferences.getMediaAccessStatus("microphone");
+  if (status === "granted") return true;
+  if (status === "not-determined") return systemPreferences.askForMediaAccess("microphone");
+  return false; // denied or restricted: only System Settings can change it
+});
+
+function allowPermissions() {
+  const fromUs = (url) => {
+    try {
+      return new URL(url).origin === ORIGIN;
+    } catch {
+      return false;
+    }
+  };
+  const ALLOWED = new Set(["media", "notifications", "clipboard-sanitized-write", "clipboard-read", "fullscreen"]);
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (!fromUs(details.requestingUrl ?? wc.getURL()) || !ALLOWED.has(permission)) return callback(false);
+    if (permission === "media") return callback((details.mediaTypes ?? []).every((type) => type === "audio"));
+    callback(true);
+  });
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin, details) => {
+    if (!fromUs(requestingOrigin) || !ALLOWED.has(permission)) return false;
+    return permission !== "media" || details.mediaType !== "video";
+  });
+}
+
+// 13 · Updates.
+handle("check-for-updates", () => checkForUpdates());
+
+async function checkForUpdatesFromMenu() {
+  const result = await checkForUpdates();
+  const parent = target() ?? undefined;
+  if (result.state === "available") {
+    const { response } = await dialog.showMessageBox(parent, {
+      type: "info",
+      message: `Chat ${result.version} is available.`,
+      detail: `You have ${app.getVersion()}.`,
+      buttons: ["Download and Restart", "Later"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) {
+      downloadAndInstall().catch((error) =>
+        dialog.showMessageBox(target() ?? undefined, { type: "error", message: "The update didn't install.", detail: String(error?.message ?? error) }),
+      );
+    }
+    return;
+  }
+  const messages = {
+    "none-configured": ["Updates aren't set up for this copy of Chat.", "info"],
+    "up-to-date": [`Chat ${app.getVersion()} is the newest version.`, "info"],
+    error: ["Couldn't check for updates.", "warning"],
+  };
+  const [message, type] = messages[result.state];
+  await dialog.showMessageBox(parent, { type, message, detail: result.message ?? "" });
+}
+
+// ── Quit guard ─────────────────────────────────────────────────────────────────────────────────
+
+const askBeforeClosing = () => prefs.get("confirmQuitWhileBusy", true);
+let asking = false;
+
+async function confirmBusy(parent, message) {
+  asking = true;
+  try {
+    const { response, checkboxChecked } = await dialog.showMessageBox(parent, {
+      type: "warning",
+      message,
+      detail: "The reply stops where it is.",
+      buttons: ["Cancel", message.startsWith("Quit") ? "Quit" : "Close"],
+      defaultId: 0,
+      cancelId: 0,
+      checkboxLabel: "Don't ask again",
+    });
+    if (response === 1 && checkboxChecked) prefs.set("confirmQuitWhileBusy", false);
+    return response === 1;
+  } finally {
+    asking = false;
+  }
+}
+
+app.on("before-quit", (event) => {
+  if (quitting) return;
+  const busy = [...windows].some(([, state]) => state.busy);
+  if (!busy || !askBeforeClosing()) {
+    quitting = true;
+    return;
+  }
+  event.preventDefault();
+  if (asking) return;
+  confirmBusy(target() ?? undefined, "Quit while a reply is still coming in?").then((quit) => {
+    if (!quit) return;
+    quitting = true;
+    app.quit();
+  });
+});
+
+const closingAnyway = new WeakSet();
+function confirmCloseWhileBusy(win, event) {
+  if (quitting || closingAnyway.has(win) || !windows.get(win)?.busy || !askBeforeClosing()) return;
+  event.preventDefault();
+  if (asking) return;
+  confirmBusy(win, "Close this window while a reply is still coming in?").then((close) => {
+    if (!close || win.isDestroyed()) return;
+    closingAnyway.add(win);
+    win.close();
+  });
+}
+
+// ── Menu ───────────────────────────────────────────────────────────────────────────────────────
+
 function buildMenu() {
+  const mac = process.platform === "darwin";
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      { role: "appMenu" },
+      ...(mac
+        ? [
+            {
+              label: app.name,
+              submenu: [
+                { role: "about" },
+                { label: "Check for Updates…", click: () => checkForUpdatesFromMenu() },
+                { type: "separator" },
+                { label: "Settings…", accelerator: "CmdOrCtrl+,", click: () => menuAction("settings") },
+                { type: "separator" },
+                { role: "services" },
+                { type: "separator" },
+                { role: "hide" },
+                { role: "hideOthers" },
+                { role: "unhide" },
+                { type: "separator" },
+                { role: "quit" },
+              ],
+            },
+          ]
+        : []),
       {
         label: "File",
         submenu: [
-          {
-            label: "New Chat",
-            accelerator: "CmdOrCtrl+Shift+O",
-            click: () => win?.webContents.sendInputEvent({ type: "keyDown", keyCode: "O", modifiers: ["cmd", "shift"] }),
-          },
+          { label: "New Chat", accelerator: "CmdOrCtrl+Shift+O", click: () => menuAction("new-chat") },
+          { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => openWindow() },
+          { label: "Open Chat in New Window", click: () => menuAction("open-chat-window") },
+          { type: "separator" },
           { role: "close" },
         ],
       },
-      { role: "editMenu" },
-      { role: "viewMenu" },
+      {
+        label: "Edit",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "pasteAndMatchStyle" },
+          { role: "delete" },
+          { role: "selectAll" },
+          { type: "separator" },
+          { label: "Find…", accelerator: "CmdOrCtrl+F", click: () => menuAction("find") },
+        ],
+      },
+      {
+        label: "View",
+        submenu: [
+          { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B", click: () => menuAction("toggle-sidebar") },
+          { type: "separator" },
+          { role: "reload" },
+          { role: "forceReload" },
+          { role: "toggleDevTools" },
+          { type: "separator" },
+          { role: "resetZoom" },
+          { role: "zoomIn" },
+          { role: "zoomOut" },
+          { type: "separator" },
+          { role: "togglefullscreen" },
+        ],
+      },
       { role: "windowMenu" },
     ]),
   );
 }
 
-app.on("second-instance", () => {
-  if (!win) return bringUp();
-  if (win.isMinimized()) win.restore();
-  win.focus();
+// ── Prompt links: chat://new?prompt=…&model=… ──────────────────────────────────────────────────
+
+function parsePromptLink(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== `${SCHEME}:` || url.hostname !== "new") return null;
+  const prompt = (url.searchParams.get("prompt") ?? "").slice(0, 100_000);
+  const model = url.searchParams.get("model");
+  return model && model.length <= 256 ? { prompt, model } : { prompt };
+}
+
+function openPromptLink(raw) {
+  const link = parsePromptLink(raw);
+  if (!link) return false;
+  if (app.isReady()) bringForward(bringUp());
+  deliver("open-prompt", link);
+  return true;
+}
+
+const linkInArgv = (argv) => argv.find((arg) => typeof arg === "string" && arg.startsWith(`${SCHEME}:`));
+
+// Before ready on purpose: macOS sends the link that launched the app as an early open-url.
+const earlyLinks = [];
+app.on("open-url", (event, url) => {
+  event.preventDefault();
+  if (app.isReady()) openPromptLink(url);
+  else earlyLinks.push(url);
 });
+
+app.on("second-instance", (_event, argv) => {
+  const link = linkInArgv(argv);
+  if (link && openPromptLink(link)) return;
+  bringForward(bringUp());
+});
+
+// ── Start ──────────────────────────────────────────────────────────────────────────────────────
 
 app.whenReady().then(() => {
   if (!app.isPackaged) app.dock?.setIcon(nativeImage.createFromPath(DEV_ICON));
+  // Only a packaged app can own chat:// on macOS (the scheme must be in its Info.plist).
+  if (app.isPackaged) app.setAsDefaultProtocolClient(SCHEME);
+  allowPermissions();
   buildMenu();
+  if (!globalShortcut.register(SCREENSHOT_HOTKEY, screenshotHotkey)) {
+    console.warn(`chat-app: ${SCREENSHOT_HOTKEY} is taken by another app; screenshots only from the page.`);
+  }
   bringUp();
+  for (const url of [...earlyLinks.splice(0), linkInArgv(process.argv)].filter(Boolean)) openPromptLink(url);
   app.on("activate", () => {
-    if (!win) bringUp();
+    if (windows.size === 0) bringUp();
   });
 });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
-app.on("will-quit", stopOwnServer);
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  stopOwnModelServers();
+  stopOwnServer();
+});

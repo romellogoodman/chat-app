@@ -16,3 +16,39 @@ Read this before changing anything under `desktop/` or how the page behaves insi
 - Icons: edit `desktop/build/icon.svg` (and `icon-dev.svg`, the Dock icon for `npm start`), then
   `npm run icons`. `public/icon.svg` and `public/apple-icon.png` are the web copies.
 - Server log: `~/Library/Logs/chat-app-server.log`.
+- Running `npm start` while the installed Chat.app is open only brings Chat.app forward (they share
+  userData and its single-instance lock). `CHAT_APP_USER_DATA=/some/dir npm start` runs a separate copy.
+
+## The bridge: `window.chatAppDesktop`
+
+`desktop/preload.cjs` puts one object on `window`; `desktop/bridge.d.ts` types it
+(`import type { ChatAppDesktop } from "../../desktop/bridge"`). The website has no such object and
+older app builds may lack methods, so the page checks each method before calling it. Every message
+is checked again in `main.mjs`: it must come from the top frame of one of the app's windows showing
+`BASE` (`127.0.0.1:4848`), with arguments of the right types; anything else is dropped or rejected.
+
+| Feature | Bridge | Main side |
+| --- | --- | --- |
+| Dock badge | `setBadge(text \| null)` | `app.dock.setBadge`, one bounce if unfocused; cleared when a window is focused |
+| File paths | `getPathForFile(file)` | `webUtils` in the preload; `""` for files with no path |
+| Window places | — | `lib/window-state.mjs` → `userData/window-state.json`, one slot per open window, pulled back on screen |
+| Secrets | `getSecret(name)`, `setSecret(name, value \| null)` | `lib/secrets.mjs`: `safeStorage` (Keychain key), ciphertext in `userData/secrets.json` |
+| Menus, theme | `onMenuAction(cb)`, `setThemeSource(src)` | menu in `main.mjs`; right-click menu in `lib/context-menu.mjs` (spelling, links, images) |
+| Quit guard | `setBusy(bool)` | ⌘Q or closing a busy window asks; "Don't ask again" → `userData/prefs.json` |
+| Model servers | `modelServers()`, `startModelServer(id)`, `stopModelServer(id)` | `lib/model-servers.mjs`: `ollama serve` (stopped on quit) / `lms server start\|stop`, found on the login shell's PATH |
+| Prompt links | `onOpenPrompt(cb)` | `chat://new?prompt=…&model=…` via `open-url` / `second-instance`; held until the page subscribes |
+| Windows | `openWindow(chatId?)` | `BASE/?chat=<id>` or `BASE/` in a new window |
+| Find | `find(text, opts)`, `stopFind()`, `onFindResult(cb)` | `webContents.findInPage` |
+| Screenshot | `captureScreen()`, `onScreenshot(cb)` | `lib/screenshot.mjs`: `screencapture -i -x`; global hotkey ⌘⇧2 |
+| Microphone | `askMicrophone()` | `systemPreferences.askForMediaAccess`; the session grants audio (not video) to `BASE` only |
+| Updates | `checkForUpdates()` | `lib/updates.mjs`: electron-updater, generic feed from `CHAT_APP_UPDATE_URL` or `userData/update.json` |
+
+- Menu actions go to the focused window. A page that hasn't called `onMenuAction` gets its own
+  shortcuts as keystrokes instead (⌘⇧O, ⌘B, ⌘,), so the menu keeps working before the page is wired.
+- Permissions are allow-listed for `BASE`: microphone (audio only), notifications, clipboard,
+  fullscreen. Everything else is denied.
+- `chat://` belongs to the packaged app only (`protocols` in `electron-builder.yml`); under
+  `npm start`, test links with `npx electron . "chat://new?prompt=hi"` while it's running.
+- Screenshots of other apps' windows need Screen Recording permission for Chat; without it macOS
+  returns only the desktop. Installing updates needs a signed build (Squirrel.Mac), which this
+  project doesn't make yet; checking works unsigned.
