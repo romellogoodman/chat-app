@@ -54,7 +54,8 @@ const chat = z.object({
   createdAt: z.number(),
   updatedAt: z.number(),
   projectId: z.string().optional(),
-  pinned: z.boolean().optional(),
+  pinnedAt: z.number().optional(),
+  agent: z.looseObject({ mode: z.enum(["ask", "edits", "all"]) }).optional(),
 });
 
 const envelope = z.object({

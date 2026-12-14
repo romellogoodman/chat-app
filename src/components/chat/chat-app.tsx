@@ -39,7 +39,7 @@ function titleFrom(text: string) {
 }
 
 export function ChatApp() {
-  const { chats, projects, settings, loaded } = useStore();
+  const { chats, projects, settings, loaded, agentStatus } = useStore();
   const chatList = useChatList();
   const [activeId, setActiveId] = useState<string | null>(null);
   // The project a new chat will go into (the new-chat screen of a project).
@@ -435,6 +435,7 @@ export function ChatApp() {
               onNewChatIn={newChatIn}
               onEditProject={editProject}
               onToggle={toggleSidebar}
+              agentStatus={agentStatus}
             />
           </div>
         </>

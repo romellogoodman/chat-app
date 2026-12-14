@@ -10,9 +10,18 @@ const CHATS_KEY = "chat-app:chats";
 const SETTINGS_KEY = "chat-app:settings";
 const PROJECTS_KEY = "chat-app:projects";
 
-type State = { chats: Chat[]; projects: Project[]; settings: Settings; loaded: boolean };
+/** Agent chats that are working or waiting for an answer (desktop; not saved). */
+export type AgentStatus = "running" | "waiting";
 
-let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded: false };
+type State = {
+  chats: Chat[];
+  projects: Project[];
+  settings: Settings;
+  loaded: boolean;
+  agentStatus: Record<string, AgentStatus>;
+};
+
+let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded: false, agentStatus: {} };
 const listeners = new Set<() => void>();
 const SERVER_STATE: State = state;
 
@@ -32,7 +41,7 @@ function load() {
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) settings = migrate(JSON.parse(saved));
   } catch {}
-  state = { chats, projects, settings, loaded: true };
+  state = { chats, projects, settings, loaded: true, agentStatus: {} };
 }
 
 /** Fills in fields added since the settings were saved, and refreshes a preset's text. */
@@ -98,7 +107,7 @@ function getChatList() {
   const { chats } = getState();
   if (list.from === chats) return list.chats;
   const key = chats
-    .map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}\u0000${c.projectId ?? ""}\u0000${c.pinned ? 1 : 0}`)
+    .map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}\u0000${c.projectId ?? ""}\u0000${c.pinnedAt ?? ""}\u0000${c.agent ? 1 : 0}`)
     .join("\u0001");
   list = { from: chats, key, chats: key === list.key ? list.chats : chats };
   return list.chats;
@@ -138,12 +147,28 @@ export const actions = {
   deleteChat(id: string) {
     set({ chats: getState().chats.filter((c) => c.id !== id) });
   },
+  setAgentStatus(chatId: string, status: AgentStatus | null) {
+    const current = getState().agentStatus;
+    if ((current[chatId] ?? null) === status) return;
+    const next = { ...current };
+    if (status) next[chatId] = status;
+    else delete next[chatId];
+    state = { ...state, agentStatus: next }; // not saved: no persist()
+    listeners.forEach((l) => l());
+  },
   /** Pinning doesn't move a chat in time: updatedAt stays. */
   pinChat(id: string, pinned: boolean) {
-    set({ chats: getState().chats.map((c) => (c.id === id ? { ...c, pinned: pinned || undefined } : c)) });
+    set({
+      chats: getState().chats.map((c) => (c.id === id ? { ...c, pinnedAt: pinned ? Date.now() : undefined } : c)),
+    });
+  },
+  pinProject(id: string, pinned: boolean) {
+    set({
+      projects: getState().projects.map((p) => (p.id === id ? { ...p, pinnedAt: pinned ? Date.now() : undefined } : p)),
+    });
   },
   /** Moves a chat into a project, or out of one with null. */
-  setChatProject(id: string, projectId: string | null) {
+  moveChatToProject(id: string, projectId: string | null) {
     set({
       chats: getState().chats.map((c) => (c.id === id ? { ...c, projectId: projectId ?? undefined } : c)),
     });

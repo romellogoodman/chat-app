@@ -54,8 +54,21 @@ export type Chat = {
   updatedAt: number;
   /** The project this chat belongs to; its instructions and files go with every send. */
   projectId?: string;
-  /** Shown in the sidebar's Pinned group. */
-  pinned?: boolean;
+  /** When it was pinned: pinned chats leave their list for the sidebar's Pinned group. */
+  pinnedAt?: number;
+  /** Agent chats (desktop): pi runs in the project's folder. */
+  agent?: AgentChat;
+};
+
+/** How an agent chat asks before acting (chat-gate in desktop/agent/chat-gate.ts). */
+export type ApprovalMode = "ask" | "edits" | "all";
+
+export type AgentChat = {
+  mode: ApprovalMode;
+  /** pi's own transcript, in the app's agent-sessions folder; resumed on the next start. */
+  sessionFile?: string;
+  /** "Allow in this chat" answers, kept with the chat so they hold after it's reopened. */
+  allowed?: ("edits" | "bash")[];
 };
 
 /** A project file: its text lives in IndexedDB (src/lib/project-files.ts), this is the record. */
@@ -80,7 +93,11 @@ export type Project = {
   folder?: string;
   /** Folder files (paths relative to the folder) always sent, read fresh from disk at send time. */
   folderPins?: string[];
-  pinned?: boolean;
+  /** One line under the name on the project's home. */
+  description?: string;
+  /** The approval mode new agent chats in this project start with (default "ask"). */
+  approvalMode?: ApprovalMode;
+  pinnedAt?: number;
   createdAt: number;
   updatedAt: number;
 };

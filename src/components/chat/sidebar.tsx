@@ -1,7 +1,9 @@
 "use client";
 import {
+  Bot,
   ChevronRight,
   Copy,
+  Loader,
   Download,
   FileText,
   Folder,
@@ -32,7 +34,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { copyMarkdown, downloadMarkdown, exportChat } from "@/lib/files";
-import { actions } from "@/lib/store";
+import { actions, type AgentStatus } from "@/lib/store";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -82,6 +84,8 @@ function ChatRow({
   onSelect,
   projects,
   nested,
+  aside,
+  status,
 }: {
   chat: Chat;
   active: boolean;
@@ -89,6 +93,9 @@ function ChatRow({
   projects: Project[];
   /** Listed under its project: indented. */
   nested?: boolean;
+  /** Quiet text on the right (a pinned chat's project). */
+  aside?: string;
+  status?: AgentStatus;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState(chat.title);
@@ -127,10 +134,27 @@ function ChatRow({
           className={cn(
             "h-full w-full truncate rounded-lg px-2.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
             nested && "pl-8",
+            aside && "pr-28",
           )}
         >
           {chat.title}
         </button>
+      )}
+      {!renaming && (status || chat.agent || aside) && (
+        // Hidden while the row's menu button shows.
+        <span className="pointer-events-none absolute right-2.5 flex items-center gap-1 bg-inherit text-xs text-faint group-hover:opacity-0 group-focus-within:opacity-0">
+          {status === "waiting" ? (
+            <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
+              <span className="size-1.5 rounded-full bg-amber-500" /> Waiting
+            </span>
+          ) : status === "running" ? (
+            <Loader className="size-3.5 animate-spin" aria-label="Working" />
+          ) : aside ? (
+            <span className="max-w-24 truncate">{aside}</span>
+          ) : (
+            <Bot className="size-3.5" aria-label="Agent chat" />
+          )}
+        </span>
       )}
       {!renaming && (
         <DropdownMenu>
@@ -144,9 +168,9 @@ function ChatRow({
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <Pencil className="size-4" /> Rename
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => actions.pinChat(chat.id, !chat.pinned)}>
-              {chat.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
-              {chat.pinned ? "Unpin" : "Pin"}
+            <DropdownMenuItem onClick={() => actions.pinChat(chat.id, !chat.pinnedAt)}>
+              {chat.pinnedAt ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+              {chat.pinnedAt ? "Unpin" : "Pin"}
             </DropdownMenuItem>
             {(projects.length > 0 || chat.projectId) && (
               <DropdownMenuSub>
@@ -160,7 +184,7 @@ function ChatRow({
                       <DropdownMenuItem
                         key={p.id}
                         disabled={p.id === chat.projectId}
-                        onClick={() => actions.setChatProject(chat.id, p.id)}
+                        onClick={() => actions.moveChatToProject(chat.id, p.id)}
                       >
                         <Folder className="size-4" />
                         <span className="truncate">{p.name}</span>
@@ -170,7 +194,7 @@ function ChatRow({
                   {chat.projectId && (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => actions.setChatProject(chat.id, null)}>
+                      <DropdownMenuItem onClick={() => actions.moveChatToProject(chat.id, null)}>
                         Remove from project
                       </DropdownMenuItem>
                     </>
@@ -221,10 +245,12 @@ function ProjectRow({
   onOpenProject,
   onNewChatIn,
   onEditProject,
+  agentStatus,
 }: {
   project: Project;
   chats: Chat[];
   projects: Project[];
+  agentStatus: Record<string, AgentStatus>;
   activeId: string | null;
   activeProjectId: string | null;
   onSelect: (id: string) => void;
@@ -283,10 +309,10 @@ function ProjectRow({
               <SlidersHorizontal className="size-4" /> Instructions and files
             </DropdownMenuItem>
             <DropdownMenuItem
-              onClick={() => actions.updateProject(project.id, (p) => ({ ...p, pinned: !p.pinned || undefined }))}
+              onClick={() => actions.pinProject(project.id, !project.pinnedAt)}
             >
-              {project.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
-              {project.pinned ? "Unpin" : "Pin"}
+              {project.pinnedAt ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+              {project.pinnedAt ? "Unpin" : "Pin"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -298,6 +324,7 @@ function ProjectRow({
               key={c.id}
               chat={c}
               nested
+              status={agentStatus[c.id]}
               projects={projects}
               active={c.id === activeId}
               onSelect={() => onSelect(c.id)}
@@ -330,9 +357,11 @@ export function Sidebar({
   onNewChatIn,
   onEditProject,
   onToggle,
+  agentStatus,
 }: {
   chats: Chat[];
   projects: Project[];
+  agentStatus: Record<string, AgentStatus>;
   activeId: string | null;
   /** The project the open chat (or the new-chat screen) belongs to. */
   activeProjectId: string | null;
@@ -350,15 +379,17 @@ export function Sidebar({
   const inProject = (c: Chat) => c.projectId !== undefined && projectIds.has(c.projectId);
   const byProject = new Map<string, Chat[]>();
   for (const c of chats) {
-    if (!inProject(c) || c.pinned) continue;
+    if (!inProject(c) || c.pinnedAt) continue;
     const list = byProject.get(c.projectId!) ?? [];
     list.push(c);
     byProject.set(c.projectId!, list);
   }
-  const pinnedProjects = projects.filter((p) => p.pinned);
-  const otherProjects = projects.filter((p) => !p.pinned);
-  const pinnedChats = chats.filter((c) => c.pinned);
-  const loose = chats.filter((c) => !c.pinned && !inProject(c));
+  const byPin = (a: { pinnedAt?: number }, b: { pinnedAt?: number }) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0);
+  const pinnedProjects = projects.filter((p) => p.pinnedAt).sort(byPin);
+  const otherProjects = projects.filter((p) => !p.pinnedAt);
+  const pinnedChats = chats.filter((c) => c.pinnedAt).sort(byPin);
+  const loose = chats.filter((c) => !c.pinnedAt && !inProject(c));
+  const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const projectRow = (p: Project) => (
     <ProjectRow
       key={p.id}
@@ -371,12 +402,15 @@ export function Sidebar({
       onOpenProject={onOpenProject}
       onNewChatIn={onNewChatIn}
       onEditProject={onEditProject}
+      agentStatus={agentStatus}
     />
   );
   const chatRow = (c: Chat) => (
     <ChatRow
       key={c.id}
       chat={c}
+      status={agentStatus[c.id]}
+      aside={c.pinnedAt && c.projectId ? projectName.get(c.projectId) : undefined}
       projects={projects}
       active={c.id === activeId}
       onSelect={() => onSelect(c.id)}

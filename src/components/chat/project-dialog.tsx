@@ -65,16 +65,17 @@ function ProjectForm({
 }) {
   const [name, setName] = useState(project?.name ?? "");
   const [instructions, setInstructions] = useState(project?.instructions ?? "");
+  const [description, setDescription] = useState(project?.description ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const save = () => {
     const trimmed = name.trim() || "Untitled project";
     if (project) {
-      actions.updateProject(project.id, (p) => ({ ...p, name: trimmed, instructions }));
+      actions.updateProject(project.id, (p) => ({ ...p, name: trimmed, instructions, description: description.trim() || undefined }));
       onDone();
     } else {
       // The parent keeps the dialog open on the new project, so files can be added next.
-      onCreated?.(actions.createProject({ name: trimmed, instructions }));
+      onCreated?.(actions.createProject({ name: trimmed, instructions, description: description.trim() || undefined }));
     }
   };
 
@@ -100,6 +101,15 @@ function ProjectForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Untitled project"
+        />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="project-description">Description</Label>
+        <Input
+          id="project-description"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="One line about it, for you"
         />
       </div>
       <div className="grid gap-2">
