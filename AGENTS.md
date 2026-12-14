@@ -18,6 +18,9 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 - `src/components/gen-ui/` — the widgets (Variants, Choices, Chart, Steps) and their registry; the only place `@ui-sdk/react` is used. Style UI SDK state with `aria-selected:`/`aria-pressed:`, not `data-selected:` (shadcn's variant expects `="true"`)
 - `src/app/api/{chat,models,health}` — the forwarding proxy; `src/lib/proxy.ts:4` turns it off on Vercel, because there it would be an open proxy
 - `src/lib/projects.ts`, `src/lib/context.ts`, `src/lib/project-files.ts` — projects: instructions, files (IndexedDB) and the context budget
+- `src/components/chat/sidebar.tsx` — Claude's sidebar: New chat, Search, Projects, then Pinned (projects and chats, by `pinnedAt`) and Recents (flat, newest first; no clock in it)
+- Projects are pages, not dialogs (state `page` in `chat-app.tsx`, addresses `?projects`, `?projects=new`, `?project=<id>`, `?project=<id>&edit`): `projects-page.tsx` (the card grid), `project-home.tsx` (a project's page: composer, its chats, the Instructions / Files / Folder rail), `project-form.tsx` (New project and Edit project, one form). `src/lib/project-theme.ts` + `project-mark.tsx`: a project's icon and color, as `[data-project-color]` CSS variables in `globals.css`
+- `src/lib/search.ts` + `search-dialog.tsx` — Search (⌘K, or Edit › Search Chats… on desktop): keyword search over titles and message text, in the page; no embeddings
 - `src/lib/agent.ts` + `src/components/chat/agent-*.tsx`, `review-pane.tsx` — agent chats (desktop): pi events → message `steps`, approvals, review and undo
 - `desktop/` — Electron shell with its own `package.json`
 
@@ -28,7 +31,7 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 ## Rules that hold everywhere
 
 - The web and desktop apps are the same page. Desktop-only behavior goes behind `window.chatAppDesktop` / `html[data-desktop]` (set in `src/app/layout.tsx:24`), never in a fork of a component.
-- `cacheComponents` is on: no `export const dynamic`; keep `new Date()`/`Date.now()` out of render paths that prerender (see the guard in `groupChats`, `src/components/chat/sidebar.tsx`).
+- `cacheComponents` is on: no `export const dynamic`; keep `new Date()`/`Date.now()` out of render paths that prerender (the sidebar has no dates for this reason; `when()` in `project-home.tsx` reads the clock, so it is only used on pages drawn after load).
 - shadcn here is the `base-nova` style on Base UI, not Radix: use `render={...}` rather than `asChild`, and menu labels need a group.
 
 ## Verify a change

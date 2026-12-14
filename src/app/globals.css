@@ -8,6 +8,9 @@
   --color-background: var(--background);
   --color-faint: var(--faint);
   --color-well: var(--well);
+  --color-project: var(--project);
+  --color-project-soft: var(--project-soft);
+  --color-project-ink: var(--project-ink);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
@@ -144,6 +147,32 @@
   --code-number: oklch(0.79 0.08 250);
   --code-title: oklch(0.82 0.08 70);
 }
+
+/* Project colors. A preset sets a hue and a saturation scale; the tokens below turn them into a
+   tinted tile (--project-soft), the icon or letters on it (--project-ink) and a solid accent
+   (--project). Only a project's mark uses them for now; with no color, the mark is plain grey. */
+[data-project-color] {
+  --project: hsl(var(--project-h) calc(var(--project-s) * 55%) 45%);
+  --project-soft: hsl(var(--project-h) calc(var(--project-s) * 60%) 92%);
+  --project-ink: hsl(var(--project-h) calc(var(--project-s) * 60%) 32%);
+}
+.dark [data-project-color], .dark[data-project-color] {
+  --project: hsl(var(--project-h) calc(var(--project-s) * 60%) 68%);
+  --project-soft: hsl(var(--project-h) calc(var(--project-s) * 28%) 22%);
+  --project-ink: hsl(var(--project-h) calc(var(--project-s) * 65%) 78%);
+}
+[data-project-color="rose"] { --project-h: 335; --project-s: 1; }
+[data-project-color="coral"] { --project-h: 8; --project-s: 1; }
+[data-project-color="terracotta"] { --project-h: 18; --project-s: 0.75; }
+[data-project-color="amber"] { --project-h: 38; --project-s: 1; }
+[data-project-color="olive"] { --project-h: 70; --project-s: 0.6; }
+[data-project-color="moss"] { --project-h: 110; --project-s: 0.45; }
+[data-project-color="teal"] { --project-h: 180; --project-s: 0.65; }
+[data-project-color="denim"] { --project-h: 210; --project-s: 0.65; }
+[data-project-color="cobalt"] { --project-h: 230; --project-s: 0.9; }
+[data-project-color="plum"] { --project-h: 290; --project-s: 0.6; }
+[data-project-color="mauve"] { --project-h: 320; --project-s: 0.4; }
+[data-project-color="stone"] { --project-h: 30; --project-s: 0.15; }
 
 @layer base {
   * {

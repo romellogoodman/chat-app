@@ -1,6 +1,12 @@
 "use client";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChevronRight, Folder, FolderOpen, GitBranch, Pin, SlidersHorizontal, SquarePen } from "lucide-react";
+import { Bot, ChevronRight, FolderOpen, Folders, GitBranch, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
@@ -22,7 +28,10 @@ import { Composer, type ComposerStatus } from "./composer";
 import { FindBar } from "./find-bar";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
-import { ProjectDialog } from "./project-dialog";
+import { ProjectForm } from "./project-form";
+import { ProjectMark } from "./project-mark";
+import { ProjectsPage } from "./projects-page";
+import { SearchDialog } from "./search-dialog";
 import { ContextMeter } from "./context-meter";
 import { AgentUIContext, type AgentUI } from "./agent-reply";
 import { ChatAgentSwitch, FolderChip, ModeMenu, PreflightLine, usePreflight } from "./agent-controls";
@@ -36,6 +45,15 @@ import { cn } from "@/lib/utils";
 
 // The sidebar's props stay the same while a reply streams, so it skips those renders.
 const MemoSidebar = memo(Sidebar);
+
+const crumb =
+  "no-drag flex items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
+const headerButton =
+  "no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
+
+const onPhone = () => window.matchMedia("(max-width: 768px)").matches;
+
+type Page = { kind: "projects" } | { kind: "project-form"; id: string | null } | null;
 
 function titleFrom(text: string) {
   const line = text.trim().split("\n")[0];
@@ -55,8 +73,10 @@ export function ChatApp() {
   // An agent reply whose changes are open in the Review pane, or being undone.
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [undoId, setUndoId] = useState<string | null>(null);
-  // The project dialog: a project's id, "new", or closed.
-  const [editingProject, setEditingProject] = useState<string | null>(null);
+  // A Projects page over everything else: the list, or the form for a new project (id null) or
+  // an existing one. A project's own page is the new-chat screen of that project (draftProjectId).
+  const [page, setPage] = useState<Page>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
   // Why the draft couldn't be sent; the draft stays in the box.
@@ -82,7 +102,8 @@ export function ChatApp() {
   const canAgent = Boolean(project?.folder) && agentsAvailable();
   const isAgent = chat ? Boolean(chat.agent) : draftAgent && canAgent;
   const agentState = chat ? agentStatus[chat.id] : undefined;
-  const preflight = usePreflight(project, settings, isAgent);
+  // Also on a project's page, whose Folder panel shows the git status.
+  const preflight = usePreflight(project, settings, isAgent || (!chat && Boolean(project)));
 
   useEffect(() => {
     hasProxy().then(async (proxy) => {
@@ -360,6 +381,7 @@ export function ChatApp() {
   const stop = () => abortRef.current?.abort();
 
   const newChat = useCallback(() => {
+    setPage(null);
     setActiveId(null);
     setDraftProjectId(null);
     setDraftAgent(false);
@@ -367,24 +389,43 @@ export function ChatApp() {
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
   const newChatIn = useCallback((projectId: string) => {
+    setPage(null);
     setActiveId(null);
     setDraftProjectId(projectId);
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
-  const newProject = useCallback(() => setEditingProject("new"), []);
-  const editProject = useCallback((id: string) => setEditingProject(id), []);
+  const openProjects = useCallback(() => {
+    setPage({ kind: "projects" });
+    setActiveId(null);
+    if (onPhone()) setSidebarOpen(false);
+  }, []);
+  const newProject = useCallback(() => {
+    setPage({ kind: "project-form", id: null });
+    setActiveId(null);
+    if (onPhone()) setSidebarOpen(false);
+  }, []);
+  const editProject = useCallback((id: string) => {
+    setPage({ kind: "project-form", id });
+    setActiveId(null);
+    if (onPhone()) setSidebarOpen(false);
+  }, []);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
   const selectChat = useCallback((id: string) => {
+    setPage(null);
     setActiveId(id);
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const toggleSidebar = useCallback(() => setSidebarOpen((o) => !o), []);
 
-  // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings.
+  // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings; ⌘K searches chats.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.shiftKey && e.key.toLowerCase() === "o") {
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         newChat();
       } else if (mod && !e.shiftKey && e.key.toLowerCase() === "b") {
@@ -411,6 +452,7 @@ export function ChatApp() {
       else if (action === "settings") setSettingsOpen(true);
       else if (action === "toggle-sidebar") setSidebarOpen((o) => !o);
       else if (action === "find") setFindKey((k) => k + 1);
+      else if (action === "search") setSearchOpen((o) => !o);
       else if (action === "open-chat-window")
         window.chatAppDesktop?.openWindow?.(activeRef.current ?? undefined);
       else if (action === "export-chats")
@@ -446,20 +488,35 @@ export function ChatApp() {
     if (id && getState().chats.some((c) => c.id === id)) setActiveId(id);
   }, []);
 
-  // A project's home is its own page: ?project=<id> opens it (web and desktop), and the address
-  // follows while it's showing, so a Projects list can link to it.
+  // Projects pages have addresses (web and desktop): ?projects (the list), ?projects=new,
+  // ?project=<id> (a project's page) and ?project=<id>&edit. Opening one reads it; the address
+  // follows while one is showing.
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("project");
-    if (id && getState().projects.some((p) => p.id === id)) newChatIn(id);
-  }, [newChatIn]);
-  const homeOf = !chat && project ? project.id : null;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("project");
+    const known = id && getState().projects.some((p) => p.id === id);
+    if (known && params.has("edit")) editProject(id);
+    else if (known) newChatIn(id);
+    else if (params.get("projects") === "new") newProject();
+    else if (params.has("projects")) openProjects();
+  }, [newChatIn, editProject, newProject, openProjects]);
+  const address =
+    page?.kind === "projects"
+      ? "projects"
+      : page?.kind === "project-form"
+        ? page.id ? `project=${page.id}&edit` : "projects=new"
+        : !chat && project
+          ? `project=${project.id}`
+          : "";
   useEffect(() => {
     const url = new URL(window.location.href);
-    if ((url.searchParams.get("project") ?? null) === homeOf) return;
-    if (homeOf) url.searchParams.set("project", homeOf);
-    else url.searchParams.delete("project");
-    history.replaceState(history.state, "", url);
-  }, [homeOf]);
+    for (const k of ["projects", "project", "edit"]) url.searchParams.delete(k);
+    for (const [k, v] of new URLSearchParams(address)) url.searchParams.set(k, v);
+    const next = url.toString().replace(/=(?=&|$)/g, "");
+    if (next !== window.location.href) history.replaceState(history.state, "", next);
+  }, [address]);
+  const onProjectsPage = page !== null || (!chat && Boolean(project));
+  const formProject = page?.kind === "project-form" && page.id ? projects.find((p) => p.id === page.id) ?? null : null;
 
   const last = chat?.messages.at(-1);
   const status: ComposerStatus = agentState
@@ -584,10 +641,13 @@ export function ChatApp() {
               chats={chatList}
               projects={projects}
               activeId={activeId}
-              activeProjectId={projectId}
+              activeProjectId={page ? null : projectId}
+              onProjectsPage={onProjectsPage}
               onSelect={selectChat}
               onSettings={openSettings}
               onNewChat={newChat}
+              onSearch={openSearch}
+              onProjects={openProjects}
               onNewProject={newProject}
               onOpenProject={newChatIn}
               onNewChatIn={newChatIn}
@@ -638,19 +698,41 @@ export function ChatApp() {
               </button>
             </>
           )}
-          {project && (
-            <>
-              <button
-                onClick={() => newChatIn(project.id)}
-                className="no-drag flex min-w-0 items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                <Folder className="size-[15px] shrink-0 text-faint" />
-                <span className="truncate">{project.name}</span>
+          {page?.kind === "projects" ? null : page || (!chat && project) ? (
+            // A Projects page: "Projects › …".
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center text-sm">
+              <button onClick={openProjects} className={crumb}>
+                <Folders className="size-[15px] shrink-0 text-faint" /> Projects
               </button>
-              {chat && <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />}
-            </>
+              {(
+                <>
+                  <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />
+                  {page?.kind === "project-form" && formProject && (
+                    <>
+                      <button onClick={() => newChatIn(formProject.id)} className={cn(crumb, "min-w-0")}>
+                        <span className="truncate">{formProject.name}</span>
+                      </button>
+                      <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />
+                    </>
+                  )}
+                  <span className="truncate font-medium">
+                    {page?.kind === "project-form" ? (formProject ? "Edit" : "New project") : project?.name}
+                  </span>
+                </>
+              )}
+            </nav>
+          ) : (
+            project && (
+              <>
+                <button onClick={() => newChatIn(project.id)} className={cn(crumb, "min-w-0")}>
+                  <ProjectMark project={project} size="sm" />
+                  <span className="truncate">{project.name}</span>
+                </button>
+                {chat && <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />}
+              </>
+            )
           )}
-          <span className="truncate text-sm font-medium">{chat?.title ?? ""}</span>
+          {!page && <span className="truncate text-sm font-medium">{chat?.title ?? ""}</span>}
           {chat?.agent && (
             <span className="ml-2 flex h-[22px] shrink-0 items-center gap-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground">
               <Bot className="size-3.5" /> Agent
@@ -662,23 +744,31 @@ export function ChatApp() {
             </span>
           )}
           <span className="flex-1" />
-          {!chat && project && (
+          {!page && !chat && project && (
             <>
               <button
                 onClick={() => actions.pinProject(project.id, !project.pinnedAt)}
                 aria-label={project.pinnedAt ? "Unpin project" : "Pin project"}
                 aria-pressed={Boolean(project.pinnedAt)}
-                className="no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:text-foreground"
+                title={project.pinnedAt ? "Unpin" : "Pin to the sidebar"}
+                className={cn(headerButton, "aria-pressed:text-foreground")}
               >
                 <Pin className={cn("size-[17px]", project.pinnedAt && "fill-current")} />
               </button>
-              <button
-                onClick={() => setEditingProject(project.id)}
-                aria-label="Project settings"
-                className="no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                <SlidersHorizontal className="size-[17px]" />
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger aria-label="Project options" className={headerButton}>
+                  <MoreHorizontal className="size-[17px]" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-auto whitespace-nowrap">
+                  <DropdownMenuItem onClick={() => editProject(project.id)}>
+                    <SlidersHorizontal className="size-4" /> Edit project
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => actions.pinProject(project.id, !project.pinnedAt)}>
+                    {project.pinnedAt ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                    {project.pinnedAt ? "Unpin" : "Pin to the sidebar"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </>
           )}
           {chat?.agent && project?.folder && (
@@ -716,14 +806,27 @@ export function ChatApp() {
         )}
         {/* No chat is open on first render, so the server can paint the start screen; only the
             server hint waits for stored settings. */}
-        {!chat && project ? (
+        {page?.kind === "projects" ? (
+          <ProjectsPage projects={projects} chats={chatList} onOpen={newChatIn} onNew={newProject} />
+        ) : page?.kind === "project-form" ? (
+          <ProjectForm
+            key={page.id ?? "new"}
+            project={formProject}
+            onDone={newChatIn}
+            onCancel={() => (formProject ? newChatIn(formProject.id) : openProjects())}
+            onDeleted={(id) => {
+              if (draftProjectId === id) setDraftProjectId(null);
+              openProjects();
+            }}
+          />
+        ) : !chat && project ? (
           <ProjectHome
             project={project}
-            chats={chats.filter((c) => c.projectId === project.id)}
+            chats={chats.filter((c) => c.projectId === project.id).sort((a, b) => b.updatedAt - a.updatedAt)}
             composer={composer}
             preflight={preflight ?? null}
             onSelect={selectChat}
-            onEdit={() => setEditingProject(project.id)}
+            onEdit={() => editProject(project.id)}
           />
         ) : !chat ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[14vh]">
@@ -737,7 +840,7 @@ export function ChatApp() {
                   {" · "}
                   <button
                     className="underline underline-offset-2 hover:text-foreground"
-                    onClick={() => setEditingProject(project.id)}
+                    onClick={() => editProject(project.id)}
                   >
                     Edit project
                   </button>
@@ -796,18 +899,7 @@ export function ChatApp() {
         />
       )}
 
-      <ProjectDialog
-        open={editingProject !== null}
-        onOpenChange={(open) => !open && setEditingProject(null)}
-        project={projects.find((p) => p.id === editingProject) ?? null}
-        onCreated={(p) => {
-          newChatIn(p.id);
-          setEditingProject(p.id); // stay open to add files
-        }}
-        onDeleted={(id) => {
-          if (draftProjectId === id) setDraftProjectId(null);
-        }}
-      />
+      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} projects={projects} onSelect={selectChat} />
 
       <SettingsDialog
         open={settingsOpen}

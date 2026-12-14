@@ -137,6 +137,10 @@ export type Project = {
   folderPins?: string[];
   /** One line under the name on the project's home. */
   description?: string;
+  /** Its mark: a PROJECT_ICONS id (src/lib/project-theme.ts); missing, its initials. */
+  icon?: string;
+  /** A PROJECT_COLORS id; missing, a plain grey mark. */
+  color?: string;
   /** The approval mode new agent chats in this project start with (default "ask"). */
   approvalMode?: ApprovalMode;
   pinnedAt?: number;
