@@ -148,31 +148,33 @@
   --code-title: oklch(0.82 0.08 70);
 }
 
-/* Project colors. A preset sets a hue and a saturation scale; the tokens below turn them into a
+/* Project colors. A preset sets a hue and a chroma scale; the tokens below turn them into a
    tinted tile (--project-soft), the icon or letters on it (--project-ink) and a solid accent
-   (--project). Only a project's mark uses them for now; with no color, the mark is plain grey. */
+   (--project, the picker's swatch). OKLCH, so every hue lands at the same lightness: each tile
+   reads against the neutral greys (white and #f9f9f9; #212121 and #181818) at about the step of
+   the plain grey mark, and none shouts. Ink on tile stays above 4.5:1 in both themes. */
 [data-project-color] {
-  --project: hsl(var(--project-h) calc(var(--project-s) * 55%) 45%);
-  --project-soft: hsl(var(--project-h) calc(var(--project-s) * 60%) 92%);
-  --project-ink: hsl(var(--project-h) calc(var(--project-s) * 60%) 32%);
+  --project: oklch(0.62 calc(var(--project-c) * 0.13) var(--project-h));
+  --project-soft: oklch(0.93 calc(var(--project-c) * 0.04) var(--project-h));
+  --project-ink: oklch(0.45 calc(var(--project-c) * 0.11) var(--project-h));
 }
 .dark [data-project-color], .dark[data-project-color] {
-  --project: hsl(var(--project-h) calc(var(--project-s) * 60%) 68%);
-  --project-soft: hsl(var(--project-h) calc(var(--project-s) * 28%) 22%);
-  --project-ink: hsl(var(--project-h) calc(var(--project-s) * 65%) 78%);
+  --project: oklch(0.7 calc(var(--project-c) * 0.11) var(--project-h));
+  --project-soft: oklch(0.33 calc(var(--project-c) * 0.045) var(--project-h));
+  --project-ink: oklch(0.86 calc(var(--project-c) * 0.075) var(--project-h));
 }
-[data-project-color="rose"] { --project-h: 335; --project-s: 1; }
-[data-project-color="coral"] { --project-h: 8; --project-s: 1; }
-[data-project-color="terracotta"] { --project-h: 18; --project-s: 0.75; }
-[data-project-color="amber"] { --project-h: 38; --project-s: 1; }
-[data-project-color="olive"] { --project-h: 70; --project-s: 0.6; }
-[data-project-color="moss"] { --project-h: 110; --project-s: 0.45; }
-[data-project-color="teal"] { --project-h: 180; --project-s: 0.65; }
-[data-project-color="denim"] { --project-h: 210; --project-s: 0.65; }
-[data-project-color="cobalt"] { --project-h: 230; --project-s: 0.9; }
-[data-project-color="plum"] { --project-h: 290; --project-s: 0.6; }
-[data-project-color="mauve"] { --project-h: 320; --project-s: 0.4; }
-[data-project-color="stone"] { --project-h: 30; --project-s: 0.15; }
+[data-project-color="rose"] { --project-h: 5; --project-c: 1; }
+[data-project-color="coral"] { --project-h: 32; --project-c: 1; }
+[data-project-color="terracotta"] { --project-h: 48; --project-c: 0.75; }
+[data-project-color="amber"] { --project-h: 78; --project-c: 0.95; }
+[data-project-color="olive"] { --project-h: 112; --project-c: 0.75; }
+[data-project-color="moss"] { --project-h: 145; --project-c: 0.65; }
+[data-project-color="teal"] { --project-h: 190; --project-c: 0.75; }
+[data-project-color="denim"] { --project-h: 240; --project-c: 0.7; }
+[data-project-color="cobalt"] { --project-h: 268; --project-c: 1; }
+[data-project-color="plum"] { --project-h: 315; --project-c: 0.8; }
+[data-project-color="mauve"] { --project-h: 345; --project-c: 0.55; }
+[data-project-color="stone"] { --project-h: 65; --project-c: 0.22; }
 
 @layer base {
   * {

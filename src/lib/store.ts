@@ -275,6 +275,24 @@ export const actions = {
       chats: getState().chats.map((c) => (c.projectId === id ? { ...c, projectId: undefined } : c)),
     });
   },
+  /** Merges imported projects by id, like chats: new ones are added, one already here is
+   *  replaced only when the imported copy is newer. Nothing is deleted. */
+  importProjects(incoming: Project[]) {
+    const byId = new Map(getState().projects.map((p) => [p.id, p]));
+    const result = { added: 0, updated: 0, skipped: 0 };
+    for (const p of incoming) {
+      const here = byId.get(p.id);
+      if (!here) result.added++;
+      else if (p.updatedAt > here.updatedAt) result.updated++;
+      else {
+        result.skipped++;
+        continue;
+      }
+      byId.set(p.id, p);
+    }
+    if (result.added + result.updated) set({ projects: [...byId.values()] });
+    return result;
+  },
   /** Merges imported chats by id: new ones are added, one already here is replaced only when the
    *  imported copy is newer, and nothing is deleted. Saves at once, and throws (changing nothing)
    *  if storage is full. */

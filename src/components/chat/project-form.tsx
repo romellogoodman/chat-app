@@ -4,16 +4,23 @@
 // folder on this Mac (desktop) or uploaded copies. Uploaded files are stored as soon as they're
 // added to an existing project (IndexedDB); for a new one, when it's made. The rest on Save.
 import { useEffect, useRef, useState } from "react";
-import { Check, FileText, FolderOpen, Pin, PinOff, Trash2, Upload, X } from "lucide-react";
+import { FileText, FolderOpen, Pin, PinOff, Search, Trash2, Upload, X } from "lucide-react";
 import type { AgentPreflight, ProjectFolderListing } from "../../../desktop/bridge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ACCEPT } from "@/lib/attachments";
-import { addProjectFiles, removeProjectFile, removeProjectFiles } from "@/lib/project-files";
+import {
+  addProjectFiles,
+  checkProjectFiles,
+  removeProjectFile,
+  removeProjectFiles,
+  type RefusedFile,
+} from "@/lib/project-files";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
-import { PROJECT_COLORS, PROJECT_ICONS, initials } from "@/lib/project-theme";
+import { PROJECT_COLORS, PROJECT_ICONS, initials, projectIcon } from "@/lib/project-theme";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { actions, uid } from "@/lib/store";
 import type { ApprovalMode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -23,16 +30,64 @@ const desktopError = (e: unknown) => (e as Error).message.replace(/^Error invoki
 
 // ── File actions, shared with the project page's rail ───────────────────────────────────────────
 
-/** Stores uploaded files for a project and lists them on it. Returns a notice for refused ones. */
-export async function addFilesTo(projectId: string, files: File[]): Promise<string | null> {
-  if (!files.length) return null;
+/** Stores uploaded files for a project and lists them on it. Returns the ones it couldn't take. */
+export async function addFilesTo(projectId: string, files: File[]): Promise<RefusedFile[]> {
+  if (!files.length) return [];
   try {
     const { added, refused } = await addProjectFiles(projectId, files);
     if (added.length) actions.updateProject(projectId, (p) => ({ ...p, files: [...p.files, ...added] }));
-    return refused.length ? `Not added: ${refused.join("; ")}.` : null;
+    return refused;
   } catch (e) {
-    return (e as Error).message;
+    // The browser's file storage wouldn't open: none went in.
+    const reason = `couldn't be stored (${(e as Error).message})`;
+    return files.map((f) => ({ name: f.name || "A file", reason }));
   }
+}
+
+/** Files a project didn't take, each with why, until dismissed. */
+export function RefusedFiles({
+  refused,
+  onDismiss,
+  className,
+}: {
+  refused: RefusedFile[];
+  onDismiss?: () => void;
+  className?: string;
+}) {
+  if (!refused.length) return null;
+  const n = refused.length;
+  return (
+    <div
+      role="alert"
+      className={cn("rounded-lg bg-destructive/6 px-3 py-2 text-xs text-destructive shadow-[inset_0_0_0_1px] shadow-destructive/15", className)}
+    >
+      <div className="flex items-start gap-2">
+        <p className="flex-1 font-medium">
+          {n === 1 ? "1 file wasn't added" : `${n} files weren't added`}. Project files are text or code, up to 2 MB each.
+        </p>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss"
+            className="-mt-0.5 -mr-1.5 flex size-5 shrink-0 items-center justify-center rounded text-destructive/70 outline-none hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <X className="size-3" />
+          </button>
+        )}
+      </div>
+      <ul className="mt-1 grid gap-0.5">
+        {refused.map((f, i) => (
+          <li key={`${f.name}-${i}`} className="flex min-w-0 gap-1.5">
+            <span className="min-w-0 truncate font-medium" title={f.name}>
+              {f.name}
+            </span>
+            <span className="shrink-0 text-destructive/80">— {f.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 export function removeFileFrom(projectId: string, fileId: string) {
   actions.updateProject(projectId, (p) => ({ ...p, files: p.files.filter((f) => f.id !== fileId) }));
@@ -66,8 +121,8 @@ export function ProjectForm({
 }: {
   /** null: a new project. */
   project: Project | null;
-  /** Saved or made: the project's page opens. */
-  onDone: (id: string) => void;
+  /** Saved or made: the project's page opens, listing any uploads it couldn't take. */
+  onDone: (id: string, refused?: RefusedFile[]) => void;
   onCancel: () => void;
   onDeleted: (id: string) => void;
 }) {
@@ -76,7 +131,6 @@ export function ProjectForm({
   const [description, setDescription] = useState(project?.description ?? "");
   const [icon, setIcon] = useState(project?.icon);
   const [color, setColor] = useState(project?.color);
-  const [lookOpen, setLookOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // A new project: its id is made now, so a folder can be picked for it before it's saved.
   const [newId] = useState(() => project?.id ?? uid());
@@ -86,6 +140,8 @@ export function ProjectForm({
   // New project: where its files come from, and uploads waiting for it to be made.
   const [source, setSource] = useState<"folder" | "upload" | null>(null);
   const [pending, setPending] = useState<File[]>([]);
+  // Picked files it can't take (too big, not text), named with why; they aren't in `pending`.
+  const [refused, setRefused] = useState<RefusedFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<ApprovalMode>(project?.approvalMode ?? "ask");
   const upload = useRef<HTMLInputElement>(null);
@@ -133,13 +189,14 @@ export function ProjectForm({
     });
     // A folder picked and then given up for uploads: the app forgets it.
     if (folder && !useFolder) void desktop?.forgetProjectFolder?.(newId).catch(() => {});
+    // Files it couldn't take are named again on the project's page.
+    let left = source === "upload" ? refused : [];
     if (source === "upload" && pending.length) {
       setBusy(true);
-      // Files it can't take (too big, not text) are left out; the project page lists what went in.
-      await addFilesTo(created.id, pending);
+      left = [...left, ...(await addFilesTo(created.id, pending))];
       setBusy(false);
     }
-    onDone(created.id);
+    onDone(created.id, left);
   };
 
   const remove = () => {
@@ -175,17 +232,7 @@ export function ProjectForm({
         <div className="grid gap-2">
           <Label htmlFor="project-name">Name</Label>
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setLookOpen((o) => !o)}
-              aria-expanded={lookOpen}
-              aria-controls="project-look"
-              aria-label="Icon and color"
-              title="Icon and color"
-              className="rounded-[11px] outline-none ring-offset-2 ring-offset-background hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring/60"
-            >
-              <ProjectMark project={{ name: name || "?", icon, color }} size="lg" />
-            </button>
+            <LookPicker name={name} icon={icon} color={color} onIcon={setIcon} onColor={setColor} />
             <Input
               id="project-name"
               autoFocus={!project}
@@ -195,9 +242,6 @@ export function ProjectForm({
               className="h-10 text-[15px] md:text-[15px]"
             />
           </div>
-          {lookOpen && (
-            <LookPicker id="project-look" name={name} icon={icon} color={color} onIcon={setIcon} onColor={setColor} />
-          )}
         </div>
 
         <div className="grid gap-2">
@@ -292,11 +336,18 @@ export function ProjectForm({
                 accept={ACCEPT}
                 className="hidden"
                 data-testid="new-project-file-input"
-                onChange={(e) => {
+                onChange={async (e) => {
                   const files = [...(e.target.files ?? [])];
                   e.target.value = "";
-                  if (files.length) setPending((p) => [...p, ...files]);
-                  else if (!pending.length) setSource(folder ? "folder" : null);
+                  if (!files.length) {
+                    if (!pending.length) setSource(folder ? "folder" : null);
+                    return;
+                  }
+                  // Checked now, so what can't go in is named before the project is made.
+                  const { ok, refused: no } = await checkProjectFiles(files);
+                  setSource("upload");
+                  setPending((p) => [...p, ...ok]);
+                  setRefused(no);
                 }}
               />
             </div>
@@ -327,6 +378,7 @@ export function ProjectForm({
                 ))}
               </ul>
             )}
+            {source === "upload" && <RefusedFiles refused={refused} onDismiss={() => setRefused([])} />}
             {folderError && <p className="text-xs text-destructive">{folderError}</p>}
           </div>
         )}
@@ -399,83 +451,184 @@ export function ProjectForm({
   );
 }
 
-/** Color swatches (or none), then icons (or the initials). */
+/** Arrow keys through a radio group laid out in `cols` columns: focus moves and picks, like
+ *  native radios. Returns the index to go to, or null for other keys. */
+function arrowTo(key: string, at: number, count: number, cols: number) {
+  const to =
+    key === "ArrowRight" ? at + 1
+    : key === "ArrowLeft" ? at - 1
+    : key === "ArrowDown" ? at + cols
+    : key === "ArrowUp" ? at - cols
+    : key === "Home" ? 0
+    : key === "End" ? count - 1
+    : null;
+  return to === null ? null : Math.max(0, Math.min(count - 1, to));
+}
+
+const ICON_COLS = 8;
+
+/** The mark is the button: a compact popover with a row of color swatches (or none), a search
+ *  field and a grid of the curated icons (or the initials). Pointing at a choice previews it on
+ *  the mark; arrow keys move through each group, Enter in the search takes the first icon found. */
 function LookPicker({
-  id,
   name,
   icon,
   color,
   onIcon,
   onColor,
 }: {
-  id: string;
   name: string;
   icon?: string;
   color?: string;
   onIcon: (id: string | undefined) => void;
   onColor: (id: string | undefined) => void;
 }) {
-  const choice =
-    "flex size-8 items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60";
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  // What the pointer is on, shown on the mark until it moves off.
+  const [hover, setHover] = useState<{ icon?: string | null; color?: string | null }>({});
+  const search = useRef<HTMLInputElement>(null);
+  const colorsRef = useRef<HTMLDivElement>(null);
+  const iconsRef = useRef<HTMLDivElement>(null);
+
+  const colors: (string | undefined)[] = [undefined, ...PROJECT_COLORS.map((c) => c.id)];
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const icons: (string | undefined)[] = [
+    ...(terms.length ? [] : [undefined]),
+    ...PROJECT_ICONS.filter((i) => terms.every((t) => `${i.id} ${i.name} ${i.keywords}`.toLowerCase().includes(t))).map((i) => i.id),
+  ];
+  const shownIcon = hover.icon === undefined ? icon : (hover.icon ?? undefined);
+  const shownColor = hover.color === undefined ? color : (hover.color ?? undefined);
+  const iconAt = Math.max(0, icons.indexOf(icon));
+  const colorAt = Math.max(0, colors.indexOf(color));
+
+  const keys = (e: React.KeyboardEvent, group: "color" | "icon", at: number) => {
+    const list = group === "color" ? colors : icons;
+    const to = arrowTo(e.key, at, list.length, group === "color" ? list.length : ICON_COLS);
+    if (to === null) return;
+    e.preventDefault();
+    if (group === "color") onColor(colors[to]);
+    else onIcon(icons[to]);
+    const box = group === "color" ? colorsRef.current : iconsRef.current;
+    box?.querySelectorAll<HTMLButtonElement>("[role=radio]")[to]?.focus();
+  };
+
+  const cell =
+    "flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/60";
   return (
-    <div id={id} className="grid gap-3 rounded-xl bg-well p-3.5 shadow-[inset_0_0_0_1px_var(--well-line)]">
-      <div role="radiogroup" aria-label="Color" className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          role="radio"
-          aria-checked={!color}
-          aria-label="No color"
-          title="No color"
-          onClick={() => onColor(undefined)}
-          className={cn(choice, "aria-checked:ring-2 aria-checked:ring-foreground/60")}
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setHover({});
+        if (!next) setQ("");
+      }}
+    >
+      <PopoverTrigger
+        aria-label="Icon and color"
+        title="Icon and color"
+        className="shrink-0 rounded-[11px] outline-none ring-offset-2 ring-offset-background hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:ring-2 data-popup-open:ring-foreground/20"
+      >
+        <ProjectMark project={{ name: name || "?", icon: shownIcon, color: shownColor }} size="lg" />
+      </PopoverTrigger>
+      <PopoverContent initialFocus={search} className="w-[316px] p-3">
+        <PopoverTitle className="sr-only">Icon and color</PopoverTitle>
+        <div
+          ref={colorsRef}
+          role="radiogroup"
+          aria-label="Color"
+          className="flex justify-between"
+          onPointerLeave={() => setHover((h) => ({ ...h, color: undefined }))}
         >
-          <span className="size-5 rounded-full border border-foreground/20 bg-[linear-gradient(135deg,transparent_45%,var(--faint)_45%,var(--faint)_55%,transparent_55%)]" />
-        </button>
-        {PROJECT_COLORS.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            role="radio"
-            aria-checked={color === c.id}
-            aria-label={c.name}
-            title={c.name}
-            onClick={() => onColor(c.id)}
-            className={cn(choice, "aria-checked:ring-2 aria-checked:ring-foreground/60")}
-          >
-            <span className="flex size-5 items-center justify-center rounded-full" style={{ background: c.swatch }}>
-              {color === c.id && <Check className="size-3 text-white" strokeWidth={3} />}
-            </span>
-          </button>
-        ))}
-      </div>
-      <div role="radiogroup" aria-label="Icon" className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          role="radio"
-          aria-checked={!icon}
-          aria-label="Initials"
-          title="Initials"
-          onClick={() => onIcon(undefined)}
-          className={cn(choice, "text-xs font-semibold text-muted-foreground hover:bg-foreground/6 aria-checked:bg-foreground/10 aria-checked:text-foreground")}
+          {colors.map((c, i) => {
+            const label = c ? PROJECT_COLORS.find((p) => p.id === c)!.name : "No color";
+            const on = c === color;
+            return (
+              <button
+                key={c ?? "none"}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-label={label}
+                title={label}
+                tabIndex={i === colorAt ? 0 : -1}
+                onClick={() => onColor(c)}
+                onKeyDown={(e) => keys(e, "color", i)}
+                onPointerEnter={() => setHover((h) => ({ ...h, color: c ?? null }))}
+                className={cn(cell, "size-[22px] rounded-full")}
+              >
+                <span
+                  data-project-color={c}
+                  className={cn(
+                    "flex size-[18px] items-center justify-center rounded-full",
+                    c ? "bg-project" : "border border-foreground/25 bg-[linear-gradient(135deg,transparent_44%,var(--faint)_44%,var(--faint)_56%,transparent_56%)]",
+                    on && "ring-2 ring-foreground/75 ring-offset-2 ring-offset-popover",
+                  )}
+                />
+              </button>
+            );
+          })}
+        </div>
+
+        <label className="mt-3 flex h-8 items-center gap-2 rounded-lg bg-foreground/5 px-2.5 focus-within:ring-2 focus-within:ring-ring/50">
+          <Search className="size-3.5 shrink-0 text-faint" />
+          <input
+            ref={search}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (icons.length) onIcon(icons[0]);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                iconsRef.current?.querySelector<HTMLButtonElement>("[tabindex='0']")?.focus();
+              }
+            }}
+            placeholder="Search icons"
+            aria-label="Search icons"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+          />
+        </label>
+
+        <div
+          ref={iconsRef}
+          role="radiogroup"
+          aria-label="Icon"
+          className="mt-2 grid grid-cols-8 gap-0.5"
+          onPointerLeave={() => setHover((h) => ({ ...h, icon: undefined }))}
         >
-          {initials(name || "?")}
-        </button>
-        {PROJECT_ICONS.map(({ id: iconId, name: label, Icon }) => (
-          <button
-            key={iconId}
-            type="button"
-            role="radio"
-            aria-checked={icon === iconId}
-            aria-label={label}
-            title={label}
-            onClick={() => onIcon(iconId)}
-            className={cn(choice, "text-muted-foreground hover:bg-foreground/6 aria-checked:bg-foreground/10 aria-checked:text-foreground")}
-          >
-            <Icon className="size-4" />
-          </button>
-        ))}
-      </div>
-    </div>
+          {icons.map((id, i) => {
+            const meta = projectIcon(id);
+            const label = meta?.name ?? "Initials";
+            const on = id === icon;
+            return (
+              <button
+                key={id ?? "initials"}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-label={label}
+                title={label}
+                tabIndex={i === (icons.includes(icon) ? iconAt : 0) ? 0 : -1}
+                onClick={() => onIcon(id)}
+                onKeyDown={(e) => keys(e, "icon", i)}
+                onPointerEnter={() => setHover((h) => ({ ...h, icon: id ?? null }))}
+                data-project-color={on ? color : undefined}
+                className={cn(
+                  cell,
+                  "aspect-square rounded-lg text-muted-foreground hover:bg-foreground/6 hover:text-foreground",
+                  on && (color ? "bg-project-soft text-project-ink hover:bg-project-soft hover:text-project-ink" : "bg-foreground/10 text-foreground"),
+                )}
+              >
+                {meta ? <meta.Icon className="size-[17px]" /> : <span className="text-xs font-semibold">{initials(name || "?")}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {icons.length === 0 && <p className="py-3 text-center text-[13px] text-faint">No icons match “{q.trim()}”.</p>}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -494,9 +647,9 @@ const iconButton =
  *  the rest are listed by name, so the model knows they exist. */
 function ProjectFiles({ project }: { project: Project }) {
   const input = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [refused, setRefused] = useState<RefusedFile[]>([]);
   const [dragging, setDragging] = useState(false);
-  const add = async (files: File[]) => setNotice(await addFilesTo(project.id, files));
+  const add = async (files: File[]) => setRefused(await addFilesTo(project.id, files));
 
   return (
     <div
@@ -567,8 +720,9 @@ function ProjectFiles({ project }: { project: Project }) {
           </ul>
         )}
       </div>
-      <p role={notice ? "alert" : undefined} className={cn("text-xs text-muted-foreground", notice && "text-destructive")}>
-        {notice ?? "Pinned files go with every message, as far as the model's context allows; the rest are listed by name."}
+      <RefusedFiles refused={refused} onDismiss={() => setRefused([])} />
+      <p className="text-xs text-muted-foreground">
+        Pinned files go with every message, as far as the model&apos;s context allows; the rest are listed by name.
       </p>
     </div>
   );

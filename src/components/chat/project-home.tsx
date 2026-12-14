@@ -2,13 +2,15 @@
 // A project's page (?project=<id>, option A): its mark, name and description, a composer for a new
 // chat in it, its chats on the left, and a rail on the right with what every chat gets: its
 // instructions, files (pin, add, remove) and, on desktop, its folder.
-import { useRef, useState } from "react";
-import { Bot, ExternalLink, FileText, FolderOpen, GitBranch, MessageSquare, Pencil, Pin, Plus, X } from "lucide-react";
-import type { AgentPreflight } from "../../../desktop/bridge";
+import { useEffect, useRef, useState } from "react";
+import { Bot, ExternalLink, FileText, FolderOpen, GitBranch, MessageSquare, Pencil, Pin, Plus, Search, X } from "lucide-react";
+import type { AgentPreflight, ProjectFolderListing } from "../../../desktop/bridge";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ACCEPT } from "@/lib/attachments";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { addFilesTo, removeFileFrom, toggleFilePin, toggleFolderPin } from "./project-form";
+import type { RefusedFile } from "@/lib/project-files";
+import { addFilesTo, RefusedFiles, removeFileFrom, toggleFilePin, toggleFolderPin } from "./project-form";
 import { ProjectMark } from "./project-mark";
 
 /** "12 min ago", "Yesterday", "Tue", "Dec 6". Reads the clock: only for pages drawn after load. */
@@ -47,8 +49,13 @@ export function ProjectHome({
   preflight,
   onSelect,
   onEdit,
+  refusedOnCreate,
+  onRefusedShown,
 }: {
   project: Project;
+  /** Uploads the New project form couldn't take: shown here once, after it's made. */
+  refusedOnCreate?: RefusedFile[];
+  onRefusedShown?: () => void;
   chats: Chat[];
   composer: React.ReactNode;
   preflight: AgentPreflight | null;
@@ -60,7 +67,10 @@ export function ProjectHome({
   const desktop = typeof window !== "undefined" && Boolean(window.chatAppDesktop?.pickProjectFolder);
   const git = preflight?.git;
   const upload = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [refused, setRefused] = useState<RefusedFile[]>(refusedOnCreate ?? []);
+  useEffect(() => {
+    if (refusedOnCreate?.length) onRefusedShown?.();
+  }, [refusedOnCreate, onRefusedShown]);
   const [allFiles, setAllFiles] = useState(false);
   const FILES_SHOWN = 8;
   const fileCount = project.files.length + folderPins.length;
@@ -129,11 +139,7 @@ export function ProjectHome({
               <div className={panelHead}>
                 Files
                 <span className="flex items-center gap-1">
-                  {project.folder && (
-                    <button type="button" onClick={onEdit} className={panelAction} title="Pin files from the folder">
-                      <Pin /> From folder
-                    </button>
-                  )}
+                  {project.folder && <FolderPicker project={project} />}
                   <button type="button" onClick={() => upload.current?.click()} className={panelAction}>
                     <Plus /> Add
                   </button>
@@ -148,7 +154,7 @@ export function ProjectHome({
                   onChange={(e) => {
                     const files = [...(e.target.files ?? [])];
                     e.target.value = "";
-                    void addFilesTo(project.id, files).then(setNotice);
+                    void addFilesTo(project.id, files).then(setRefused);
                   }}
                 />
               </div>
@@ -195,14 +201,11 @@ export function ProjectHome({
                   {allFiles ? "Show fewer" : `Show all ${fileCount}`}
                 </button>
               )}
-              <p role={notice ? "alert" : undefined} className={cn("mt-2 text-xs text-faint", notice && "text-destructive")}>
-                {notice ?? (
-                  <>
-                    {pinned.length + folderPins.length} pinned go with every chat
-                    {project.files.length - pinned.length > 0 ? ` · ${project.files.length - pinned.length} by name only` : ""}
-                    {project.folder ? "" : desktop ? " · copies kept in the app" : " · kept in this browser"}
-                  </>
-                )}
+              <RefusedFiles refused={refused} onDismiss={() => setRefused([])} className="mt-2" />
+              <p className="mt-2 text-xs text-faint">
+                {pinned.length + folderPins.length} pinned go with every chat
+                {project.files.length - pinned.length > 0 ? ` · ${project.files.length - pinned.length} by name only` : ""}
+                {project.folder ? "" : desktop ? " · copies kept in the app" : " · kept in this browser"}
               </p>
             </section>
 
@@ -258,5 +261,135 @@ export function ProjectHome({
         </div>
       </div>
     </div>
+  );
+}
+
+/** "From folder": the folder's files (git's view: what .gitignore leaves out isn't listed) in a
+ *  searchable list, to pin or unpin without leaving the page. ↑/↓ move through it; Enter in the
+ *  search pins or unpins the first match. */
+function FolderPicker({ project }: { project: Project }) {
+  const [open, setOpen] = useState(false);
+  const [listing, setListing] = useState<ProjectFolderListing | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  const pins = new Set(project.folderPins ?? []);
+  // The pins as it opened: those sort first, and rows don't jump while you pin and unpin.
+  const [pinnedFirst, setPinnedFirst] = useState<Set<string>>(new Set());
+
+  // Read fresh each time it opens: the folder changes under the app.
+  const load = () => {
+    const desktop = window.chatAppDesktop;
+    if (!desktop?.listProjectFiles) return setError("Folders need the Mac app.");
+    setError(null);
+    desktop.listProjectFiles(project.id).then(setListing, (e: Error) =>
+      setError(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")),
+    );
+  };
+
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (listing?.files ?? []).filter((f) => terms.every((t) => f.path.toLowerCase().includes(t)));
+  // Pinned first (they're what you came to change), then the folder's own order.
+  const shown = [
+    ...matches.filter((f) => pinnedFirst.has(f.path)),
+    ...matches.filter((f) => !pinnedFirst.has(f.path)),
+  ].slice(0, 300);
+
+  const move = (e: React.KeyboardEvent, from: number) => {
+    const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const to = e.key === "ArrowDown" ? from + 1 : e.key === "ArrowUp" ? from - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    if (to < 0) list.current?.parentElement?.querySelector<HTMLInputElement>("input")?.focus();
+    else rows[Math.min(to, rows.length - 1)]?.focus();
+  };
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          setPinnedFirst(new Set(project.folderPins ?? []));
+          load();
+        }
+        else setQ("");
+      }}
+    >
+      <PopoverTrigger className={panelAction} title="Pin files from the folder">
+        <Pin /> From folder
+      </PopoverTrigger>
+      <PopoverContent align="end" className="flex w-[360px] flex-col">
+        <PopoverTitle className="sr-only">Pin files from {project.name}&apos;s folder</PopoverTitle>
+        <label className="flex h-10 shrink-0 items-center gap-2 border-b border-foreground/8 px-3">
+          <Search className="size-4 shrink-0 text-faint" />
+          <input
+            autoFocus
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown[0]) {
+                e.preventDefault();
+                toggleFolderPin(project.id, shown[0].path);
+              } else move(e, -1);
+            }}
+            placeholder="Find a file to pin"
+            aria-label="Find a file to pin"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-faint"
+          />
+          {listing && <span className="shrink-0 text-xs text-faint">{pins.size} pinned</span>}
+        </label>
+        {error ? (
+          <p role="alert" className="px-3 py-4 text-[13px] text-destructive">
+            {error}
+          </p>
+        ) : !listing ? (
+          <p className="px-3 py-4 text-[13px] text-faint">Reading the folder…</p>
+        ) : shown.length === 0 ? (
+          <p className="px-3 py-4 text-[13px] text-faint">
+            {listing.files.length ? `No files match “${q.trim()}”.` : "No files in this folder."}
+          </p>
+        ) : (
+          <ul ref={list} aria-label="Folder files" className="max-h-[min(320px,calc(var(--available-height)-6rem))] overflow-y-auto p-1">
+            {shown.map((f, i) => {
+              const on = pins.has(f.path);
+              const slash = f.path.lastIndexOf("/");
+              return (
+                <li key={f.path}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => toggleFolderPin(project.id, f.path)}
+                    onKeyDown={(e) => move(e, i)}
+                    title={on ? `Unpin ${f.path}` : `Pin ${f.path}`}
+                    className="group/row flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] outline-none hover:bg-foreground/5 focus-visible:bg-foreground/6"
+                  >
+                    <FileText className="size-3.5 shrink-0 text-faint" />
+                    <span className="flex min-w-0 flex-1 items-baseline">
+                      <span className={cn("truncate", !on && "text-muted-foreground")}>{f.path.slice(slash + 1)}</span>
+                      {slash > 0 && <span className="ml-1.5 truncate text-xs text-faint">{f.path.slice(0, slash)}</span>}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-faint">{size(f.size)}</span>
+                    <Pin
+                      className={cn(
+                        "size-3.5 shrink-0",
+                        on ? "fill-current text-foreground" : "text-faint/40 group-hover/row:text-faint group-focus-visible/row:text-faint",
+                      )}
+                    />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {listing && (
+          <p className="shrink-0 border-t border-foreground/8 px-3 py-2 text-[11px] text-faint">
+            {listing.total} files
+            {listing.ignored ? ` · ${listing.ignored} left out by .gitignore` : ""}
+            {matches.length > shown.length ? ` · showing ${shown.length}` : ""} · pinned files go with every chat
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

@@ -282,7 +282,8 @@ export function Sidebar({
   activeId: string | null;
   /** The project whose page is open (no chat), for its pinned row. */
   activeProjectId: string | null;
-  /** A Projects page (the list, a project, its form) is open: the Projects row is highlighted. */
+  /** A Projects page (the list, a project, its form) is open: the Projects row is highlighted,
+   *  unless it's a pinned project's page, whose own row is. */
   onProjectsPage: boolean;
   onSelect: (id: string) => void;
   onSettings: () => void;
@@ -301,6 +302,9 @@ export function Sidebar({
     ...chats.filter((c) => c.pinnedAt).map((c) => ({ at: c.pinnedAt!, project: null, chat: c })),
   ].sort((a, b) => b.at - a.at);
   const recents = chats.filter((c) => !c.pinnedAt).sort((a, b) => b.updatedAt - a.updatedAt);
+  // One row is highlighted: a pinned project's own row on its page, otherwise Projects.
+  const projectRowActive = activeId === null && projects.some((p) => p.id === activeProjectId && p.pinnedAt);
+  const projectsActive = onProjectsPage && !projectRowActive;
   const chatRow = (c: Chat, icon?: boolean) => (
     <ChatRow
       key={c.id}
@@ -327,10 +331,10 @@ export function Sidebar({
           <Search /> Search
           <kbd className="ml-auto font-sans text-xs text-faint opacity-0 group-hover:opacity-100">⌘K</kbd>
         </button>
-        <div className={cn("group relative rounded-lg", onProjectsPage && "bg-sidebar-accent")}>
+        <div className={cn("group relative rounded-lg", projectsActive && "bg-sidebar-accent")}>
           <button
             onClick={onProjects}
-            aria-current={onProjectsPage ? "page" : undefined}
+            aria-current={projectsActive ? "page" : undefined}
             className={cn(actionRow, "pr-9")}
           >
             <Folders /> Projects
