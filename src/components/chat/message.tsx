@@ -125,7 +125,7 @@ export const MessageView = memo(function MessageView({
             </div>
           }
         >
-          <Markdown text={message.content} />
+          <Markdown text={message.content} streaming={streaming} />
         </Suspense>
       )}
       {message.error && (
