@@ -18,6 +18,7 @@ import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
+import { FindBar } from "./find-bar";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
@@ -53,6 +54,8 @@ export function ChatApp() {
   const dictation = pickDictation(settings, localVoice);
   // A file dragged over the conversation: the panel shows where it will land.
   const [dragging, setDragging] = useState(false);
+  // Desktop: Edit › Find… (⌘F). The count changes each time, to focus the bar again.
+  const [findKey, setFindKey] = useState(0);
 
   const chat = chats.find((c) => c.id === activeId) ?? null;
 
@@ -334,6 +337,7 @@ export function ChatApp() {
       if (action === "new-chat") newChat();
       else if (action === "settings") setSettingsOpen(true);
       else if (action === "toggle-sidebar") setSidebarOpen((o) => !o);
+      else if (action === "find") setFindKey((k) => k + 1);
       else if (action === "open-chat-window")
         window.chatAppDesktop?.openWindow?.(activeRef.current ?? undefined);
       else if (action === "export-chats")
@@ -481,6 +485,15 @@ export function ChatApp() {
             void attach.addDrop(e.dataTransfer);
           }}
         >
+          {findKey > 0 && (
+            <FindBar
+              focusKey={findKey}
+              onClose={() => {
+                setFindKey(0);
+                document.querySelector<HTMLTextAreaElement>("main textarea")?.focus();
+              }}
+            />
+          )}
           {dragging && (
             <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border border-dashed border-foreground/20 bg-muted/80 text-sm text-muted-foreground">
               Drop to attach
