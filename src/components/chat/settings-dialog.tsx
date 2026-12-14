@@ -16,7 +16,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { listModels } from "@/lib/client";
 import type { ModelInfo } from "@/lib/openai";
 import { actions } from "@/lib/store";
-import { PRESETS, type Connection, type Settings } from "@/lib/types";
+import {
+  ANTHROPIC_DEFAULT_MODEL,
+  PROVIDERS,
+  needsModel,
+  providerInfo,
+  type Connection,
+  type Provider,
+  type Settings,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function SettingsDialog({
@@ -32,7 +40,7 @@ export function SettingsDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         {/* Mounted only while open, so each opening starts from the saved settings. */}
         <SettingsForm
           settings={settings}
@@ -43,6 +51,10 @@ export function SettingsDialog({
     </Dialog>
   );
 }
+
+const chip =
+  "rounded-lg border px-3 py-1 text-sm hover:bg-muted disabled:opacity-40";
+const chipOn = "border-foreground/40 bg-muted";
 
 function SettingsForm({
   settings,
@@ -57,20 +69,27 @@ function SettingsForm({
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [editUrl, setEditUrl] = useState(false);
   const request = useRef(0);
 
+  const info = providerInfo(draft.provider);
+  const optional = !needsModel(draft);
   const patch = (p: Partial<Settings>) => setDraft((d) => ({ ...d, ...p }));
 
   // Asks the server in the form (not the saved one) for its models; the newest request wins.
   const load = useCallback((target: Settings) => {
     const id = ++request.current;
-    listModels(target)
+    (target.baseUrl
+      ? listModels(target)
+      : Promise.reject(new Error("Enter the server's URL to list its models."))
+    )
       .then((list) => {
         if (id !== request.current) return;
         setModels(list);
         setError(null);
+        // Where a model is required and none is chosen, start with the first chat model.
         setDraft((d) =>
-          d.model || !list.length
+          d.model || !list.length || !needsModel(d)
             ? d
             : {
                 ...d,
@@ -93,6 +112,32 @@ function SettingsForm({
 
   useEffect(() => load(settings), [load, settings]);
 
+  const chooseProvider = (id: Provider) => {
+    if (id === draft.provider) return;
+    // Remember this provider's address, key and model, and bring back the other's.
+    const providers = {
+      ...draft.providers,
+      [draft.provider]: {
+        baseUrl: draft.baseUrl,
+        apiKey: draft.apiKey,
+        model: draft.model,
+      },
+    };
+    const saved = providers[id];
+    const next: Settings = {
+      ...draft,
+      provider: id,
+      providers,
+      baseUrl: saved?.baseUrl || providerInfo(id).baseUrl,
+      apiKey: saved?.apiKey ?? "",
+      model: saved?.model ?? (id === "anthropic" ? ANTHROPIC_DEFAULT_MODEL : ""),
+    };
+    setDraft(next);
+    setModels(null);
+    setEditUrl(false);
+    reload(next);
+  };
+
   const save = () => {
     actions.setSettings({ ...draft, baseUrl: draft.baseUrl.trim() });
     onDone();
@@ -104,60 +149,96 @@ function SettingsForm({
     { value: "browser", label: "From the browser" },
   ];
 
+  const keyHint =
+    draft.provider === "anthropic" && proxy
+      ? "Saved in this browser. Leave it empty to use this computer's ANTHROPIC_API_KEY or ant auth login."
+      : "Saved in this browser.";
+
   return (
     <>
       <DialogHeader>
         <DialogTitle>Settings</DialogTitle>
         <DialogDescription>
-          Point the app at any server that speaks the OpenAI API.
+          Chat with a model on your computer, or with OpenAI or Claude.
         </DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-5">
         <div className="grid gap-2">
-          <Label htmlFor="baseUrl">Server URL</Label>
-          <Input
-            id="baseUrl"
-            value={draft.baseUrl}
-            onChange={(e) => patch({ baseUrl: e.target.value })}
-            onBlur={() => draft.baseUrl !== settings.baseUrl && reload()}
-            placeholder="http://localhost:11434/v1"
-            spellCheck={false}
-          />
-          <div className="flex flex-wrap gap-1.5">
-            {PRESETS.map((p) => (
+          <Label id="provider-label">Provider</Label>
+          <div
+            role="radiogroup"
+            aria-labelledby="provider-label"
+            className="flex flex-wrap gap-1.5"
+          >
+            {PROVIDERS.map((p) => (
               <button
-                key={p.name}
+                key={p.id}
                 type="button"
-                onClick={() => {
-                  const next = { ...draft, baseUrl: p.baseUrl };
-                  setDraft(next);
-                  reload(next);
-                }}
-                className={cn(
-                  "rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground",
-                  draft.baseUrl === p.baseUrl &&
-                    "border-foreground/40 text-foreground",
-                )}
+                role="radio"
+                aria-checked={draft.provider === p.id}
+                onClick={() => chooseProvider(p.id)}
+                className={cn(chip, draft.provider === p.id && chipOn)}
               >
                 {p.name}
               </button>
             ))}
           </div>
+          {info.local && !editUrl && (
+            <p className="text-xs text-muted-foreground">
+              {draft.baseUrl}{" "}
+              <button
+                type="button"
+                onClick={() => setEditUrl(true)}
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                Change address
+              </button>
+            </p>
+          )}
         </div>
 
-        <div className="grid gap-2">
-          <Label htmlFor="apiKey">API key</Label>
-          <Input
-            id="apiKey"
-            type="password"
-            value={draft.apiKey}
-            onChange={(e) => patch({ apiKey: e.target.value })}
-            onBlur={() => draft.apiKey !== settings.apiKey && reload()}
-            placeholder="Not needed for Ollama or LM Studio"
-            autoComplete="off"
-          />
-        </div>
+        {(draft.provider === "custom" || (info.local && editUrl)) && (
+          <div className="grid gap-2">
+            <Label htmlFor="baseUrl">Server URL</Label>
+            <Input
+              id="baseUrl"
+              value={draft.baseUrl}
+              onChange={(e) => patch({ baseUrl: e.target.value })}
+              onBlur={() => reload({ ...draft, baseUrl: draft.baseUrl.trim() })}
+              placeholder={info.baseUrl || "http://localhost:8000/v1"}
+              spellCheck={false}
+              autoFocus={info.local}
+            />
+            {draft.provider === "custom" && (
+              <p className="text-xs text-muted-foreground">
+                Any server that speaks the OpenAI API, ending in /v1.
+              </p>
+            )}
+          </div>
+        )}
+
+        {info.apiKey && (
+          <div className="grid gap-2">
+            <Label htmlFor="apiKey">API key</Label>
+            <Input
+              id="apiKey"
+              type="password"
+              value={draft.apiKey}
+              onChange={(e) => patch({ apiKey: e.target.value })}
+              onBlur={() => reload()}
+              placeholder={
+                draft.provider === "anthropic"
+                  ? "sk-ant-…"
+                  : draft.provider === "openai"
+                    ? "sk-…"
+                    : "Optional"
+              }
+              autoComplete="off"
+            />
+            <p className="text-xs text-muted-foreground">{keyHint}</p>
+          </div>
+        )}
 
         <div className="grid gap-2">
           <div className="flex items-center justify-between">
@@ -173,33 +254,32 @@ function SettingsForm({
               Reload
             </button>
           </div>
-          {models && models.length > 0 && (
+          {(optional || (models && models.length > 0)) && (
             <div
               role="listbox"
               aria-label="Models"
               className="max-h-48 overflow-y-auto rounded-lg border p-1"
             >
-              {models.map((m) => (
-                <button
+              {optional && (
+                <ModelOption
+                  selected={!draft.model}
+                  onSelect={() => patch({ model: "" })}
+                  label="Loaded model"
+                  detail={`Whatever is loaded in ${info.name}`}
+                />
+              )}
+              {models?.map((m) => (
+                <ModelOption
                   key={m.id}
-                  type="button"
-                  role="option"
-                  aria-selected={draft.model === m.id}
-                  onClick={() => patch({ model: m.id })}
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted",
-                    draft.model === m.id && "bg-muted",
-                  )}
-                >
-                  <span className="truncate">{m.id}</span>
-                  {draft.model === m.id && (
-                    <Check className="ml-auto size-4 shrink-0" />
-                  )}
-                </button>
+                  selected={draft.model === m.id}
+                  onSelect={() => patch({ model: m.id })}
+                  label={m.name ?? m.id}
+                  detail={m.name ? m.id : undefined}
+                />
               ))}
             </div>
           )}
-          {models?.length === 0 && (
+          {models?.length === 0 && !optional && (
             <p className="text-sm text-muted-foreground">
               This server has no models loaded.
             </p>
@@ -207,15 +287,16 @@ function SettingsForm({
           {error && (
             <p className="text-sm break-words text-destructive">{error}</p>
           )}
-          {(error || models?.length === 0) && (
-            <Input
-              aria-label="Model id"
-              value={draft.model}
-              onChange={(e) => patch({ model: e.target.value })}
-              placeholder="Or type a model id"
-              spellCheck={false}
-            />
-          )}
+          {(error || models?.length === 0 || (!models && !loading)) &&
+            !optional && (
+              <Input
+                aria-label="Model id"
+                value={draft.model}
+                onChange={(e) => patch({ model: e.target.value })}
+                placeholder="Or type a model id"
+                spellCheck={false}
+              />
+            )}
         </div>
 
         <div className="grid gap-2">
@@ -238,11 +319,7 @@ function SettingsForm({
                 type="button"
                 disabled={c.value === "server" && !proxy}
                 onClick={() => patch({ connection: c.value })}
-                className={cn(
-                  "rounded-lg border px-3 py-1 text-sm hover:bg-muted disabled:opacity-40",
-                  draft.connection === c.value &&
-                    "border-foreground/40 bg-muted",
-                )}
+                className={cn(chip, draft.connection === c.value && chipOn)}
               >
                 {c.label}
               </button>
@@ -260,5 +337,36 @@ function SettingsForm({
         <Button onClick={save}>Save</Button>
       </DialogFooter>
     </>
+  );
+}
+
+function ModelOption({
+  selected,
+  onSelect,
+  label,
+  detail,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  label: string;
+  detail?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={selected}
+      onClick={onSelect}
+      className={cn(
+        "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted",
+        selected && "bg-muted",
+      )}
+    >
+      <span className="truncate">{label}</span>
+      {detail && (
+        <span className="truncate text-xs text-muted-foreground">{detail}</span>
+      )}
+      {selected && <Check className="ml-auto size-4 shrink-0" />}
+    </button>
   );
 }

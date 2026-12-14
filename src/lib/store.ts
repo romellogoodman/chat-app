@@ -3,7 +3,7 @@
 // way with no database. The desktop app always serves on the same port, so its origin (and so its
 // storage) stays put between launches.
 import { useSyncExternalStore } from "react";
-import { DEFAULT_SETTINGS, type Chat, type Settings } from "./types";
+import { DEFAULT_SETTINGS, inferProvider, type Chat, type Settings } from "./types";
 
 const CHATS_KEY = "chat-app:chats";
 const SETTINGS_KEY = "chat-app:settings";
@@ -22,9 +22,17 @@ function load() {
     chats = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
   } catch {}
   try {
-    settings = { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+    const saved = localStorage.getItem(SETTINGS_KEY);
+    if (saved) settings = migrate(JSON.parse(saved));
   } catch {}
   state = { chats, settings, loaded: true };
+}
+
+/** Fills in fields added since the settings were saved. */
+function migrate(saved: Partial<Settings>): Settings {
+  const settings = { ...DEFAULT_SETTINGS, ...saved };
+  if (!saved.provider) settings.provider = inferProvider(settings.baseUrl);
+  return settings;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -90,6 +98,8 @@ export function getState() {
 
 export const actions = {
   setSettings(patch: Partial<Settings>) {
+    // A new address without a provider (first-run server discovery) names its own provider.
+    if (patch.baseUrl && !patch.provider) patch = { ...patch, provider: inferProvider(patch.baseUrl) };
     set({ settings: { ...getState().settings, ...patch } });
   },
   upsertChat(chat: Chat) {
