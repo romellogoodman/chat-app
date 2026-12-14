@@ -165,6 +165,9 @@ export type Settings = {
   customPrompt: string;
   connection: Connection;
   interactive: Interactive;
+  /** Context window per model id ("*" for "the loaded model"), for fitting project files in.
+   *  Missing: DEFAULT_CONTEXT_TOKENS (src/lib/context.ts). */
+  contextLengths?: Record<string, number>;
   /** Address, key and model last used with each provider, restored when switching back. */
   providers: Partial<Record<Provider, { baseUrl: string; apiKey: string; model: string }>>;
 };

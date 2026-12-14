@@ -15,13 +15,14 @@ import { toChatMessage, type ChatMessage } from "@/lib/attachments";
 import { exportAllChats } from "@/lib/files";
 import { historyText } from "@/lib/gen-ui/parts";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
-import { projectInstructions } from "@/lib/projects";
+import { projectContext } from "@/lib/projects";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { ProjectDialog } from "./project-dialog";
+import { ContextMeter } from "./context-meter";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
@@ -97,8 +98,9 @@ export function ChatApp() {
         return m.parts ? { ...message, content: historyText(m, message.content), reply: m } : message;
       });
     // The global system prompt, then the project's instructions.
+    // Its files go in as far as the model's context allows (src/lib/context.ts).
     const project = getState().projects.find((p) => p.id === current.projectId);
-    const extra = projectInstructions(project);
+    const extra = project ? (await projectContext(project, settings, current.messages).catch(() => null))?.text : "";
     if (extra) history.unshift({ role: "system", content: extra });
     if (settings.systemPrompt.trim())
       history.unshift({
@@ -387,6 +389,14 @@ export function ChatApp() {
           </>
         }
       />
+      {project && (
+        <ContextMeter
+          project={project}
+          settings={settings}
+          messages={chat?.messages ?? []}
+          onEditProject={() => setEditingProject(project.id)}
+        />
+      )}
       {/* The start screen already says this under the box. */}
       {sendError && chat && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">
