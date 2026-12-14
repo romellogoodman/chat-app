@@ -163,7 +163,8 @@ export function ChatApp() {
       .filter((m) => !m.error || m.content)
       .map((m) => {
         const message = toChatMessage(m);
-        return m.parts ? { ...message, content: historyText(m, message.content), reply: m } : message;
+        if (m.role !== "assistant") return message;
+        return { ...message, content: historyText(m, message.content), ...(m.parts && { reply: m }) };
       });
     // The global system prompt, then the project's instructions.
     // Its files go in as far as the model's context allows (src/lib/context.ts).
