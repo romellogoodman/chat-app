@@ -43,3 +43,24 @@ export function splitBlocks(text: string): string[] {
   blocks.push(current.join("\n"));
   return blocks;
 }
+
+/**
+ * Whether `block` ends inside a code fence that hasn't closed yet (a reply still writing its code).
+ * Returns the line (0-based) the open fence starts on, or -1.
+ */
+export function openFenceLine(block: string): number {
+  let fence: string | null = null;
+  let start = -1;
+  const lines = block.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const f = FENCE.exec(lines[i]);
+    if (!f) continue;
+    if (!fence) {
+      fence = f[1];
+      start = i;
+    } else if (f[1][0] === fence[0] && f[1].length >= fence.length && lines[i].trim() === f[1]) {
+      fence = null;
+    }
+  }
+  return fence ? start : -1;
+}

@@ -1,21 +1,22 @@
 "use client";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { ArrowDown, SquarePen } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
-import { PRESETS, type Chat, type Message } from "@/lib/types";
-import { Composer } from "./composer";
-import { MessageView, preloadMarkdown } from "./message";
+import {
+  inferProvider,
+  needsModel,
+  PRESETS,
+  providerInfo,
+  type Chat,
+  type Message,
+} from "@/lib/types";
+import { Composer, type ComposerStatus } from "./composer";
+import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
+import { Thread } from "./thread";
 
 // The sidebar's props stay the same while a reply streams, so it skips those renders.
 const MemoSidebar = memo(Sidebar);
@@ -33,13 +34,12 @@ export function ChatApp() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
+  // Why the draft couldn't be sent; the draft stays in the box.
+  const [sendError, setSendError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [proxy, setProxy] = useState(true);
-  const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const stickRef = useRef(true);
 
   const chat = chats.find((c) => c.id === activeId) ?? null;
 
@@ -49,10 +49,10 @@ export function ChatApp() {
       // First run on this machine: find a local server (Ollama, LM Studio, llama.cpp) and a chat model.
       if (!proxy || localStorage.getItem("chat-app:settings")) return;
       for (const preset of PRESETS.filter((p) => p.baseUrl.includes("localhost"))) {
-        const found = await listModels({ ...getState().settings, baseUrl: preset.baseUrl }).catch(() => null);
+        const found = await listModels({ ...getState().settings, provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl }).catch(() => null);
         if (!found?.length) continue;
         const model = found.find((m) => !/embed/i.test(m.id)) ?? found[0];
-        actions.setSettings({ baseUrl: preset.baseUrl, model: model.id });
+        actions.setSettings({ provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl, model: model.id });
         return;
       }
     });
@@ -61,27 +61,6 @@ export function ChatApp() {
     if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
     else setTimeout(preloadMarkdown, 1000);
   }, []);
-
-  // Keep the view pinned to the newest text while it streams, unless the reader scrolled up.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [chat?.messages]);
-
-  const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    stickRef.current = bottom;
-    setAtBottom(bottom);
-  };
-
-  const scrollToBottom = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    stickRef.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  };
 
   /** Streams an assistant reply onto the end of `chatId`'s messages. */
   const respond = useCallback(async (chatId: string) => {
@@ -117,6 +96,10 @@ export function ChatApp() {
 
     // Tokens arrive faster than the screen redraws; apply them to the store once per frame.
     const pending = { content: "", reasoning: "" };
+    // Thinking time: from the first reasoning token until the answer starts (or reasoning stops).
+    let thinkStart: number | null = null;
+    let thinkEnd = 0;
+    let thinkMs: number | undefined;
     let frame: number | null = null;
     const flush = () => {
       if (frame !== null) cancelAnimationFrame(frame);
@@ -124,19 +107,26 @@ export function ChatApp() {
       const { content, reasoning } = pending;
       if (!content && !reasoning) return;
       pending.content = pending.reasoning = "";
+      const ended = thinkMs === undefined && thinkStart !== null && content;
+      if (ended) thinkMs = thinkEnd - thinkStart!;
       edit((m) => ({
         ...m,
         content: m.content + content,
         ...(reasoning && { reasoning: (m.reasoning ?? "") + reasoning }),
+        ...(ended && { reasoningMs: thinkMs }),
       }));
+    };
+    const finishThinking = () => {
+      if (thinkMs !== undefined || thinkStart === null) return;
+      thinkMs = thinkEnd - thinkStart;
+      edit((m) => ({ ...m, reasoningMs: thinkMs }));
     };
 
     const controller = new AbortController();
     abortRef.current = controller;
     setRunningId(chatId);
-    stickRef.current = true;
     try {
-      if (!settings.model)
+      if (needsModel(settings) && !settings.model)
         throw new Error(
           "Choose a model first: use the menu under the message box.",
         );
@@ -144,15 +134,22 @@ export function ChatApp() {
         settings,
         history,
         (text, kind) => {
-          if (kind === "content") pending.content += text;
-          else pending.reasoning += text;
+          if (kind === "content") {
+            pending.content += text;
+          } else {
+            pending.reasoning += text;
+            thinkEnd = Date.now();
+            thinkStart ??= thinkEnd;
+          }
           frame ??= requestAnimationFrame(flush);
         },
         controller.signal,
       );
       flush();
+      finishThinking();
     } catch (e) {
       flush();
+      finishThinking();
       if ((e as Error).name !== "AbortError")
         edit((m) => ({ ...m, error: (e as Error).message }));
     } finally {
@@ -163,7 +160,12 @@ export function ChatApp() {
 
   const send = () => {
     const text = input.trim();
-    if (!text || runningId) return;
+    if (!text || runningId) return false;
+    if (needsModel(settings) && !settings.model) {
+      setSendError("Choose a model first, from the menu in the message box.");
+      return false;
+    }
+    setSendError(null);
     const now = Date.now();
     const message: Message = {
       id: uid(),
@@ -192,6 +194,7 @@ export function ChatApp() {
     }
     setInput("");
     respond(id!);
+    return true;
   };
 
   // Stable across streamed tokens (it reads the chat from the store), so MessageView's memo holds.
@@ -242,21 +245,44 @@ export function ChatApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, [newChat]);
 
+  const last = chat?.messages.at(-1);
+  const status: ComposerStatus =
+    runningId !== null && runningId === chat?.id
+      ? last?.content || last?.reasoning
+        ? "streaming"
+        : "submitted"
+      : runningId !== null
+        ? "streaming"
+        : sendError || last?.error
+          ? "error"
+          : "ready";
+
   const composer = (
-    <Composer
-      value={input}
-      onChange={setInput}
-      onSend={send}
-      onStop={stop}
-      running={runningId !== null}
-      placeholder={chat ? "Reply…" : "Write a message"}
-      footer={
-        <ModelPicker
-          settings={settings}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
-      }
-    />
+    <>
+      <Composer
+        value={input}
+        onChange={(v) => {
+          setInput(v);
+          if (sendError) setSendError(null);
+        }}
+        onSend={send}
+        onStop={stop}
+        status={status}
+        placeholder={chat ? "Reply…" : "Write a message"}
+        footer={
+          <ModelPicker
+            settings={settings}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        }
+      />
+      {/* The start screen already says this under the box. */}
+      {sendError && chat && (
+        <p role="alert" className="mt-2 px-1 text-sm text-destructive">
+          {sendError}
+        </p>
+      )}
+    </>
   );
 
   return (
@@ -305,18 +331,19 @@ export function ChatApp() {
             server hint waits for stored settings. */}
         {!chat ? (
           <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
-            <h1 className="mb-8 text-center text-[28px] font-medium tracking-tight">
-              New chat
-            </h1>
-            <div className="w-full max-w-3xl">{composer}</div>
-            {loaded && !settings.model && (
+            <div className="w-full max-w-3xl">
+              <h1 className="mb-3 px-1 text-base font-medium">New chat</h1>
+              {composer}
+            </div>
+            {loaded && needsModel(settings) && !settings.model && (
               <p className="mt-3 text-center text-sm text-muted-foreground">
-                No model selected on {settings.baseUrl}. Choose one below, or{" "}
+                No model selected on {providerInfo(settings.provider).name}.
+                Choose one below, or{" "}
                 <button
                   className="underline underline-offset-2"
                   onClick={() => setSettingsOpen(true)}
                 >
-                  change server
+                  change provider
                 </button>
                 .
               </p>
@@ -324,37 +351,12 @@ export function ChatApp() {
           </div>
         ) : (
           <>
-            <div
-              ref={scrollRef}
-              onScroll={onScroll}
-              className="flex-1 overflow-y-auto"
-            >
-              <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10">
-                {chat?.messages.map((m, i) => (
-                  <MessageView
-                    key={m.id}
-                    message={m}
-                    streaming={
-                      runningId === chat.id && i === chat.messages.length - 1
-                    }
-                    onRetry={
-                      i === chat.messages.length - 1 && m.role === "assistant"
-                        ? retry
-                        : undefined
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-            {!atBottom && (
-              <button
-                onClick={scrollToBottom}
-                aria-label="Scroll to bottom"
-                className="absolute bottom-36 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background shadow-sm"
-              >
-                <ArrowDown className="size-4" />
-              </button>
-            )}
+            <Thread
+              key={chat.id}
+              chat={chat}
+              streaming={runningId === chat.id}
+              onRetry={retry}
+            />
             <div className="mx-auto w-full max-w-3xl px-4 pb-4">
               {composer}
             </div>

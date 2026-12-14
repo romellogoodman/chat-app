@@ -2,7 +2,6 @@
 import { lazy, memo, Suspense, useState } from "react";
 import {
   Check,
-  ChevronRight,
   Copy,
   RotateCcw,
   TriangleAlert,
@@ -12,8 +11,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import type { Message } from "@/lib/types";
+import { Reasoning } from "./reasoning";
 
 // The markdown renderer (react-markdown, remark-gfm, highlight.js) is the largest part of the page's
 // JavaScript and the first screen doesn't need it, so it loads on its own; ChatApp preloads it once
@@ -40,7 +39,7 @@ function IconAction({
           <button
             onClick={onClick}
             aria-label={label}
-            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           />
         }
       >
@@ -63,7 +62,6 @@ export const MessageView = memo(function MessageView({
   onRetry?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [showThinking, setShowThinking] = useState(false);
   const copy = () => {
     navigator.clipboard.writeText(message.content);
     setCopied(true);
@@ -73,10 +71,10 @@ export const MessageView = memo(function MessageView({
   if (message.role === "user") {
     return (
       <div className="group flex flex-col items-end gap-1">
-        <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 leading-relaxed">
+        <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 leading-relaxed">
           {message.content}
         </div>
-        <div className="opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
           <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
             {copied ? (
               <Check className="size-4" />
@@ -91,31 +89,18 @@ export const MessageView = memo(function MessageView({
 
   const waiting = streaming && !message.content && !message.reasoning;
   return (
-    <div className="group flex flex-col gap-1">
+    <div className="group flex flex-col gap-1" aria-busy={streaming || undefined}>
       {message.reasoning && (
-        <button
-          onClick={() => setShowThinking((s) => !s)}
-          className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ChevronRight
-            className={cn(
-              "size-4 transition-transform",
-              showThinking && "rotate-90",
-            )}
-          />
-          {streaming && !message.content ? "Thinking…" : "Reasoning"}
-        </button>
-      )}
-      {message.reasoning && showThinking && (
-        <div className="whitespace-pre-wrap border-l-2 pl-3 text-sm leading-relaxed text-muted-foreground">
-          {message.reasoning}
-        </div>
+        <Reasoning
+          text={message.reasoning}
+          thinking={streaming && message.reasoningMs === undefined}
+          ms={message.reasoningMs}
+        />
       )}
       {waiting && (
-        <div
-          className="my-2 size-3 animate-pulse rounded-full bg-foreground"
-          aria-label="Waiting for the model"
-        />
+        <p role="status" className="text-sm text-muted-foreground">
+          Waiting for {message.model || "the loaded model"}…
+        </p>
       )}
       {message.content && (
         <Suspense
@@ -125,7 +110,7 @@ export const MessageView = memo(function MessageView({
             </div>
           }
         >
-          <Markdown text={message.content} />
+          <Markdown text={message.content} streaming={streaming} />
         </Suspense>
       )}
       {message.error && (
@@ -135,7 +120,7 @@ export const MessageView = memo(function MessageView({
         </div>
       )}
       {!streaming && (
-        <div className="-ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-last:opacity-100">
+        <div className="-ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
           {message.content && (
             <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
               {copied ? (

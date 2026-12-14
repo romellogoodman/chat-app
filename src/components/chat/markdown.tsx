@@ -1,50 +1,73 @@
 "use client";
-import { memo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { Check, Copy } from "lucide-react";
-import { splitBlocks } from "@/lib/markdown-blocks";
+import remend from "remend";
+import { openFenceLine, splitBlocks } from "@/lib/markdown-blocks";
+import { cn } from "@/lib/utils";
 
-/** Closes an unterminated ``` fence so a code block renders while it streams in. */
-function closeFences(text: string) {
-  const fences = text.match(/^\s*```/gm)?.length ?? 0;
-  return fences % 2 === 1 ? text + "\n```" : text;
+type HastNode = { type: string; value?: string; children?: HastNode[] };
+
+/** The code's own text, read from the syntax tree, so copying never picks up anything the page
+ *  draws around it. */
+function textOf(node: HastNode | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  return node.children?.map(textOf).join("") ?? "";
 }
 
 function CodeBlock({
   children,
   className,
+  code,
+  incomplete,
 }: {
   children?: React.ReactNode;
   className?: string;
+  /** The source text, for copying. */
+  code: string;
+  /** The fence hasn't closed yet: no highlighting and no copy until it does. */
+  incomplete?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const lang = /language-([\w-]+)/.exec(className || "")?.[1];
-  const copy = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const pre = e.currentTarget.closest("[data-code]")?.querySelector("pre");
-    navigator.clipboard.writeText(pre?.innerText ?? "");
+  const copy = () => {
+    void navigator.clipboard.writeText(code.replace(/\n$/, ""));
     setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1500);
   };
   return (
     <div
       data-code
-      className="not-prose my-4 overflow-hidden rounded-xl border bg-muted/40"
+      data-incomplete={incomplete || undefined}
+      aria-busy={incomplete || undefined}
+      // Finished blocks skip layout and paint while they're off screen.
+      className={cn(
+        "not-prose my-4 overflow-hidden rounded-xl border bg-muted/40",
+        !incomplete &&
+          "[contain-intrinsic-size:auto_200px] [content-visibility:auto]",
+      )}
     >
-      <div className="flex items-center justify-between border-b px-3 py-1.5 text-xs text-muted-foreground">
+      <div className="flex h-8 items-center justify-between border-b px-3 text-xs text-muted-foreground">
         <span>{lang}</span>
-        <button
-          onClick={copy}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
-        >
-          {copied ? (
-            <Check className="size-3.5" />
-          ) : (
-            <Copy className="size-3.5" />
-          )}
-          {copied ? "Copied" : "Copy"}
-        </button>
+        {!incomplete && (
+          <button
+            onClick={copy}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            {copied ? (
+              <Check className="size-3.5" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
+            <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+          </button>
+        )}
       </div>
       <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
         <code className={className}>{children}</code>
@@ -59,54 +82,105 @@ const remarkPlugins = [remarkGfm];
 // the same transformer to every render.
 const highlight = rehypeHighlight({ detect: true });
 const rehypePlugins: Options["rehypePlugins"] = [() => highlight];
-const components: Components = {
-  pre: ({ children }) => <>{children}</>,
-  code: ({ className, children, ...props }) => {
-    const block =
-      /language-|hljs/.test(className || "") ||
-      String(children).includes("\n");
-    if (block) return <CodeBlock className={className}>{children}</CodeBlock>;
-    return (
-      <code
-        className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.875em]"
-        {...props}
+/** `openLine`: the line where a still-open code fence starts in this block, or -1. */
+function makeComponents(openLine: number): Components {
+  return {
+    pre: ({ children }) => <>{children}</>,
+    code: ({ className, children, node, ...props }) => {
+      const block =
+        /language-|hljs/.test(className || "") ||
+        String(children).includes("\n");
+      if (block)
+        return (
+          <CodeBlock
+            className={className}
+            code={textOf(node as HastNode | undefined)}
+            incomplete={
+              openLine >= 0 && node?.position?.start.line === openLine + 1
+            }
+          >
+            {children}
+          </CodeBlock>
+        );
+      return (
+        <code
+          className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.875em]"
+          {...props}
+        >
+          {children}
+        </code>
+      );
+    },
+    a: ({ children, href }) => (
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="underline underline-offset-2"
       >
         {children}
-      </code>
-    );
-  },
-  a: ({ children, href }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="underline underline-offset-2"
-    >
-      {children}
-    </a>
-  ),
-};
+      </a>
+    ),
+    // remend turns a half-written image into a placeholder URL, which react-markdown empties.
+    // eslint-disable-next-line @next/next/no-img-element -- model output, not our assets
+    img: ({ src, alt }) => (src ? <img src={src} alt={alt ?? ""} /> : null),
+  };
+}
+const components = makeComponents(-1);
 
-const Block = memo(function Block({ text }: { text: string }) {
+const Block = memo(function Block({
+  text,
+  openLine = -1,
+}: {
+  text: string;
+  openLine?: number;
+}) {
+  const open = openLine >= 0;
+  const openComponents = useMemo(
+    () => (open ? makeComponents(openLine) : components),
+    [open, openLine],
+  );
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
-      rehypePlugins={rehypePlugins}
-      components={components}
+      // An open fence renders as plain text: highlighting it on every token is the slow part, and
+      // its colors would shift as the code grows.
+      rehypePlugins={open ? undefined : rehypePlugins}
+      components={openComponents}
     >
       {text}
     </ReactMarkdown>
   );
 });
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/** Closes the half-written syntax at the end of a streaming reply (**, `, ~~, [links]( and so on),
+ *  so it doesn't flash as raw characters. Code fences are left open: CommonMark runs an unclosed
+ *  fence to the end, and the block is marked unfinished instead. */
+function repairTail(text: string) {
+  return remend(text, { katex: false, linkMode: "text-only" });
+}
+
+export const Markdown = memo(function Markdown({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   // Settled blocks keep their text, so memo skips them; only the growing last block re-renders.
   const blocks = splitBlocks(text);
+  const lastIndex = blocks.length - 1;
   return (
     <div className="prose-chat">
-      {blocks.map((b, i) => (
-        <Block key={i} text={i === blocks.length - 1 ? closeFences(b) : b} />
-      ))}
+      {blocks.map((b, i) => {
+        if (i < lastIndex || !streaming) return <Block key={i} text={b} />;
+        const openLine = openFenceLine(b);
+        return openLine >= 0 ? (
+          <Block key={i} text={b} openLine={openLine} />
+        ) : (
+          <Block key={i} text={repairTail(b)} />
+        );
+      })}
     </div>
   );
 });
