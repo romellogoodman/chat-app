@@ -1,7 +1,7 @@
 "use client";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { SquarePen } from "lucide-react";
-import { hasProxy, listModels, streamChat } from "@/lib/client";
+import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
   inferProvider,
@@ -103,25 +103,26 @@ export function ChatApp() {
         messages: c.messages.map((m) => (m.id === reply.id ? fn(m) : m)),
       }));
 
-    // Tokens arrive faster than the screen redraws; apply them to the store once per frame.
-    const pending = { content: "", reasoning: "" };
+    // Updates arrive faster than the screen redraws; apply the newest to the store once per frame.
+    let pending: ReplySoFar | null = null;
     // Thinking time: from the first reasoning token until the answer starts (or reasoning stops).
     let thinkStart: number | null = null;
     let thinkEnd = 0;
     let thinkMs: number | undefined;
+    let seenReasoning = 0;
     let frame: number | null = null;
     const flush = () => {
       if (frame !== null) cancelAnimationFrame(frame);
       frame = null;
+      if (!pending) return;
       const { content, reasoning } = pending;
-      if (!content && !reasoning) return;
-      pending.content = pending.reasoning = "";
+      pending = null;
       const ended = thinkMs === undefined && thinkStart !== null && content;
       if (ended) thinkMs = thinkEnd - thinkStart!;
       edit((m) => ({
         ...m,
-        content: m.content + content,
-        ...(reasoning && { reasoning: (m.reasoning ?? "") + reasoning }),
+        content,
+        ...(reasoning && { reasoning }),
         ...(ended && { reasoningMs: thinkMs }),
       }));
     };
@@ -142,14 +143,13 @@ export function ChatApp() {
       await streamChat(
         settings,
         history,
-        (text, kind) => {
-          if (kind === "content") {
-            pending.content += text;
-          } else {
-            pending.reasoning += text;
+        (reply) => {
+          if (reply.reasoning.length > seenReasoning) {
+            seenReasoning = reply.reasoning.length;
             thinkEnd = Date.now();
             thinkStart ??= thinkEnd;
           }
+          pending = reply;
           frame ??= requestAnimationFrame(flush);
         },
         controller.signal,

@@ -165,21 +165,6 @@ export function toChatMessage(m: Message): ChatMessage {
   return { role: m.role, content: messageText(m), ...(images.length && { images }) };
 }
 
-/** OpenAI's chat format: plain text, or text and image_url parts when there are pictures. */
-export function openaiMessages(messages: ChatMessage[]) {
-  return messages.map(({ role, content, images }) =>
-    images?.length
-      ? {
-          role,
-          content: [
-            ...(content ? [{ type: "text", text: content }] : []),
-            ...images.map((url) => ({ type: "image_url", image_url: { url } })),
-          ],
-        }
-      : { role, content },
-  );
-}
-
 /** "data:image/png;base64,AAAA" → its type and data. */
 export function splitDataUrl(url: string) {
   const m = /^data:([^;,]+);base64,([\s\S]*)$/.exec(url);
