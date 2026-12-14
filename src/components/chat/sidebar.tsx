@@ -3,7 +3,6 @@ import {
   MoreHorizontal,
   PanelLeft,
   Settings as SettingsIcon,
-  SquarePen,
   Trash2,
   Pencil,
 } from "lucide-react";
@@ -51,9 +50,9 @@ export function SidebarToggle({ onClick }: { onClick: () => void }) {
     <button
       onClick={onClick}
       aria-label="Toggle sidebar"
-      className="no-drag flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+      className="no-drag flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
     >
-      <PanelLeft className="size-[18px]" />
+      <PanelLeft className="size-[17px]" />
     </button>
   );
 }
@@ -135,30 +134,16 @@ export function Sidebar({
   chats,
   activeId,
   onSelect,
-  onNew,
-  onToggle,
   onSettings,
 }: {
   chats: Chat[];
   activeId: string | null;
   onSelect: (id: string) => void;
-  onNew: () => void;
-  onToggle: () => void;
   onSettings: () => void;
 }) {
   return (
-    <aside className="flex h-full w-[260px] shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
-      <div className="drag desktop-inset flex h-13 shrink-0 items-center justify-between px-2">
-        <SidebarToggle onClick={onToggle} />
-        <button
-          onClick={onNew}
-          aria-label="New chat"
-          className="no-drag flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <SquarePen className="size-[18px]" />
-        </button>
-      </div>
-      <nav className="flex-1 overflow-y-auto px-2 pb-2">
+    <aside className="flex h-full w-[260px] shrink-0 flex-col overflow-hidden rounded-[10px] border bg-background text-sidebar-foreground">
+      <nav aria-label="Chats" className="flex-1 overflow-y-auto px-2 py-2">
         {chats.length === 0 && (
           <p className="px-2.5 py-2 text-sm text-muted-foreground">
             Your chats will show up here.

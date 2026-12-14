@@ -2,6 +2,24 @@ import { PROMPT_PRESETS } from "./prompts";
 
 export type Role = "system" | "user" | "assistant";
 
+/** A picture, text file or folder sent with a user message (src/lib/attachments.ts has the caps). */
+export type Attachment = {
+  id: string;
+  name: string;
+  kind: "image" | "text" | "folder";
+  mime: string;
+  /** The file's size on disk, in bytes (0 for folders). */
+  size: number;
+  /** Pictures: the picture itself, shrunk to fit (see IMAGE_EDGE). */
+  dataUrl?: string;
+  /** Text files: their text. Folders: their top-level names, one per line. */
+  text?: string;
+  /** A text file cut at TEXT_MAX_CHARS. */
+  truncated?: boolean;
+  /** Folders in the desktop app: where it is. */
+  path?: string;
+};
+
 export type Message = {
   id: string;
   role: Role;
@@ -14,6 +32,8 @@ export type Message = {
    *  reasoning token). Missing on messages saved before this was recorded. */
   reasoningMs?: number;
   model?: string;
+  /** User messages: what was attached. */
+  attachments?: Attachment[];
   createdAt: number;
 };
 

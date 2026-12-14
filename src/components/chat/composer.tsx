@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { ArrowUp, Square } from "lucide-react";
+import type { Dictation } from "@/lib/transcribe";
 import { cn } from "@/lib/utils";
+import { DictateControls, useVoice } from "./voice";
 
 /**
  * ready: nothing running. submitted: sent, no token yet. streaming: tokens arriving.
@@ -13,6 +15,17 @@ export type ComposerStatus = "ready" | "submitted" | "streaming" | "error";
 const cssAutosize =
   typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
 
+/**
+ * The message box, "C · Tray": a card holding what is being sent (attachments, the words, Send)
+ * inside a grey tray for the controls about it (`trayStart`: Attach and the model; `trayEnd`:
+ * Dictate, or the recording state). The empty state and the thread use this same component.
+ */
+/** The draft, then dictated words: on a new line after a line break, else after a space. */
+function joinDraft(draft: string, words: string) {
+  if (!draft.trim()) return words;
+  return draft + (/\s$/.test(draft) ? "" : " ") + words;
+}
+
 export function Composer({
   value,
   onChange,
@@ -21,7 +34,12 @@ export function Composer({
   status,
   disabled,
   placeholder,
-  footer,
+  attachments,
+  hasAttachments,
+  dictation,
+  onNotice,
+  trayStart,
+  onPaste,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -32,7 +50,16 @@ export function Composer({
   status: ComposerStatus;
   disabled?: boolean;
   placeholder: string;
-  footer?: React.ReactNode;
+  /** Drawn at the top of the card, above the words. */
+  attachments?: React.ReactNode;
+  /** Something is attached, so the message can go without words. */
+  hasAttachments?: boolean;
+  /** Where Dictate's words come from, or why it's off. */
+  dictation: Dictation;
+  /** Something to tell the user under the box (a refused microphone, a failed transcription). */
+  onNotice: (message: string | null) => void;
+  trayStart?: React.ReactNode;
+  onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   // IME: Enter picks a candidate while composing. Safari fires compositionend before the keydown
@@ -52,59 +79,87 @@ export function Composer({
     ref.current?.focus();
   }, []);
 
+  // Done puts the words after the draft as ordinary, editable text; nothing is sent.
+  const voice = useVoice(
+    dictation,
+    (text) => {
+      onChange(joinDraft(value, text));
+      onNotice(null);
+      ref.current?.focus();
+    },
+    onNotice,
+  );
+  // While recording (and the last pass), the words so far show muted after the draft.
+  const live = voice.state !== "idle";
+  const shown = live && voice.live ? joinDraft(value, voice.live) : value;
+
   const running = status === "submitted" || status === "streaming";
-  const canSend = value.trim().length > 0 && !disabled;
+  const canSend =
+    (value.trim().length > 0 || !!hasAttachments) && !disabled && !live;
   return (
     <form
       data-status={status}
+      data-live={live || undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (running) onStop();
         else if (canSend) onSend();
       }}
-      className="rounded-3xl border bg-background p-2 shadow-sm transition-shadow focus-within:shadow-md dark:bg-muted/30"
+      className="rounded-[24px] bg-muted p-[5px] transition-shadow focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--ring)_45%,transparent)]"
     >
-      <textarea
-        ref={ref}
-        rows={1}
-        name="message"
-        aria-label="Message"
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        onCompositionStart={() => (composing.current = true)}
-        onCompositionEnd={() => (composing.current = false)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey) return;
-          if (
-            composing.current ||
-            e.nativeEvent.isComposing ||
-            e.keyCode === 229
-          )
-            return;
-          e.preventDefault();
-          // Enter sends but never stops; one path through the form's submit for both.
-          if (!running && canSend) e.currentTarget.form?.requestSubmit();
-        }}
-        className="block max-h-60 min-h-10 w-full resize-none bg-transparent px-3 py-2 text-base leading-6 outline-none [field-sizing:content] placeholder:text-muted-foreground"
-      />
-      <div className="flex items-center justify-between gap-2 pl-1">
-        <div className="min-w-0 flex-1">{footer}</div>
-        <button
-          type="submit"
-          aria-label={running ? "Stop" : "Send"}
-          disabled={!running && !canSend}
-          className={cn(
-            "flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-opacity",
-            !running && !canSend && "opacity-30",
-          )}
-        >
-          {running ? (
-            <Square className="size-3.5 fill-current" />
-          ) : (
-            <ArrowUp className="size-5" />
-          )}
-        </button>
+      <div className="rounded-[19px] border bg-background py-2.5 pr-2.5 pl-3 shadow-[0_1px_2px_oklch(0_0_0/6%)] dark:bg-card dark:shadow-[0_1px_2px_oklch(0_0_0/30%)]">
+        {attachments}
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={ref}
+            rows={1}
+            name="message"
+            aria-label="Message"
+            value={shown}
+            readOnly={live}
+            placeholder={live ? "Listening…" : placeholder}
+            onChange={(e) => onChange(e.target.value)}
+            onPaste={onPaste}
+            onCompositionStart={() => (composing.current = true)}
+            onCompositionEnd={() => (composing.current = false)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey) return;
+              if (
+                composing.current ||
+                e.nativeEvent.isComposing ||
+                e.keyCode === 229
+              )
+                return;
+              e.preventDefault();
+              // Enter sends but never stops; one path through the form's submit for both.
+              if (!running && canSend) e.currentTarget.form?.requestSubmit();
+            }}
+            className={cn(
+              "block max-h-60 min-h-9 w-full resize-none bg-transparent py-1.5 text-base leading-6 outline-none [field-sizing:content] placeholder:text-muted-foreground",
+              live && "text-muted-foreground",
+            )}
+          />
+          <button
+            type="submit"
+            aria-label={running ? "Stop" : "Send"}
+            disabled={!running && !canSend}
+            className={cn(
+              "flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2",
+              !running && !canSend && "opacity-30",
+            )}
+          >
+            {running ? (
+              <Square className="size-3 fill-current" />
+            ) : (
+              <ArrowUp className="size-[18px]" />
+            )}
+          </button>
+        </div>
+      </div>
+      <div className="flex h-10 items-center gap-0.5 px-1.5 text-sm text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-0.5">{trayStart}</div>
+        <span className="flex-1" />
+        <DictateControls voice={voice} dictation={dictation} />
       </div>
     </form>
   );

@@ -2,7 +2,7 @@
 
 Read this before changing anything under `desktop/` or how the page behaves inside Electron.
 
-- `desktop/main.mjs` makes one window (hidden title bar; the page's 52px top bar is the title bar and
+- `desktop/main.mjs` makes one window (hidden title bar; the page's 40px title strip (the tray's top edge) is the title bar and
   `.desktop-inset` in `src/app/globals.css` leaves 80px for the traffic lights).
 - `desktop/lib/server.mjs` attaches to a chat-app already answering `/api/health` on `127.0.0.1:4848`
   (`PORT`, line 11), else runs the checkout's production build with `next start` under Electron's own
@@ -30,7 +30,8 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Feature | Bridge | Main side |
 | --- | --- | --- |
 | Dock badge | `setBadge(text \| null)` | `app.dock.setBadge`, one bounce if unfocused; cleared when a window is focused |
-| File paths | `getPathForFile(file)` | `webUtils` in the preload; `""` for files with no path |
+| File paths | `getPathForFile(file)` | `webUtils` in the preload; `""` for files with no path (a dropped folder's path) |
+| Attach | `pickAttachments()` | `dialog.showOpenDialog` for files and folders together; files ≤ 20 MB come back as bytes, folders as path + top-level names (≤ 200) |
 | Window places | — | `lib/window-state.mjs` → `userData/window-state.json`, one slot per open window, pulled back on screen |
 | Secrets | `getSecret(name)`, `setSecret(name, value \| null)` | `lib/secrets.mjs`: `safeStorage` (Keychain key), ciphertext in `userData/secrets.json` |
 | Menus, theme | `onMenuAction(cb)`, `setThemeSource(src)` | menu in `main.mjs`; right-click menu in `lib/context-menu.mjs` (spelling, links, images) |

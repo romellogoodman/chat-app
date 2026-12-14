@@ -12,6 +12,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { Message } from "@/lib/types";
+import { SentAttachments } from "./attachments";
 import { Reasoning } from "./reasoning";
 
 // The markdown renderer (react-markdown, remark-gfm, highlight.js) is the largest part of the page's
@@ -71,9 +72,14 @@ export const MessageView = memo(function MessageView({
   if (message.role === "user") {
     return (
       <div className="group flex flex-col items-end gap-1">
-        <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 leading-relaxed">
-          {message.content}
-        </div>
+        {message.attachments?.length ? (
+          <SentAttachments items={message.attachments} />
+        ) : null}
+        {message.content && (
+          <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 leading-relaxed">
+            {message.content}
+          </div>
+        )}
         <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
           <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
             {copied ? (

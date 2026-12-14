@@ -11,6 +11,9 @@ import {
   type Chat,
   type Message,
 } from "@/lib/types";
+import { toChatMessage, type ChatMessage } from "@/lib/attachments";
+import { localTranscriber, pickDictation } from "@/lib/transcribe";
+import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
@@ -40,6 +43,11 @@ export function ChatApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [proxy, setProxy] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  const attach = useAttachments();
+  const [localVoice, setLocalVoice] = useState<Awaited<ReturnType<typeof localTranscriber>> | null>(null);
+  const dictation = pickDictation(settings, localVoice);
+  // A file dragged over the conversation: the panel shows where it will land.
+  const [dragging, setDragging] = useState(false);
 
   const chat = chats.find((c) => c.id === activeId) ?? null;
 
@@ -56,6 +64,7 @@ export function ChatApp() {
         return;
       }
     });
+    localTranscriber().then(setLocalVoice);
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
     // Fetch the markdown renderer after the first screen is up, before any chat needs it.
     if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
@@ -67,9 +76,9 @@ export function ChatApp() {
     const { settings } = getState();
     const current = getState().chats.find((c) => c.id === chatId);
     if (!current) return;
-    const history = current.messages
+    const history: ChatMessage[] = current.messages
       .filter((m) => !m.error || m.content)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map(toChatMessage);
     if (settings.systemPrompt.trim())
       history.unshift({
         role: "system",
@@ -160,9 +169,10 @@ export function ChatApp() {
 
   const send = () => {
     const text = input.trim();
-    if (!text || runningId) return false;
+    const attachments = attach.items;
+    if ((!text && !attachments.length) || runningId) return false;
     if (needsModel(settings) && !settings.model) {
-      setSendError("Choose a model first, from the menu in the message box.");
+      setSendError("Choose a model first, from the menu under the message box.");
       return false;
     }
     setSendError(null);
@@ -171,13 +181,14 @@ export function ChatApp() {
       id: uid(),
       role: "user",
       content: text,
+      ...(attachments.length && { attachments }),
       createdAt: now,
     };
     let id = activeId;
     if (!chat) {
       const created: Chat = {
         id: uid(),
-        title: titleFrom(text),
+        title: titleFrom(text || attachments.map((a) => a.name).join(", ")),
         messages: [message],
         createdAt: now,
         updatedAt: now,
@@ -193,6 +204,7 @@ export function ChatApp() {
       });
     }
     setInput("");
+    attach.clear();
     respond(id!);
     return true;
   };
@@ -223,7 +235,6 @@ export function ChatApp() {
     setActiveId(id);
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
-  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
 
   // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings.
@@ -269,11 +280,29 @@ export function ChatApp() {
         onStop={stop}
         status={status}
         placeholder={chat ? "Reply…" : "Write a message"}
-        footer={
+        attachments={
+          <DraftAttachments items={attach.items} onRemove={attach.remove} />
+        }
+        hasAttachments={attach.items.length > 0}
+        dictation={dictation}
+        onNotice={attach.setError}
+        onPaste={(e) => {
+          const files = [...e.clipboardData.files];
+          if (!files.length) return;
+          e.preventDefault();
+          void attach.addFiles(files);
+        }}
+        trayStart={
+          <>
+          <AttachButton
+            onFiles={attach.addFiles}
+            onPickDesktop={attach.pickDesktop}
+          />
           <ModelPicker
             settings={settings}
             onOpenSettings={() => setSettingsOpen(true)}
           />
+          </>
         }
       />
       {/* The start screen already says this under the box. */}
@@ -282,51 +311,74 @@ export function ChatApp() {
           {sendError}
         </p>
       )}
+      {attach.error && (
+        <p role="alert" className="mt-2 px-1 text-sm text-destructive">
+          {attach.error}
+        </p>
+      )}
     </>
   );
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
-      {sidebarOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-30 bg-black/30 md:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <div className="fixed inset-y-0 left-0 z-40 md:static">
-            <MemoSidebar
-              chats={chatList}
-              activeId={activeId}
-              onSelect={selectChat}
-              onNew={newChat}
-              onToggle={closeSidebar}
-              onSettings={openSettings}
-            />
-          </div>
-        </>
-      )}
-
-      <main className="relative flex min-w-0 flex-1 flex-col">
-        <header
-          className={`drag flex h-13 shrink-0 items-center gap-1 px-2 ${sidebarOpen ? "" : "desktop-inset"}`}
+    // The tray: the window behind everything, with a slim title strip on top and the sidebar and
+    // the thread as raised panels inset by an 8px gap.
+    <div className="flex h-dvh flex-col overflow-hidden bg-tray text-foreground">
+      <header className="drag desktop-inset relative flex h-10 shrink-0 items-center gap-0.5 px-2">
+        <SidebarToggle onClick={() => setSidebarOpen((o) => !o)} />
+        <button
+          onClick={newChat}
+          aria-label="New chat"
+          className="no-drag flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
         >
-          {!sidebarOpen && (
-            <>
-              <SidebarToggle onClick={() => setSidebarOpen(true)} />
-              <button
-                onClick={newChat}
-                aria-label="New chat"
-                className="no-drag flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <SquarePen className="size-[18px]" />
-              </button>
-            </>
-          )}
-          <span className="truncate px-2 text-sm font-medium">
-            {chat?.title ?? ""}
-          </span>
-        </header>
+          <SquarePen className="size-[17px]" />
+        </button>
+        <span className="pointer-events-none absolute inset-x-0 mx-auto w-fit max-w-[50%] truncate text-sm text-muted-foreground">
+          {chat?.title ?? ""}
+        </span>
+      </header>
 
+      <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
+        {sidebarOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-30 bg-black/30 md:hidden"
+              onClick={() => setSidebarOpen(false)}
+            />
+            <div className="fixed inset-y-2 left-2 z-40 md:static">
+              <MemoSidebar
+                chats={chatList}
+                activeId={activeId}
+                onSelect={selectChat}
+                onSettings={openSettings}
+              />
+            </div>
+          </>
+        )}
+
+        <main
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border bg-background"
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            if (!dragging) setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setDragging(false);
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setDragging(false);
+            void attach.addDrop(e.dataTransfer);
+          }}
+        >
+          {dragging && (
+            <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border border-dashed border-foreground/20 bg-muted/80 text-sm text-muted-foreground">
+              Drop to attach
+            </div>
+          )}
         {/* No chat is open on first render, so the server can paint the start screen; only the
             server hint waits for stored settings. */}
         {!chat ? (
@@ -357,12 +409,13 @@ export function ChatApp() {
               streaming={runningId === chat.id}
               onRetry={retry}
             />
-            <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+            <div className="mx-auto w-full max-w-3xl px-4 pb-3">
               {composer}
             </div>
           </>
         )}
-      </main>
+        </main>
+      </div>
 
       <SettingsDialog
         open={settingsOpen}

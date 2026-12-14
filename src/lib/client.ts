@@ -2,6 +2,7 @@
 // Talks to the model, either through this app's /api routes or straight from the browser.
 import { anthropicChat, anthropicModels } from "./anthropic";
 import { authHeaders, errorText, joinUrl, parseModels, readChatStream, type ModelInfo } from "./openai";
+import { openaiMessages, type ChatMessage } from "./attachments";
 import { fillPrompt } from "./prompts";
 import type { Settings } from "./types";
 
@@ -41,7 +42,7 @@ export async function listModels(settings: Settings): Promise<ModelInfo[]> {
 
 export async function streamChat(
   settings: Settings,
-  messages: { role: string; content: string }[],
+  messages: ChatMessage[],
   onDelta: (text: string, kind: "content" | "reasoning") => void,
   signal: AbortSignal,
 ) {
@@ -51,7 +52,7 @@ export async function streamChat(
     return anthropicChat(settings.apiKey, settings.model, messages, onDelta, signal, await viaServer(settings));
   }
   // No model: LM Studio and llama.cpp answer with the model they have loaded.
-  const body = { ...(settings.model && { model: settings.model }), messages, stream: true };
+  const body = { ...(settings.model && { model: settings.model }), messages: openaiMessages(messages), stream: true };
   let res: Response;
   if (await viaServer(settings)) {
     res = await fetch("/api/chat", {

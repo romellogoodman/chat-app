@@ -15,6 +15,7 @@ import {
   shell,
   systemPreferences,
 } from "electron";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { attachContextMenu } from "./lib/context-menu.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
@@ -63,8 +64,8 @@ function createWindow() {
     minHeight: 400,
     show: false,
     titleBarStyle: "hidden",
-    trafficLightPosition: { x: 16, y: 18 },
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
+    trafficLightPosition: { x: 16, y: 14 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#040404" : "#f2f2f2",
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
       contextIsolation: true,
@@ -255,7 +256,7 @@ handle("set-secret", (_win, name, value) => {
 on("set-theme-source", (_win, source) => {
   if (!["system", "light", "dark"].includes(source)) return;
   nativeTheme.themeSource = source;
-  for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff");
+  for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#040404" : "#f2f2f2");
 });
 on("subscribe", (win, channel, listening) => {
   if (!["menu-action", "open-prompt", "screenshot", "find-result"].includes(channel) || !isBool(listening)) return;
@@ -320,6 +321,42 @@ async function screenshotHotkey() {
   bringForward(win);
   deliver("screenshot", dataUrl);
 }
+
+// 2 · Attach: macOS's open dialog, files and folders together (a page's <input type=file> can't
+// take folders). The page passes nothing; every path comes from the dialog the user just answered.
+// Files come back with their bytes (the page reads them like a dropped file); folders with their
+// path and top-level names.
+const ATTACH_MAX_BYTES = 20 * 1024 * 1024;
+const FOLDER_MAX_ENTRIES = 200;
+handle("pick-attachments", async (win) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: "Attach files or folders",
+    buttonLabel: "Attach",
+    properties: ["openFile", "openDirectory", "multiSelections"],
+  });
+  if (canceled) return [];
+  const out = [];
+  for (const p of filePaths.slice(0, 20)) {
+    const name = path.basename(p);
+    try {
+      const info = await fs.stat(p);
+      if (info.isDirectory()) {
+        const dirents = await fs.readdir(p, { withFileTypes: true });
+        const names = dirents.map((d) => (d.isDirectory() ? `${d.name}/` : d.name)).sort((a, b) => a.localeCompare(b));
+        out.push({ kind: "folder", name, path: p, entries: names.slice(0, FOLDER_MAX_ENTRIES), more: Math.max(0, names.length - FOLDER_MAX_ENTRIES) });
+      } else if (!info.isFile()) {
+        out.push({ kind: "refused", name, reason: "not a file" });
+      } else if (info.size > ATTACH_MAX_BYTES) {
+        out.push({ kind: "refused", name, reason: `over ${ATTACH_MAX_BYTES / 1024 / 1024} MB` });
+      } else {
+        out.push({ kind: "file", name, size: info.size, bytes: new Uint8Array(await fs.readFile(p)) });
+      }
+    } catch {
+      out.push({ kind: "refused", name, reason: "can't be read" });
+    }
+  }
+  return out;
+});
 
 // 12 · Microphone.
 handle("ask-microphone", async () => {
