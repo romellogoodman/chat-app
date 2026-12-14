@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { FileText, Pin } from "lucide-react";
-import { CONTEXT_CHOICES, contextLength, replyRoom, shortTokens, type ContextItem, type ContextPlan } from "@/lib/context";
+import { contextLength, replyRoom, shortTokens, type ContextItem, type ContextPlan } from "@/lib/context";
 import { historyTokens, projectContext } from "@/lib/projects";
 import { actions } from "@/lib/store";
 import type { Message, Project, Settings } from "@/lib/types";
@@ -46,10 +46,13 @@ export function ContextMeter({
   project,
   settings,
   messages,
+  onOpenSettings,
 }: {
   project: Project;
   settings: Settings;
   messages: Message[];
+  /** Opens Settings › Model, where the context length is set. */
+  onOpenSettings?: () => void;
 }) {
   const [plan, setPlan] = useState<ContextPlan | null>(null);
   const context = contextLength(settings);
@@ -169,25 +172,21 @@ export function ContextMeter({
               </>
             )}
             <div className="mt-3 border-t border-foreground/8 pt-3">
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="mr-1 text-xs text-faint">Context size</span>
-                {CONTEXT_CHOICES.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    aria-pressed={n === context}
-                    onClick={() =>
-                      actions.setSettings({ contextLengths: { ...settings.contextLengths, [settings.model || "*"]: n } })
-                    }
-                    className={cn(
-                      "rounded-md px-1.5 py-0.5 text-xs outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring/50",
-                      n === context ? "bg-foreground/8 text-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {shortTokens(n)}
-                  </button>
-                ))}
-              </div>
+              <p className="text-xs text-faint">
+                Context size {shortTokens(context)}
+                {onOpenSettings && (
+                  <>
+                    {" · "}
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                    >
+                      Change in Settings
+                    </button>
+                  </>
+                )}
+              </p>
               <p className="mt-2 text-xs text-faint">
                 Counted at about 4 characters a token. A bigger model or a new chat makes room.
               </p>

@@ -249,6 +249,8 @@ export type Settings = {
   temperature?: number;
   /** Missing: "system". */
   theme?: Theme;
+  /** What Chat calls the person (the greeting on a new chat); never sent to the model. */
+  name?: string;
   /** The approval mode new agent chats start with when their project sets none (default "ask"). */
   approvalMode?: ApprovalMode;
   /** Address, key and model last used with each provider, restored when switching back. */

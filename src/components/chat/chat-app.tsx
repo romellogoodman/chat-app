@@ -41,7 +41,7 @@ import { ChatAgentSwitch, FolderChip, ModeMenu, PreflightLine, usePreflight } fr
 import { ProjectHome } from "./project-home";
 import { ReviewPane, UndoDialog } from "./review-pane";
 import { agentsAvailable, listenForAgents, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun } from "@/lib/agent";
-import { SettingsDialog } from "./settings-dialog";
+import { SettingsPanel, isSection, type SectionId } from "./settings/panel";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
 import { cn } from "@/lib/utils";
@@ -88,7 +88,8 @@ export function ChatApp() {
   // Why the draft couldn't be sent; the draft stays in the box.
   const [sendError, setSendError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Settings, open on one section (?settings=<section>), or closed.
+  const [settingsSection, setSettingsSection] = useState<SectionId | null>(null);
   // Settings opened by File › Import Chats…, which asks for the file at once.
   const [importing, setImporting] = useState(false);
   const [proxy, setProxy] = useState(true);
@@ -438,7 +439,15 @@ export function ChatApp() {
     setActiveId(id);
     if (onPhone()) setSidebarOpen(false);
   }, []);
-  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const openSettings = useCallback((section: SectionId = "model") => {
+    navRef.current = "push";
+    setSettingsSection(section);
+  }, []);
+  const showSection = useCallback((section: SectionId) => setSettingsSection(section), []);
+  const closeSettings = useCallback(() => {
+    setSettingsSection(null);
+    setImporting(false);
+  }, []);
   const toggleSidebar = useCallback(() => setSidebarOpen((o) => !o), []);
 
   // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings; ⌘K searches chats.
@@ -456,12 +465,12 @@ export function ChatApp() {
         setSidebarOpen((o) => !o);
       } else if (mod && e.key === ",") {
         e.preventDefault();
-        setSettingsOpen(true);
+        openSettings();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newChat]);
+  }, [newChat, openSettings]);
 
   // The desktop app's menu. Listening means the app sends every menu command here (rather than
   // the shortcuts above), so this handles them all.
@@ -472,7 +481,7 @@ export function ChatApp() {
   useEffect(() => {
     return window.chatAppDesktop?.onMenuAction?.((action) => {
       if (action === "new-chat") newChat();
-      else if (action === "settings") setSettingsOpen(true);
+      else if (action === "settings") openSettings();
       else if (action === "toggle-sidebar") setSidebarOpen((o) => !o);
       else if (action === "find") setFindKey((k) => k + 1);
       else if (action === "search") setSearchOpen((o) => !o);
@@ -482,10 +491,10 @@ export function ChatApp() {
         exportAllChats().catch((e) => console.error("Export failed", e));
       else if (action === "import-chats") {
         setImporting(true);
-        setSettingsOpen(true);
+        openSettings("chats");
       }
     });
-  }, [newChat]);
+  }, [newChat, openSettings]);
 
   // Desktop: a prompt link (chat://new?prompt=…&model=…) fills a new chat's draft and picks its
   // model. It's never sent for you; words from quick entry (⌥Space) are, once the new chat's
@@ -553,6 +562,8 @@ export function ChatApp() {
               : null,
       );
       setDraftProjectId(known ? id : null);
+      const section = params.get("settings");
+      setSettingsSection(params.has("settings") ? (isSection(section) ? section : "model") : null);
     };
     show(window.location.search);
     navRef.current = "replace";
@@ -572,6 +583,9 @@ export function ChatApp() {
         : project
           ? `project=${project.id}`
           : "";
+  const fullAddress = settingsSection
+    ? `${address}${address ? "&" : ""}settings${settingsSection === "model" ? "" : `=${settingsSection}`}`
+    : address;
   useEffect(() => {
     // Before the store is read, no chat is known yet: leave the address as it was opened.
     if (!loaded) return;
@@ -579,13 +593,13 @@ export function ChatApp() {
     navRef.current = "replace";
     if (mode === "pop") return;
     const url = new URL(window.location.href);
-    for (const k of ["chat", "projects", "project", "edit"]) url.searchParams.delete(k);
-    for (const [k, v] of new URLSearchParams(address)) url.searchParams.set(k, v);
+    for (const k of ["chat", "projects", "project", "edit", "settings"]) url.searchParams.delete(k);
+    for (const [k, v] of new URLSearchParams(fullAddress)) url.searchParams.set(k, v);
     const next = url.toString().replace(/=(?=&|$)/g, "");
     if (next === window.location.href) return;
     if (mode === "push") history.pushState(null, "", next);
     else history.replaceState(history.state, "", next);
-  }, [address, loaded]);
+  }, [fullAddress, loaded]);
   // A page opened that was already showing (New chat on a new chat) adds no entry; don't let its
   // push (or a Back that changed nothing) wait for the next change of address.
   useEffect(() => {
@@ -640,7 +654,7 @@ export function ChatApp() {
         steer={isAgent}
         trailing={
           project && !isAgent ? (
-            <ContextMeter project={project} settings={settings} messages={chat?.messages ?? []} />
+            <ContextMeter project={project} settings={settings} messages={chat?.messages ?? []} onOpenSettings={() => openSettings()} />
           ) : undefined
         }
         placeholder={
@@ -670,7 +684,7 @@ export function ChatApp() {
           isAgent && project ? (
             <>
               <FolderChip project={project} />
-              <ModelPicker settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+              <ModelPicker settings={settings} onOpenSettings={() => openSettings()} />
               <ModeMenu
                 mode={chat?.agent?.mode ?? project.approvalMode ?? settings.approvalMode ?? "ask"}
                 onChange={(mode) =>
@@ -687,7 +701,7 @@ export function ChatApp() {
             <>
               <AttachButton onFiles={attach.addFiles} onPickDesktop={attach.pickDesktop} />
               <ScreenshotButton onShot={attach.addScreenshot} />
-              <ModelPicker settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+              <ModelPicker settings={settings} onOpenSettings={() => openSettings()} />
               {!chat && canAgent && <ChatAgentSwitch agent={false} onChange={setDraftAgent} />}
             </>
           )
@@ -726,7 +740,7 @@ export function ChatApp() {
               activeProjectId={page ? null : projectId}
               onProjectsPage={onProjectsPage}
               onSelect={selectChat}
-              onSettings={openSettings}
+              onSettings={() => openSettings()}
               onNewChat={newChat}
               onSearch={openSearch}
               onProjects={openProjects}
@@ -928,7 +942,7 @@ export function ChatApp() {
           <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[14vh]">
             <div className="w-full max-w-[720px]">
               <h1 className="mb-7 text-center text-[28px] font-medium tracking-tight">
-                {project ? project.name : "New chat"}
+                {project ? project.name : loaded ? greeting(settings.name) : "\u00a0"}
               </h1>
               {project && (
                 <p className="-mt-5 mb-7 text-center text-sm text-muted-foreground">
@@ -950,7 +964,7 @@ export function ChatApp() {
                 Choose one below, or{" "}
                 <button
                   className="underline underline-offset-2 hover:text-foreground"
-                  onClick={() => setSettingsOpen(true)}
+                  onClick={() => openSettings()}
                 >
                   change provider
                 </button>
@@ -997,16 +1011,23 @@ export function ChatApp() {
 
       <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} projects={projects} onSelect={selectChat} />
 
-      <SettingsDialog
-        open={settingsOpen}
-        onOpenChange={(open) => {
-          setSettingsOpen(open);
-          if (!open) setImporting(false);
-        }}
+      <SettingsPanel
+        section={settingsSection}
+        onSection={showSection}
+        onClose={closeSettings}
         startImport={importing}
         settings={settings}
         proxy={proxy}
       />
     </div>
   );
+}
+
+/** "Good afternoon, Romello" on a new chat. Reads the clock, so only drawn once the store has
+ *  loaded (never while prerendering). */
+function greeting(name?: string) {
+  const hour = new Date().getHours();
+  const part = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : "evening";
+  const who = name?.trim();
+  return `Good ${part}${who ? `, ${who}` : ""}`;
 }
