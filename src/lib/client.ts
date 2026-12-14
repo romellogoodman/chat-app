@@ -1,7 +1,8 @@
 "use client";
 // Talks to the model, either through this app's /api routes or straight from the browser.
 import { anthropicChat, anthropicModels } from "./anthropic";
-import { readUIMessageStream, streamText, toUIMessageStream, type UIMessage } from "ai";
+import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type UIMessage } from "ai";
+import { genUITools, JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
 import { authHeaders, errorText, joinUrl, parseModels, type ModelInfo } from "./openai";
 import type { ChatMessage } from "./attachments";
 import { chatModel, modelMessages } from "./model";
@@ -71,6 +72,11 @@ export async function streamChat(
   // Fill {{date}} and {{model}} in the system prompt at send time.
   messages = messages.map((m) => (m.role === "system" ? { ...m, content: fillPrompt(m.content, settings.model) } : m));
   const server = await viaServer(settings);
+  // Anthropic has no tools here, so it gets widgets the Inline JSON way.
+  const tools = settings.interactive === "tools" && settings.provider !== "anthropic";
+  if (settings.interactive !== "off") {
+    messages = [{ role: "system", content: tools ? TOOLS_PROMPT : JSON_PROMPT }, ...messages];
+  }
   if (settings.provider === "anthropic") {
     const reply: ReplySoFar = { content: "", reasoning: "" };
     return anthropicChat(
@@ -88,6 +94,12 @@ export async function streamChat(
   const result = streamText({
     model: chatModel(settings, server),
     ...modelMessages(messages),
+    ...(tools && {
+      tools: genUITools,
+      // One step may show a widget; a second lets the model add its note after it, without tools.
+      stopWhen: isStepCount(2),
+      prepareStep: ({ stepNumber }) => (stepNumber > 0 ? { activeTools: [] } : {}),
+    }),
     abortSignal: signal,
     // A failed request shows its error at once, as it did before the AI SDK.
     maxRetries: 0,
