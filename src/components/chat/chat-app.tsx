@@ -12,7 +12,7 @@ import { hasProxy, listModels, streamChat } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import { PRESETS, type Chat, type Message } from "@/lib/types";
 import { Composer } from "./composer";
-import { MessageView } from "./message";
+import { MessageView, preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
@@ -57,6 +57,9 @@ export function ChatApp() {
       }
     });
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+    // Fetch the markdown renderer after the first screen is up, before any chat needs it.
+    if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
+    else setTimeout(preloadMarkdown, 1000);
   }, []);
 
   // Keep the view pinned to the newest text while it streams, unless the reader scrolled up.

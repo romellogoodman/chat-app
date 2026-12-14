@@ -22,3 +22,10 @@ main thread, so task time alone understates gains; commits are shown to make tha
 | 1 | Markdown split into top-level blocks, memoized; only the last block re-parses while streaming | 12535 / 120 / 1390 | 11490 / 19 / 741 | 14017 / 61 / 1225 | yes |
 | 2 | memo(MessageView) + store-reading, stable onRetry | 12313 / 122 / 1378 | 9476 / 6 / 1046 | 10713 / 59 / 1460 | yes |
 | 3 | Sidebar memoized; fed a chat list (useChatList) that keeps identity while a reply streams | 6281 / 83 / 1463 | 4953 / 2 / 1094 | 4242 / 0 / 1495 | yes |
+| 4 | Lazy-load the markdown renderer (React.lazy + idle preload; plain-text fallback) | 7108 / 84 / 1479 | 5682 / 0 / 1112 | 5332 / 0 / 1505 | yes |
+
+Round 4 initial JS of `/`: 345 → 253 KB gzip (1111 → 791 KB raw). Load (4x CPU, 10 Mbps/40 ms):
+LCP 568 → 516 ms, hydrated 530 → 481 ms (empty storage); LCP 620 → 560 ms (seeded).
+Streaming numbers for round 4 come from an interleaved A/B against round 3 (`bench/ab.sh`), because
+machine load from other work drifted between runs: round 3 measured 7187/5703/5246 and 7xxx/5831/5168
+in the same session, so round 4 is neutral on streaming. From here on rounds are judged by A/B.
