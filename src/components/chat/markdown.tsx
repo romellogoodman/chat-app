@@ -49,28 +49,29 @@ function CodeBlock({
       aria-busy={incomplete || undefined}
       // Finished blocks skip layout and paint while they're off screen.
       className={cn(
-        "not-prose my-4 overflow-hidden rounded-xl border bg-muted/40",
+        "not-prose my-4 overflow-hidden rounded-xl bg-well shadow-[inset_0_0_0_1px_var(--well-line)]",
         !incomplete &&
           "[contain-intrinsic-size:auto_200px] [content-visibility:auto]",
       )}
     >
-      <div className="flex h-8 items-center justify-between border-b px-3 text-xs text-muted-foreground">
+      <div className="flex h-[34px] items-center justify-between pr-1.5 pl-3.5 font-sans text-xs text-faint">
         <span>{lang}</span>
         {!incomplete && (
           <button
             onClick={copy}
-            className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            aria-label={copied ? "Copied" : "Copy code"}
+            className="flex size-6 items-center justify-center rounded-md outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             {copied ? (
               <Check className="size-3.5" />
             ) : (
               <Copy className="size-3.5" />
             )}
-            <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+            <span className="sr-only" aria-live="polite">{copied ? "Copied" : ""}</span>
           </button>
         )}
       </div>
-      <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
+      <pre className="overflow-x-auto px-4 pb-3.5 text-[13px] leading-[1.6]">
         <code className={className}>{children}</code>
       </pre>
     </div>
@@ -116,7 +117,7 @@ function makeComponents(openLine: number): Components {
         );
       return (
         <code
-          className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.875em]"
+          className="rounded-[5px] bg-muted px-[5px] py-px font-mono text-[0.84em]"
           {...props}
         >
           {children}

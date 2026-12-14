@@ -50,7 +50,7 @@ export function Thread({
       >
         <div
           ref={contentRef}
-          className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10"
+          className="mx-auto flex w-full max-w-[768px] flex-col gap-7 px-6 pt-4 pb-10"
         >
           {messages.map((m, i) => (
             <MessageView
@@ -69,7 +69,7 @@ export function Thread({
       {!isAtBottom && (
         <button
           onClick={() => scrollToBottom()}
-          className="absolute bottom-3 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="absolute bottom-3 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-card px-3 text-sm text-muted-foreground shadow-[0_0_0_1px_var(--raise-line),0_4px_14px_var(--lift)] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <ArrowDown className="size-3.5" />
           Latest

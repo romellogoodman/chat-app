@@ -23,6 +23,7 @@ import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
+import { cn } from "@/lib/utils";
 
 // The sidebar's props stay the same while a reply streams, so it skips those renders.
 const MemoSidebar = memo(Sidebar);
@@ -147,7 +148,7 @@ export function ChatApp() {
     try {
       if (needsModel(settings) && !settings.model)
         throw new Error(
-          "Choose a model first: use the menu under the message box.",
+          "Choose a model first: use the model menu in the message box.",
         );
       await streamChat(
         settings,
@@ -213,7 +214,7 @@ export function ChatApp() {
     const attachments = attach.items;
     if ((!text && !attachments.length) || runningId) return false;
     if (needsModel(settings) && !settings.model) {
-      setSendError("Choose a model first, from the menu under the message box.");
+      setSendError("Choose a model first, from the model menu in the message box.");
       return false;
     }
     setSendError(null);
@@ -273,6 +274,7 @@ export function ChatApp() {
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
+  const toggleSidebar = useCallback(() => setSidebarOpen((o) => !o), []);
 
   // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings.
   useEffect(() => {
@@ -351,7 +353,7 @@ export function ChatApp() {
           e.preventDefault();
           void attach.addFiles(files);
         }}
-        trayStart={
+        controls={
           <>
           <AttachButton
             onFiles={attach.addFiles}
@@ -379,71 +381,83 @@ export function ChatApp() {
   );
 
   return (
-    // The tray: the window behind everything, with a slim title strip on top and the sidebar and
-    // the thread as raised panels inset by an 8px gap.
-    <div className="flex h-dvh flex-col overflow-hidden bg-tray text-foreground">
-      <header className="drag desktop-inset relative flex h-10 shrink-0 items-center gap-0.5 px-2">
-        <SidebarToggle onClick={() => setSidebarOpen((o) => !o)} />
-        <button
-          onClick={newChat}
-          aria-label="New chat"
-          className="no-drag flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
-        >
-          <SquarePen className="size-[17px]" />
-        </button>
-        <span className="pointer-events-none absolute inset-x-0 mx-auto w-fit max-w-[50%] truncate text-sm text-muted-foreground">
-          {chat?.title ?? ""}
-        </span>
-      </header>
-
-      <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
-        {sidebarOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-30 bg-black/30 md:hidden"
-              onClick={() => setSidebarOpen(false)}
+    // "A": a full-height sidebar one grey step below the page, no lines between them; the page is
+    // the thread, under a quiet title row, and the composer is the one raised card on it.
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+      {sidebarOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-black/30 md:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <div className="fixed inset-y-0 left-0 z-40 md:static">
+            <MemoSidebar
+              chats={chatList}
+              activeId={activeId}
+              onSelect={selectChat}
+              onSettings={openSettings}
+              onNewChat={newChat}
+              onToggle={toggleSidebar}
             />
-            <div className="fixed inset-y-2 left-2 z-40 md:static">
-              <MemoSidebar
-                chats={chatList}
-                activeId={activeId}
-                onSelect={selectChat}
-                onSettings={openSettings}
-              />
-            </div>
-          </>
-        )}
+          </div>
+        </>
+      )}
 
-        <main
-          className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border bg-background"
-          onDragOver={(e) => {
-            if (!e.dataTransfer.types.includes("Files")) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "copy";
-            if (!dragging) setDragging(true);
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
-              setDragging(false);
-          }}
-          onDrop={(e) => {
-            if (!e.dataTransfer.types.includes("Files")) return;
-            e.preventDefault();
+      <main
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          if (!dragging) setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null))
             setDragging(false);
-            void attach.addDrop(e.dataTransfer);
-          }}
-        >
-          {dragging && (
-            <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border border-dashed border-foreground/20 bg-muted/80 text-sm text-muted-foreground">
-              Drop to attach
-            </div>
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          setDragging(false);
+          void attach.addDrop(e.dataTransfer);
+        }}
+      >
+        {/* The title row. With the sidebar closed it also holds the toggle and New chat, and on
+            the desktop app leaves room for the traffic lights. */}
+        <header
+          className={cn(
+            "drag flex h-[52px] shrink-0 items-center gap-0.5 pr-3",
+            sidebarOpen ? "pl-5" : "desktop-inset pl-2.5",
           )}
+        >
+          {!sidebarOpen && (
+            <>
+              <SidebarToggle onClick={toggleSidebar} />
+              <button
+                onClick={newChat}
+                aria-label="New chat"
+                className="no-drag mr-1.5 flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <SquarePen className="size-[17px]" />
+              </button>
+            </>
+          )}
+          <span className="truncate text-sm font-medium">{chat?.title ?? ""}</span>
+        </header>
+
+        {dragging && (
+          <div className="pointer-events-none absolute inset-3 top-[52px] z-20 flex items-center justify-center rounded-2xl border border-dashed border-foreground/20 bg-background/85 text-sm text-muted-foreground">
+            Drop to attach
+          </div>
+        )}
         {/* No chat is open on first render, so the server can paint the start screen; only the
             server hint waits for stored settings. */}
         {!chat ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
-            <div className="w-full max-w-3xl">
-              <h1 className="mb-3 px-1 text-base font-medium">New chat</h1>
+          <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[14vh]">
+            <div className="w-full max-w-[720px]">
+              <h1 className="mb-7 text-center text-[28px] font-medium tracking-tight">
+                New chat
+              </h1>
               {composer}
             </div>
             {loaded && needsModel(settings) && !settings.model && (
@@ -451,7 +465,7 @@ export function ChatApp() {
                 No model selected on {providerInfo(settings.provider).name}.
                 Choose one below, or{" "}
                 <button
-                  className="underline underline-offset-2"
+                  className="underline underline-offset-2 hover:text-foreground"
                   onClick={() => setSettingsOpen(true)}
                 >
                   change provider
@@ -470,13 +484,12 @@ export function ChatApp() {
                 onRetry={retry}
               />
             </GenUIContext>
-            <div className="mx-auto w-full max-w-3xl px-4 pb-3">
+            <div className="mx-auto w-full max-w-[768px] px-6 pb-[22px]">
               {composer}
             </div>
           </>
         )}
-        </main>
-      </div>
+      </main>
 
       <SettingsDialog
         open={settingsOpen}

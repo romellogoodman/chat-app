@@ -43,7 +43,7 @@ function IconAction({
           <button
             onClick={onClick}
             aria-label={label}
-            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           />
         }
       >
@@ -79,11 +79,11 @@ export const MessageView = memo(function MessageView({
           <SentAttachments items={message.attachments} />
         ) : null}
         {message.content && (
-          <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 leading-relaxed">
+          <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[20px] bg-muted px-4 py-2.5 text-base leading-normal">
             {message.content}
           </div>
         )}
-        <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+        <div className="-mr-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
           <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
             {copied ? (
               <Check className="size-4" />
@@ -107,7 +107,7 @@ export const MessageView = memo(function MessageView({
         />
       )}
       {waiting && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-faint">
           Waiting for {message.model || "the loaded model"}…
         </p>
       )}
@@ -149,13 +149,13 @@ export const MessageView = memo(function MessageView({
         )
       )}
       {message.error && (
-        <div className="mt-1 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div className="mt-1 flex items-start gap-2 rounded-xl bg-destructive/8 px-3.5 py-2.5 text-sm text-destructive">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
           <span className="break-words">{message.error}</span>
         </div>
       )}
       {!streaming && (
-        <div className="-ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
+        <div className="mt-1 -ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
           {message.content && (
             <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
               {copied ? (
@@ -171,7 +171,7 @@ export const MessageView = memo(function MessageView({
             </IconAction>
           )}
           {message.model && (
-            <span className="ml-1 text-xs text-muted-foreground">
+            <span className="ml-2 text-xs text-faint">
               {message.model}
             </span>
           )}

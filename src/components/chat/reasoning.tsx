@@ -54,19 +54,19 @@ export function Reasoning({
 
   return (
     <Collapsible.Root
-      className="mb-1"
+      className="mb-3"
       open={open}
       onOpenChange={(next) => {
         setTouched(true);
         setOpen(next);
       }}
     >
-      <Collapsible.Trigger className="flex w-fit items-center gap-1 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[panel-open]:[&>svg]:rotate-90">
+      <Collapsible.Trigger className="flex w-fit items-center gap-1 rounded-md text-sm text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[panel-open]:[&>svg]:rotate-90">
         <ChevronRight className="size-4 transition-transform" />
         {label}
       </Collapsible.Trigger>
       <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
-        <div className="mt-2 border-l-2 pl-3 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
+        <div className="mt-2 border-l-2 border-foreground/10 pl-3.5 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
           {text}
         </div>
       </Collapsible.Panel>

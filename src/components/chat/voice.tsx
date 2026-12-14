@@ -10,7 +10,7 @@ import { barHeights, BAR_COUNT, follow, levelOf, REST, STEADY } from "@/lib/mic-
 import { transcribeLocal, transcribeOpenAI, type Dictation } from "@/lib/transcribe";
 import { liveDue, liveWords, LIVE_SLICE_MS, NOTHING_SETTLED, settle } from "@/lib/whisper";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { trayButton } from "./tray";
+import { controlButton } from "./control";
 
 type Meter = { read: () => number; close: () => void };
 
@@ -217,14 +217,14 @@ function Listening({ level, since }: { level: () => number; since: number }) {
         ))}
       </span>
       <span className="text-foreground">Listening</span>
-      <span ref={time} className="tabular-nums">
+      <span ref={time} className="text-faint tabular-nums">
         0:00
       </span>
     </>
   );
 }
 
-/** The tray's right side: Dictate, or the recording state (bars, Listening, time, Done, ×). */
+/** The composer's bottom row, right side: Dictate, or the recording state (bars, Listening, time, Done, ×). */
 export function DictateControls({
   voice,
   dictation,
@@ -248,13 +248,13 @@ export function DictateControls({
 
   if (state === "recording")
     return (
-      <span role="status" className="flex items-center gap-2.5 pl-1">
+      <span role="status" className="flex h-8 items-center gap-2.5 pl-1">
         <Listening level={voice.level} since={voice.since} />
         <span className="flex items-center gap-1">
           <button
             type="button"
             onClick={voice.finish}
-            className="h-[30px] rounded-full bg-background px-3 text-[13px] font-medium text-foreground shadow-[0_0_0_1px_var(--border)] outline-none hover:bg-background/70 focus-visible:ring-2 focus-visible:ring-ring/50 dark:bg-card"
+            className="h-8 rounded-lg bg-foreground/8 px-3 text-sm font-medium text-foreground outline-none hover:bg-foreground/12 focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             Done
           </button>
@@ -263,7 +263,7 @@ export function DictateControls({
             onClick={voice.discard}
             aria-label="Discard recording"
             title="Discard (Esc)"
-            className="grid size-[30px] place-items-center rounded-full text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-4"
+            className="grid size-8 place-items-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-4"
           >
             <X />
           </button>
@@ -272,7 +272,7 @@ export function DictateControls({
     );
   if (state === "transcribing")
     return (
-      <span role="status" className="flex h-[30px] items-center gap-1.5 px-2.5 [&_svg]:size-[15px]">
+      <span role="status" className="flex h-8 items-center gap-1.5 px-[9px] [&_svg]:size-[15px]">
         <Loader2 className="animate-spin" />
         Transcribing…
       </span>
@@ -280,7 +280,7 @@ export function DictateControls({
 
   const why = !voice.supported ? "This browser can't record audio." : dictation.backend ? null : dictation.reason;
   const button = (
-    <button type="button" disabled={!!why} onClick={() => void voice.start()} className={trayButton}>
+    <button type="button" disabled={!!why} onClick={() => void voice.start()} className={controlButton}>
       <Mic />
       Dictate
     </button>
@@ -289,7 +289,7 @@ export function DictateControls({
   // A disabled button gets no pointer events, so the tooltip hangs on a wrapper.
   return (
     <Tooltip>
-      <TooltipTrigger render={<span tabIndex={0} className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
+      <TooltipTrigger render={<span tabIndex={0} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
         {button}
       </TooltipTrigger>
       <TooltipContent className="max-w-64">{why}</TooltipContent>

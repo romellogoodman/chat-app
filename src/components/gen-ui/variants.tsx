@@ -37,7 +37,7 @@ export function Variants({ input, widgetKey }: { input: VariantsInput; widgetKey
         {input.variants.map((v, i) => (
           <TabsPanel key={i} value={`${i}`} className="pt-3 outline-none">
             {(v.preview || v.swatches?.length) && (
-              <div className="flex min-h-36 flex-col items-center justify-center gap-3 overflow-hidden rounded-[10px] border bg-background px-6 py-5 text-center">
+              <div className="flex min-h-36 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl bg-well px-6 py-5 text-center shadow-[inset_0_0_0_1px_var(--well-line)]">
                 {v.preview && (
                   <div className="prose-chat max-w-full text-[15px] [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-base [&_h1,&_h2,&_h3]:my-0">
                     <LazyMarkdown text={v.preview} />

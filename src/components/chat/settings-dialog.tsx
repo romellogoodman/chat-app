@@ -60,8 +60,8 @@ export function SettingsDialog({
 }
 
 const chip =
-  "rounded-lg border px-3 py-1 text-sm hover:bg-muted disabled:opacity-40";
-const chipOn = "border-foreground/40 bg-muted";
+  "rounded-lg border px-3 py-1 text-sm hover:bg-foreground/5 disabled:opacity-40";
+const chipOn = "border-foreground/30 bg-foreground/6";
 
 function SettingsForm({
   settings,
@@ -280,7 +280,7 @@ function SettingsForm({
               onClick={() => reload()}
               disabled={loading}
               aria-label="Reload models"
-              className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-60"
+              className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/6 hover:text-foreground disabled:opacity-60"
             >
               <RotateCw className={cn("size-3.5", loading && "animate-spin")} />
               Reload
@@ -506,8 +506,8 @@ function ModelOption({
       aria-selected={selected}
       onClick={onSelect}
       className={cn(
-        "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted",
-        selected && "bg-muted",
+        "flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-foreground/5",
+        selected && "bg-foreground/6",
       )}
     >
       <span className="truncate">{label}</span>
