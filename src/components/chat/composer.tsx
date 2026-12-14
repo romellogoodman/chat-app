@@ -97,13 +97,16 @@ export function Composer({
   const running = status === "submitted" || status === "streaming";
   const canSend =
     (value.trim().length > 0 || !!hasAttachments) && !disabled && !live;
+  // While recording, the round button stops the recording (the words stay in the box).
+  const recording = voice.state === "recording";
   return (
     <form
       data-status={status}
       data-live={live || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        if (running) onStop();
+        if (recording) voice.finish();
+        else if (running) onStop();
         else if (canSend) onSend();
       }}
       className="rounded-[24px] bg-card pt-3.5 pr-3 pb-2.5 pl-[18px] text-card-foreground shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)] transition-shadow focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent),0_4px_20px_var(--lift)]"
@@ -144,14 +147,14 @@ export function Composer({
         <DictateControls voice={voice} dictation={dictation} />
         <button
           type="submit"
-          aria-label={running ? "Stop" : "Send"}
-          disabled={!running && !canSend}
+          aria-label={recording ? "Stop recording" : running ? "Stop" : "Send"}
+          disabled={!recording && !running && !canSend}
           className={cn(
             "ml-1.5 flex size-[34px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
-            !running && !canSend && "opacity-25",
+            !recording && !running && !canSend && "opacity-25",
           )}
         >
-          {running ? (
+          {recording || running ? (
             <Square className="size-3 fill-current" />
           ) : (
             <ArrowUp className="size-4" />
