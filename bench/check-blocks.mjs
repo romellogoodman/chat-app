@@ -10,7 +10,7 @@ import { makeHistory, makeReply } from "./content.mjs";
 
 const md = (text) =>
   renderToStaticMarkup(
-    h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [[rehypeHighlight, { detect: true, ignoreMissing: true }]] }, text),
+    h(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [[rehypeHighlight, { detect: true }]] }, text),
   );
 
 const cases = [

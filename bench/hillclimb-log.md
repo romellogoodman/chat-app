@@ -39,3 +39,9 @@ Round 6 A/B (2 rounds × 3 reps each side; machine under load from other work, s
 are higher than earlier rows). Task ms A → B, round 1 / round 2: long-reply 11891 → 8399 / 9061 → 6927;
 long-history 8800 → 6313 / 7659 → 6205; heldout 8045 → 6317 / 6224 → 5146. Commits fall ~45%
 (1453 → 815, 1083 → 611, 1507 → 836). Blocking mixed and small (long-reply 275/101 → 158/125).
+| 7 | Build rehype-highlight's transformer once instead of on every render (it made a new highlight.js instance and recompiled grammars each time) | A/B below | | | yes |
+
+Round 7 found with `bench/profile.mjs`: highlight.js `registerLanguage`/grammar compilation was the
+top self time. A/B (2×3 reps), task ms A → B, round 1 / round 2: long-reply 9342 → 4905 / 7402 → 5485;
+long-history 6863 → 4177 / 5946 → 4487; heldout 6774 → 5187 / 6245 → 4819. Script time ~halves
+(long-reply 6229 → 2567 / 5119 → 2836).

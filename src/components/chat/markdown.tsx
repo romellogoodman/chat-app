@@ -54,9 +54,11 @@ function CodeBlock({
 }
 
 const remarkPlugins = [remarkGfm];
-const rehypePlugins: Options["rehypePlugins"] = [
-  [rehypeHighlight, { detect: true, ignoreMissing: true }],
-];
+// rehype-highlight builds a new highlight.js instance (and recompiles every grammar) each time the
+// plugin is attached, and react-markdown attaches plugins on every render. Build it once and hand
+// the same transformer to every render.
+const highlight = rehypeHighlight({ detect: true });
+const rehypePlugins: Options["rehypePlugins"] = [() => highlight];
 const components: Components = {
   pre: ({ children }) => <>{children}</>,
   code: ({ className, children, ...props }) => {
