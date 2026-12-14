@@ -17,3 +17,9 @@ export function badBaseUrl(baseUrl: unknown): string | null {
   }
   return null;
 }
+
+/** With no key from the page, the Anthropic routes may use this machine's own credentials
+ *  (ANTHROPIC_API_KEY or `ant auth login`), but never on a hosted deployment. */
+export function serverCredentialsAllowed() {
+  return !process.env.VERCEL;
+}
