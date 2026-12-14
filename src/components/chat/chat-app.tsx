@@ -1,21 +1,15 @@
 "use client";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { ArrowDown, SquarePen } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import { PRESETS, type Chat, type Message } from "@/lib/types";
 import { Composer } from "./composer";
-import { MessageView, preloadMarkdown } from "./message";
+import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
+import { Thread } from "./thread";
 
 // The sidebar's props stay the same while a reply streams, so it skips those renders.
 const MemoSidebar = memo(Sidebar);
@@ -36,10 +30,7 @@ export function ChatApp() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [proxy, setProxy] = useState(true);
-  const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const stickRef = useRef(true);
 
   const chat = chats.find((c) => c.id === activeId) ?? null;
 
@@ -61,27 +52,6 @@ export function ChatApp() {
     if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
     else setTimeout(preloadMarkdown, 1000);
   }, []);
-
-  // Keep the view pinned to the newest text while it streams, unless the reader scrolled up.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
-  }, [chat?.messages]);
-
-  const onScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    stickRef.current = bottom;
-    setAtBottom(bottom);
-  };
-
-  const scrollToBottom = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    stickRef.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  };
 
   /** Streams an assistant reply onto the end of `chatId`'s messages. */
   const respond = useCallback(async (chatId: string) => {
@@ -134,7 +104,6 @@ export function ChatApp() {
     const controller = new AbortController();
     abortRef.current = controller;
     setRunningId(chatId);
-    stickRef.current = true;
     try {
       if (!settings.model)
         throw new Error(
@@ -324,37 +293,12 @@ export function ChatApp() {
           </div>
         ) : (
           <>
-            <div
-              ref={scrollRef}
-              onScroll={onScroll}
-              className="flex-1 overflow-y-auto"
-            >
-              <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10">
-                {chat?.messages.map((m, i) => (
-                  <MessageView
-                    key={m.id}
-                    message={m}
-                    streaming={
-                      runningId === chat.id && i === chat.messages.length - 1
-                    }
-                    onRetry={
-                      i === chat.messages.length - 1 && m.role === "assistant"
-                        ? retry
-                        : undefined
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-            {!atBottom && (
-              <button
-                onClick={scrollToBottom}
-                aria-label="Scroll to bottom"
-                className="absolute bottom-36 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background shadow-sm"
-              >
-                <ArrowDown className="size-4" />
-              </button>
-            )}
+            <Thread
+              key={chat.id}
+              chat={chat}
+              streaming={runningId === chat.id}
+              onRetry={retry}
+            />
             <div className="mx-auto w-full max-w-3xl px-4 pb-4">
               {composer}
             </div>
