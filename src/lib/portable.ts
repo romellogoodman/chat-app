@@ -1,9 +1,10 @@
 // Chats as a file you can carry: the same Chat shape the store keeps, in a versioned envelope.
-// One file moves chats between the website, the desktop app, another computer or a backup.
+// One file moves chats between the website, the desktop app, another computer or a backup; a full
+// export also carries the projects (optional, so older files and older apps still work).
 // No settings and never an API key: a file is something people send each other.
 import { z } from "zod";
 import { historyText } from "./gen-ui/parts";
-import type { Chat } from "./types";
+import type { Chat, Project, ProjectFile } from "./types";
 
 export const FORMAT = "chat-app.chats";
 export const VERSION = 1;
@@ -14,7 +15,13 @@ export type ChatsFile = {
   /** ISO time the file was made. */
   exportedAt: string;
   chats: Chat[];
+  /** Optional, so files without it still import (and apps without projects ignore it). */
+  projects?: PortableProject[];
 };
+
+/** A project as it travels: the record, with each uploaded file's text when the export had room
+ *  for it (src/lib/files.ts). A folder is its path only; its files stay on that Mac. */
+export type PortableProject = Omit<Project, "files"> & { files: (ProjectFile & { text?: string })[] };
 
 const attachment = z.object({
   id: z.string(),
@@ -60,20 +67,54 @@ const chat = z.object({
   agent: z.looseObject({ mode: z.enum(["ask", "edits", "all"]) }).optional(),
 });
 
+const project = z.object({
+  id: z.string().min(1).max(200),
+  name: z.string(),
+  instructions: z.string(),
+  files: z.array(
+    z.object({
+      id: z.string().min(1).max(200),
+      name: z.string(),
+      size: z.number(),
+      pinned: z.boolean(),
+      addedAt: z.number(),
+      text: z.string().optional(),
+    }),
+  ),
+  folder: z.string().optional(),
+  folderPins: z.array(z.string()).optional(),
+  description: z.string().optional(),
+  icon: z.string().optional(),
+  color: z.string().optional(),
+  approvalMode: z.enum(["ask", "edits", "all"]).optional(),
+  pinnedAt: z.number().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
 const envelope = z.object({
   format: z.literal(FORMAT),
   version: z.number().int().positive(),
   exportedAt: z.string().optional(),
   chats: z.array(z.unknown()),
+  projects: z.array(z.unknown()).optional(),
 });
 
-export function toChatsFile(chats: Chat[], now = new Date()): string {
-  const file: ChatsFile = { format: FORMAT, version: VERSION, exportedAt: now.toISOString(), chats };
+export function toChatsFile(chats: Chat[], now = new Date(), projects?: PortableProject[]): string {
+  const file: ChatsFile = {
+    format: FORMAT,
+    version: VERSION,
+    exportedAt: now.toISOString(),
+    chats,
+    ...(projects?.length && { projects }),
+  };
   return JSON.stringify(file, null, 2);
 }
 
 export type ParsedChats = {
   chats: Chat[];
+  /** Projects in the file (none in files from before projects travelled). */
+  projects: PortableProject[];
   /** Chats in the file that didn't pass the check, with why (the rest still import). */
   damaged: { title: string; reason: string }[];
 };
@@ -113,7 +154,16 @@ export function parseChatsFile(text: string): ParsedChats {
       });
     }
   });
-  return { chats, damaged };
+  const projects: PortableProject[] = [];
+  (head.data.projects ?? []).forEach((raw, i) => {
+    const parsed = project.safeParse(raw);
+    if (parsed.success) projects.push(parsed.data);
+    else {
+      const name = (raw as { name?: unknown } | null)?.name;
+      damaged.push({ title: `Project ${typeof name === "string" && name ? name : i + 1}`, reason: describe(parsed.error) });
+    }
+  });
+  return { chats, projects, damaged };
 }
 
 function describe(error: z.ZodError) {

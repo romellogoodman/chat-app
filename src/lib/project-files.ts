@@ -103,6 +103,13 @@ export async function readProjectFiles(ids: string[]): Promise<Map<string, strin
   return out;
 }
 
+/** Stores files' text as given (an import), replacing any with the same id. */
+export async function putProjectFileTexts(projectId: string, files: { id: string; text: string }[]) {
+  if (!files.length) return;
+  const store = await tx("readwrite");
+  await Promise.all(files.map((f) => done(store.put({ id: f.id, projectId, text: f.text } satisfies Row))));
+}
+
 export async function removeProjectFile(id: string) {
   await done((await tx("readwrite")).delete(id));
 }
