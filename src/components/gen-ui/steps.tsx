@@ -8,7 +8,8 @@ import { useWidget } from "./context";
 
 export function Steps({ input, widgetKey }: { input: StepsInput; widgetKey: string }) {
   const { state, setState } = useWidget<number[]>(widgetKey);
-  const checked = new Set(state ?? []);
+  // Saved state can come from an imported file: read it only if it's the right shape.
+  const checked = new Set(Array.isArray(state) ? state : []);
   const toggle = (i: number, on: boolean) => {
     const next = new Set(checked);
     if (on) next.add(i);

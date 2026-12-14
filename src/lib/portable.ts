@@ -1,0 +1,148 @@
+// Chats as a file you can carry: the same Chat shape the store keeps, in a versioned envelope.
+// One file moves chats between the website, the desktop app, another computer or a backup.
+// No settings and never an API key: a file is something people send each other.
+import { z } from "zod";
+import { historyText } from "./gen-ui/parts";
+import type { Chat } from "./types";
+
+export const FORMAT = "chat-app.chats";
+export const VERSION = 1;
+
+export type ChatsFile = {
+  format: typeof FORMAT;
+  version: number;
+  /** ISO time the file was made. */
+  exportedAt: string;
+  chats: Chat[];
+};
+
+const attachment = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["image", "text", "folder"]),
+  mime: z.string(),
+  size: z.number(),
+  // Pictures are shown with <img src>, so only data URLs, never a link out.
+  dataUrl: z.string().startsWith("data:").optional(),
+  text: z.string().optional(),
+  truncated: z.boolean().optional(),
+  path: z.string().optional(),
+});
+
+// AI SDK UIMessage parts (text and tool parts) have many shapes and grow with the SDK: check the
+// tag and keep the rest as it is.
+const part = z.looseObject({ type: z.string() });
+
+const message = z.object({
+  id: z.string(),
+  role: z.enum(["system", "user", "assistant"]),
+  content: z.string(),
+  error: z.string().optional(),
+  reasoning: z.string().optional(),
+  reasoningMs: z.number().optional(),
+  model: z.string().optional(),
+  attachments: z.array(attachment).optional(),
+  parts: z.array(part).optional(),
+  widgetState: z.record(z.string(), z.unknown()).optional(),
+  createdAt: z.number(),
+});
+
+const chat = z.object({
+  id: z.string().min(1).max(200),
+  title: z.string(),
+  messages: z.array(message),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+const envelope = z.object({
+  format: z.literal(FORMAT),
+  version: z.number().int().positive(),
+  exportedAt: z.string().optional(),
+  chats: z.array(z.unknown()),
+});
+
+export function toChatsFile(chats: Chat[], now = new Date()): string {
+  const file: ChatsFile = { format: FORMAT, version: VERSION, exportedAt: now.toISOString(), chats };
+  return JSON.stringify(file, null, 2);
+}
+
+export type ParsedChats = {
+  chats: Chat[];
+  /** Chats in the file that didn't pass the check, with why (the rest still import). */
+  damaged: { title: string; reason: string }[];
+};
+
+/** Reads a chats file. Throws an Error with a sentence a person can act on when it isn't one. */
+export function parseChatsFile(text: string): ParsedChats {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("This file isn't a chats export: it isn't valid JSON.");
+  }
+  const other = otherAppExport(data);
+  if (other) throw new Error(`This looks like a ${other} data export. Importing those isn't supported yet.`);
+  const head = envelope.safeParse(data);
+  if (!head.success) {
+    const format = (data as { format?: unknown } | null)?.format;
+    throw new Error(
+      format === FORMAT
+        ? `This chats export is damaged (${describe(head.error)}).`
+        : "This file isn't a chats export from Chat.",
+    );
+  }
+  if (head.data.version > VERSION)
+    throw new Error("This file was made by a newer version of Chat. Update the app, then import it again.");
+
+  const chats: Chat[] = [];
+  const damaged: ParsedChats["damaged"] = [];
+  head.data.chats.forEach((raw, i) => {
+    const parsed = chat.safeParse(raw);
+    if (parsed.success) chats.push(parsed.data as unknown as Chat);
+    else {
+      const title = (raw as { title?: unknown } | null)?.title;
+      damaged.push({
+        title: typeof title === "string" && title ? title : `Chat ${i + 1}`,
+        reason: describe(parsed.error),
+      });
+    }
+  });
+  return { chats, damaged };
+}
+
+function describe(error: z.ZodError) {
+  const issue = error.issues[0];
+  return issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message;
+}
+
+/** ChatGPT and Claude both export a conversations.json array; name them so the error is useful. */
+function otherAppExport(data: unknown): string | null {
+  const first = Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : undefined;
+  if (!first || typeof first !== "object") return null;
+  if ("mapping" in first && "current_node" in first) return "ChatGPT";
+  if ("chat_messages" in first) return "Claude";
+  return null;
+}
+
+/** One chat as Markdown to read outside the app or paste into notes. Widgets are written as the
+ *  ```ui fences the app reads back; pictures are named, not embedded. */
+export function chatToMarkdown(c: Chat): string {
+  const out = [`# ${c.title}`];
+  for (const m of c.messages) {
+    if (m.role === "system") continue;
+    out.push(m.role === "user" ? "## You" : `## ${m.model || "Assistant"}`);
+    if (m.reasoning?.trim()) {
+      const secs = m.reasoningMs ? ` for ${Math.max(1, Math.round(m.reasoningMs / 1000))}s` : "";
+      out.push(`<details><summary>Thought${secs}</summary>\n\n${m.reasoning.trim()}\n\n</details>`);
+    }
+    const text = historyText(m, m.content).trim();
+    if (text) out.push(text);
+    if (m.attachments?.length) {
+      const kinds = { image: "picture", text: "file", folder: "folder" } as const;
+      out.push(`_Attached: ${m.attachments.map((a) => `${a.name} (${kinds[a.kind]})`).join(", ")}_`);
+    }
+    if (m.error) out.push(`> Error: ${m.error}`);
+  }
+  return out.join("\n\n") + "\n";
+}

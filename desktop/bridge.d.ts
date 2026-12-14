@@ -3,7 +3,14 @@
 // so the page checks for each method before using it. Import the type from here:
 //   import type { ChatAppDesktop } from "../../desktop/bridge";
 
-export type MenuAction = "new-chat" | "settings" | "toggle-sidebar" | "find" | "open-chat-window";
+export type MenuAction =
+  | "new-chat"
+  | "settings"
+  | "toggle-sidebar"
+  | "find"
+  | "open-chat-window"
+  | "export-chats"
+  | "import-chats";
 export type ModelServerId = "ollama" | "lmstudio";
 
 export interface ModelServer {
@@ -53,6 +60,14 @@ export interface ChatAppDesktop {
    *  come back with their bytes, folders with their path and top-level names (up to 200; dirs end
    *  in "/"). */
   pickAttachments?(): Promise<PickedAttachment[]>;
+
+  // 3 · Chat files (export and import)
+  /** macOS's save dialog, starting in Downloads with `name` (.json or .md only), then writes
+   *  `text` there. The saved file's name, or null when cancelled. */
+  saveFile?(name: string, text: string): Promise<string | null>;
+  /** macOS's open dialog for one .json file (up to 200 MB); its name and text, or null when
+   *  cancelled. */
+  openChatsFile?(): Promise<{ name: string; text: string } | null>;
 
   // 4 · Secrets, encrypted with a key in the macOS Keychain. Names: [A-Za-z0-9._:-]{1,128}.
   getSecret?(name: string): Promise<string | null>;

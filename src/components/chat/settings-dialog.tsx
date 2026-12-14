@@ -14,9 +14,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { listModels } from "@/lib/client";
+import { exportAllChats, importChatsFile } from "@/lib/files";
 import { PROMPT_PRESETS } from "@/lib/prompts";
 import type { ModelInfo } from "@/lib/openai";
-import { actions } from "@/lib/store";
+import { actions, useChatList } from "@/lib/store";
 import {
   ANTHROPIC_DEFAULT_MODEL,
   PROVIDERS,
@@ -34,11 +35,14 @@ export function SettingsDialog({
   onOpenChange,
   settings,
   proxy,
+  startImport,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   settings: Settings;
   proxy: boolean;
+  /** Opened from File › Import Chats…: ask for the file as the dialog opens. */
+  startImport?: boolean;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -47,6 +51,7 @@ export function SettingsDialog({
         <SettingsForm
           settings={settings}
           proxy={proxy}
+          startImport={startImport}
           onDone={() => onOpenChange(false)}
         />
       </DialogContent>
@@ -61,10 +66,12 @@ const chipOn = "border-foreground/40 bg-muted";
 function SettingsForm({
   settings,
   proxy,
+  startImport,
   onDone,
 }: {
   settings: Settings;
   proxy: boolean;
+  startImport?: boolean;
   onDone: () => void;
 }) {
   const [draft, setDraft] = useState(settings);
@@ -414,12 +421,70 @@ function SettingsForm({
               : "This hosted page can't forward requests, so your browser calls the server directly. For Ollama, start it with OLLAMA_ORIGINS set to this site; in LM Studio, turn on CORS."}
           </p>
         </div>
+        <ChatsSection startImport={startImport} />
       </div>
 
       <DialogFooter>
         <Button onClick={save}>Save</Button>
       </DialogFooter>
     </>
+  );
+}
+
+/** Export and import: they act at once, apart from Save. */
+function ChatsSection({ startImport }: { startImport?: boolean }) {
+  const count = useChatList().length;
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+
+  const run = (task: () => Promise<string | null>) =>
+    task().then(
+      (text) => setStatus(text ? { text } : null),
+      (e) => setStatus({ text: (e as Error).message, error: true }),
+    );
+
+  const exportAll = () =>
+    run(async () =>
+      (await exportAllChats())
+        ? `Exported ${count} ${count === 1 ? "chat" : "chats"}.`
+        : null,
+    );
+
+  const importFile = () => run(importChatsFile);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!startImport || started.current) return;
+    started.current = true;
+    void run(importChatsFile);
+  }, [startImport]);
+
+  return (
+    <div className="grid gap-2">
+      <Label>Chats</Label>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={exportAll}
+          disabled={count === 0}
+          className={chip}
+        >
+          Export all
+        </button>
+        <button type="button" onClick={importFile} className={chip}>
+          Import…
+        </button>
+      </div>
+      <p
+        role={status?.error ? "alert" : "status"}
+        className={cn(
+          "text-xs leading-relaxed text-muted-foreground",
+          status?.error && "text-destructive",
+        )}
+      >
+        {status?.text ??
+          "One file with every chat, pictures and widgets included; your API key isn't in it. Importing adds new chats and updates older copies, and never deletes any."}
+      </p>
+    </div>
   );
 }
 

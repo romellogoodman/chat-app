@@ -44,6 +44,9 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   getPathForFile: (file) => webUtils.getPathForFile(file),
   pickAttachments: () => invoke("pick-attachments"),
 
+  saveFile: (name, text) => invoke("save-file", String(name), String(text)),
+  openChatsFile: () => invoke("open-chats-file"),
+
   getSecret: (name) => invoke("get-secret", String(name)),
   setSecret: (name, value) => invoke("set-secret", String(name), value == null ? null : String(value)),
 
