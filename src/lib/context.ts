@@ -35,7 +35,21 @@ export type ContextSource = {
   load: () => Promise<string | null>;
 };
 
+export type ContextItem = {
+  name: string;
+  size: number;
+  pinned: boolean;
+  /** sent: its text went in. listed: by name only. left: not even its name fit. */
+  status: "sent" | "listed" | "left";
+  /** Tokens its text took (sent) or would take (estimated from its size otherwise). */
+  tokens: number;
+};
+
 export type ContextPlan = {
+  /** Every file, with what happened to it. */
+  items: ContextItem[];
+  /** The project's name and instructions. */
+  instructionsTokens: number;
   /** The system text to send; "" when the project adds nothing. */
   text: string;
   files: number;
@@ -74,6 +88,8 @@ export async function planContext({
 
   const head = instructions.trim() ? `Project: ${name}\n\n${instructions.trim()}` : `Project: ${name}`;
   take(head);
+  const instructionsTokens = tokens;
+  const sentTokens = new Map<string, number>();
 
   const sent: string[] = [];
   const left: string[] = [];
@@ -96,6 +112,7 @@ export async function planContext({
     blocks.push(block);
     tokens += cost;
     sent.push(source.name);
+    sentTokens.set(source.name, cost);
   }
   if (blocks.length) parts.push(`Project files:\n\n${blocks.join("\n\n")}`);
 
@@ -103,6 +120,7 @@ export async function planContext({
   const rest = sources.filter((s) => !sent.includes(s.name));
   for (const s of rest) if (!left.includes(s.name)) left.push(s.name);
   let unlisted = 0;
+  const listedNames = new Set<string>();
   if (rest.length) {
     const lines: string[] = [];
     let cost = estimateTokens("Other files in this project (not included; ask for one by name if you need it):\n");
@@ -114,6 +132,7 @@ export async function planContext({
         break;
       }
       lines.push(line);
+      listedNames.add(s.name);
       cost += c;
     }
     if (lines.length) {
@@ -125,7 +144,16 @@ export async function planContext({
   }
 
   const empty = !instructions.trim() && !sources.length;
+  const items: ContextItem[] = sources.map((s) => ({
+    name: s.name,
+    size: s.size,
+    pinned: s.pinned,
+    status: sentTokens.has(s.name) ? "sent" : listedNames.has(s.name) ? "listed" : "left",
+    tokens: sentTokens.get(s.name) ?? Math.ceil(s.size / 4),
+  }));
   return {
+    items,
+    instructionsTokens: empty ? 0 : instructionsTokens,
     text: empty ? "" : parts.join("\n\n"),
     files: sources.length,
     sent,

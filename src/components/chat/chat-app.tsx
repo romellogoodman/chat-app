@@ -430,6 +430,11 @@ export function ChatApp() {
         onStop={() => (chat?.agent ? stopAgentRun(chat.id) : stop())}
         status={status}
         steer={isAgent}
+        trailing={
+          project && !isAgent ? (
+            <ContextMeter project={project} settings={settings} messages={chat?.messages ?? []} />
+          ) : undefined
+        }
         placeholder={
           agentState
             ? "Or tell it what to do instead"
@@ -476,14 +481,6 @@ export function ChatApp() {
         }
       />
       {isAgent && !chat && <PreflightLine preflight={preflight} settings={settings} />}
-      {project && !isAgent && (
-        <ContextMeter
-          project={project}
-          settings={settings}
-          messages={chat?.messages ?? []}
-          onEditProject={() => setEditingProject(project.id)}
-        />
-      )}
       {/* The start screen already says this under the box. */}
       {sendError && chat && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">

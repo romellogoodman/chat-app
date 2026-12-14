@@ -4,7 +4,7 @@
 // as they're added (IndexedDB); the name and instructions on Save.
 import { useEffect, useRef, useState } from "react";
 import { FileText, Folder, Pin, PinOff, Trash2, Upload } from "lucide-react";
-import type { ProjectFolderListing } from "../../../desktop/bridge";
+import type { AgentPreflight, ProjectFolderListing } from "../../../desktop/bridge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,8 +19,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ACCEPT } from "@/lib/attachments";
 import { addProjectFiles, removeProjectFile, removeProjectFiles } from "@/lib/project-files";
-import { actions } from "@/lib/store";
-import type { Project } from "@/lib/types";
+import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
+import { actions, uid } from "@/lib/store";
+import type { ApprovalMode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function ProjectDialog({
@@ -67,6 +68,27 @@ function ProjectForm({
   const [instructions, setInstructions] = useState(project?.instructions ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // A new project on desktop: its id is made now, so a folder can be picked for it before it's saved.
+  const [newId] = useState(() => project?.id ?? uid());
+  const [folder, setFolder] = useState<string | null>(null);
+  const [folderInfo, setFolderInfo] = useState<AgentPreflight["git"] | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [mode, setMode] = useState<ApprovalMode>(project?.approvalMode ?? "ask");
+  const desktop = typeof window === "undefined" ? undefined : window.chatAppDesktop;
+
+  const pickFolder = async () => {
+    try {
+      const picked = await desktop?.pickProjectFolder?.(newId);
+      if (!picked) return;
+      setFolder(picked);
+      setFolderError(null);
+      if (!name.trim()) setName(picked.split("/").pop() ?? "");
+      const pre = await desktop?.agentPreflight?.(newId, { baseUrl: "", model: "" }).catch(() => null);
+      setFolderInfo(pre?.git ?? null);
+    } catch (e) {
+      setFolderError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    }
+  };
 
   const save = () => {
     const trimmed = name.trim() || "Untitled project";
@@ -75,7 +97,16 @@ function ProjectForm({
       onDone();
     } else {
       // The parent keeps the dialog open on the new project, so files can be added next.
-      onCreated?.(actions.createProject({ name: trimmed, instructions, description: description.trim() || undefined }));
+      onCreated?.(
+        actions.createProject({
+          id: newId,
+          name: trimmed,
+          instructions,
+          description: description.trim() || undefined,
+          ...(folder && { folder, folderPins: [] }),
+          ...(desktop?.startAgent && { approvalMode: mode }),
+        }),
+      );
     }
   };
 
@@ -93,6 +124,40 @@ function ProjectForm({
           Chats in a project share its instructions and files.
         </DialogDescription>
       </DialogHeader>
+      {!project && desktop?.pickProjectFolder && (
+        <div className="grid gap-2">
+          <Label>
+            Folder <span className="font-normal text-faint">optional</span>
+          </Label>
+          {folder ? (
+            <div className="flex items-center gap-3 rounded-xl bg-well px-3.5 py-3">
+              <Folder className="size-5 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-mono text-[13px]">{folder.replace(/^\/Users\/[^/]+/, "~")}</p>
+                {folderInfo && (
+                  <p className="text-xs text-faint">
+                    {folderInfo.repo
+                      ? `git · ${folderInfo.branch ?? "detached"} · ${folderInfo.files} files${folderInfo.ignored ? `, ${folderInfo.ignored} ignored by .gitignore` : ""}`
+                      : "Not a git repository: agent changes can't be undone"}
+                  </p>
+                )}
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => void pickFolder()}>
+                Change…
+              </Button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void pickFolder()}
+              className="flex items-center gap-3 rounded-xl bg-well px-3.5 py-3 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <Folder className="size-5 shrink-0" /> Choose a folder to read files from and run agent chats in…
+            </button>
+          )}
+          {folderError && <p className="text-xs text-destructive">{folderError}</p>}
+        </div>
+      )}
       <div className="grid gap-2">
         <Label htmlFor="project-name">Name</Label>
         <Input
@@ -125,13 +190,38 @@ function ProjectForm({
           Sent after your system prompt in every chat of this project.
         </p>
       </div>
+      {desktop?.startAgent && (project?.folder || folder) && (
+        <div className="grid gap-2">
+          <Label id="agent-mode-label">Agent chats</Label>
+          <div role="radiogroup" aria-labelledby="agent-mode-label" className="flex flex-wrap gap-1.5">
+            {(Object.keys(MODE_LABELS) as ApprovalMode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={mode === m}
+                onClick={() => {
+                  setMode(m);
+                  if (project) actions.updateProject(project.id, (p) => ({ ...p, approvalMode: m }));
+                }}
+                className={cn("rounded-lg border px-3 py-1 text-sm hover:bg-foreground/5", mode === m && "border-foreground/30 bg-foreground/6")}
+              >
+                {MODE_LABELS[m]}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">{MODE_ABOUT[mode]}.</p>
+        </div>
+      )}
       {project ? (
         <>
           <ProjectFiles project={project} />
           <ProjectFolder project={project} />
         </>
       ) : (
-        <p className="text-xs text-muted-foreground">You can add files once the project is made.</p>
+        <p className="text-xs text-muted-foreground">
+          {folder ? "Pin files from the folder after it's made." : "You can add files once the project is made."}
+        </p>
       )}
       <DialogFooter className="items-center sm:justify-between">
         {project ? (
@@ -374,8 +464,7 @@ function ProjectFolder({ project }: { project: Project }) {
             </span>
             {listing && (
               <span className="shrink-0 text-xs text-faint">
-                {listing.files.length}
-                {listing.truncated ? "+" : ""} files
+                {listing.total} files{listing.ignored ? `, ${listing.ignored} ignored` : ""}
               </span>
             )}
           </div>

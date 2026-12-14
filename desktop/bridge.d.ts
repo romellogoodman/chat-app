@@ -261,6 +261,11 @@ export interface ProjectFolderListing {
   files: { path: string; size: number }[];
   /** More files than were listed. */
   truncated: boolean;
+  /** Files in the folder (in a git repository: the ones git doesn't ignore). */
+  total: number;
+  /** Entries .gitignore leaves out (0 outside git). */
+  ignored: number;
+  git: boolean;
 }
 
 declare global {

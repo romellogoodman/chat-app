@@ -3,6 +3,7 @@
 // folder in macOS's open dialog (Claude.app signs its folder list for the same reason: the page
 // mustn't be able to point the app at a folder of its choosing). Reads stay inside the folder,
 // symlinks included.
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { readJson, writeJson } from "./store.mjs";
@@ -38,8 +39,40 @@ export function forgetFolder(projectId) {
   writeJson(FILE, { folders: all });
 }
 
-/** Files under root (relative paths with "/"), skipping hidden and build folders; at most MAX_FILES. */
+function gitLines(root, args) {
+  return new Promise((resolve, reject) => {
+    execFile("git", args, { cwd: root, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } }, (error, stdout) =>
+      error ? reject(error) : resolve(String(stdout).split("\0").filter(Boolean)),
+    );
+  });
+}
+
+/**
+ * Files under root (relative paths with "/"), at most MAX_FILES. In a git repository, the files
+ * git sees (tracked and untracked, minus .gitignore) and how many entries .gitignore leaves out;
+ * elsewhere a walk that skips hidden and build folders.
+ */
 export async function listFolder(root) {
+  try {
+    const paths = await gitLines(root, ["ls-files", "-z", "-co", "--exclude-standard", "--", "."]);
+    const ignored = (await gitLines(root, ["ls-files", "-z", "-oi", "--exclude-standard", "--directory", "--", "."]).catch(() => [])).length;
+    const files = [];
+    for (const rel of paths.slice(0, MAX_FILES)) {
+      try {
+        const info = await fs.stat(path.join(root, rel));
+        if (info.isFile()) files.push({ path: rel, size: info.size });
+      } catch {
+        // deleted but still in the index
+      }
+    }
+    return { files, truncated: paths.length > MAX_FILES, total: paths.length, ignored, git: true };
+  } catch {
+    // not a git repository (or no git): walk it
+  }
+  return { ...(await walkFolder(root)), git: false };
+}
+
+async function walkFolder(root) {
   const files = [];
   let truncated = false;
   async function walk(dir, rel, depth) {
@@ -68,7 +101,7 @@ export async function listFolder(root) {
     }
   }
   await walk(root, "", 0);
-  return { files, truncated };
+  return { files, truncated, total: files.length, ignored: 0 };
 }
 
 /** Whether `target` (already resolved through symlinks) is inside `root` (also resolved). */
