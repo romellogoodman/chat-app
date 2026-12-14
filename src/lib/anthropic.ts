@@ -68,8 +68,11 @@ export async function fetchModels(client: Anthropic): Promise<ModelInfo[]> {
   return models;
 }
 
-/** A readable message from an SDK error. */
-export function errorMessage(e: unknown): string {
+/** A readable message from an SDK error. `noKey`: the request had no key of its own. */
+export function errorMessage(e: unknown, noKey = false): string {
+  if (noKey && !(e instanceof Anthropic.APIError)) {
+    return "No Anthropic key. Add one in Settings, or set ANTHROPIC_API_KEY or run ant auth login on this computer.";
+  }
   if (e instanceof Anthropic.AuthenticationError) return "Anthropic didn't accept the API key.";
   if (e instanceof Anthropic.PermissionDeniedError) return `This key can't do that: ${apiMessage(e)}`;
   if (e instanceof Anthropic.NotFoundError) return `Not found: ${apiMessage(e)}`;

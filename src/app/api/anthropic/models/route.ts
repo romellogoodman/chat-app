@@ -8,6 +8,6 @@ export async function POST(req: Request) {
   try {
     return Response.json({ models: await fetchModels(anthropicClient(apiKey, false)) });
   } catch (e) {
-    return Response.json({ error: errorMessage(e) }, { status: 502 });
+    return Response.json({ error: errorMessage(e, !apiKey) }, { status: 502 });
   }
 }

@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     // Wait for the response headers, so a bad key or model comes back as a readable error.
     await stream.withResponse();
   } catch (e) {
-    return Response.json({ error: errorMessage(e) }, { status: 502 });
+    return Response.json({ error: errorMessage(e, !apiKey) }, { status: 502 });
   }
   return new Response(stream.toReadableStream(), {
     headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache, no-transform" },
