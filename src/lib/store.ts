@@ -58,6 +58,31 @@ export function useStore() {
   );
 }
 
+// The sidebar only shows each chat's id, title and time, so it gets a list that keeps its identity
+// while a reply streams into one chat. Its Chat objects may hold stale messages: read only those
+// three fields from it.
+let list = { from: [] as Chat[], key: "", chats: [] as Chat[] };
+function getChatList() {
+  const { chats } = getState();
+  if (list.from === chats) return list.chats;
+  const key = chats.map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}`).join("\u0001");
+  list = { from: chats, key, chats: key === list.key ? list.chats : chats };
+  return list.chats;
+}
+const SERVER_LIST: Chat[] = [];
+
+export function useChatList() {
+  return useSyncExternalStore(
+    (l) => {
+      load();
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    getChatList,
+    () => SERVER_LIST,
+  );
+}
+
 export function getState() {
   load();
   return state;

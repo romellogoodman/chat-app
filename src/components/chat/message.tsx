@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { lazy, memo, Suspense, useState } from "react";
 import {
   Check,
   ChevronRight,
@@ -14,7 +14,15 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { Message } from "@/lib/types";
-import { Markdown } from "./markdown";
+
+// The markdown renderer (react-markdown, remark-gfm, highlight.js) is the largest part of the page's
+// JavaScript and the first screen doesn't need it, so it loads on its own; ChatApp preloads it once
+// the page is idle.
+const loadMarkdown = () => import("./markdown");
+const Markdown = lazy(() => loadMarkdown().then((m) => ({ default: m.Markdown })));
+export function preloadMarkdown() {
+  void loadMarkdown();
+}
 
 function IconAction({
   label,
@@ -43,7 +51,9 @@ function IconAction({
   );
 }
 
-export function MessageView({
+// Memoized: while a reply streams, only that message's props change, so the rest of the thread
+// skips rendering.
+export const MessageView = memo(function MessageView({
   message,
   streaming,
   onRetry,
@@ -107,7 +117,17 @@ export function MessageView({
           aria-label="Waiting for the model"
         />
       )}
-      {message.content && <Markdown text={message.content} />}
+      {message.content && (
+        <Suspense
+          fallback={
+            <div className="prose-chat whitespace-pre-wrap">
+              {message.content}
+            </div>
+          }
+        >
+          <Markdown text={message.content} />
+        </Suspense>
+      )}
       {message.error && (
         <div className="mt-1 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
@@ -139,4 +159,4 @@ export function MessageView({
       )}
     </div>
   );
-}
+});

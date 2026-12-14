@@ -1,5 +1,6 @@
 "use client";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,13 +9,16 @@ import {
 } from "react";
 import { ArrowDown, SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat } from "@/lib/client";
-import { actions, getState, uid, useStore } from "@/lib/store";
+import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import { PRESETS, type Chat, type Message } from "@/lib/types";
 import { Composer } from "./composer";
-import { MessageView } from "./message";
+import { MessageView, preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
+
+// The sidebar's props stay the same while a reply streams, so it skips those renders.
+const MemoSidebar = memo(Sidebar);
 
 function titleFrom(text: string) {
   const line = text.trim().split("\n")[0];
@@ -25,6 +29,7 @@ function titleFrom(text: string) {
 
 export function ChatApp() {
   const { chats, settings, loaded } = useStore();
+  const chatList = useChatList();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -52,6 +57,9 @@ export function ChatApp() {
       }
     });
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+    // Fetch the markdown renderer after the first screen is up, before any chat needs it.
+    if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
+    else setTimeout(preloadMarkdown, 1000);
   }, []);
 
   // Keep the view pinned to the newest text while it streams, unless the reader scrolled up.
@@ -107,6 +115,22 @@ export function ChatApp() {
         messages: c.messages.map((m) => (m.id === reply.id ? fn(m) : m)),
       }));
 
+    // Tokens arrive faster than the screen redraws; apply them to the store once per frame.
+    const pending = { content: "", reasoning: "" };
+    let frame: number | null = null;
+    const flush = () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      const { content, reasoning } = pending;
+      if (!content && !reasoning) return;
+      pending.content = pending.reasoning = "";
+      edit((m) => ({
+        ...m,
+        content: m.content + content,
+        ...(reasoning && { reasoning: (m.reasoning ?? "") + reasoning }),
+      }));
+    };
+
     const controller = new AbortController();
     abortRef.current = controller;
     setRunningId(chatId);
@@ -119,15 +143,16 @@ export function ChatApp() {
       await streamChat(
         settings,
         history,
-        (text, kind) =>
-          edit((m) =>
-            kind === "content"
-              ? { ...m, content: m.content + text }
-              : { ...m, reasoning: (m.reasoning ?? "") + text },
-          ),
+        (text, kind) => {
+          if (kind === "content") pending.content += text;
+          else pending.reasoning += text;
+          frame ??= requestAnimationFrame(flush);
+        },
         controller.signal,
       );
+      flush();
     } catch (e) {
+      flush();
       if ((e as Error).name !== "AbortError")
         edit((m) => ({ ...m, error: (e as Error).message }));
     } finally {
@@ -169,24 +194,34 @@ export function ChatApp() {
     respond(id!);
   };
 
-  const retry = () => {
-    if (!chat || runningId) return;
-    const last = chat.messages.at(-1);
+  // Stable across streamed tokens (it reads the chat from the store), so MessageView's memo holds.
+  const chatId = chat?.id;
+  const running = runningId !== null;
+  const retry = useCallback(() => {
+    const current = getState().chats.find((c) => c.id === chatId);
+    if (!current || running) return;
+    const last = current.messages.at(-1);
     if (last?.role !== "assistant") return;
-    actions.updateChat(chat.id, (c) => ({
+    actions.updateChat(current.id, (c) => ({
       ...c,
       messages: c.messages.slice(0, -1),
     }));
-    respond(chat.id);
-  };
+    respond(current.id);
+  }, [chatId, running, respond]);
 
   const stop = () => abortRef.current?.abort();
 
-  const newChat = () => {
+  const newChat = useCallback(() => {
     setActiveId(null);
     setInput("");
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
-  };
+  }, []);
+  const selectChat = useCallback((id: string) => {
+    setActiveId(id);
+    if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+  }, []);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
 
   // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings.
   useEffect(() => {
@@ -205,7 +240,7 @@ export function ChatApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [newChat]);
 
   const composer = (
     <Composer
@@ -233,17 +268,13 @@ export function ChatApp() {
             onClick={() => setSidebarOpen(false)}
           />
           <div className="fixed inset-y-0 left-0 z-40 md:static">
-            <Sidebar
-              chats={chats}
+            <MemoSidebar
+              chats={chatList}
               activeId={activeId}
-              onSelect={(id) => {
-                setActiveId(id);
-                if (window.matchMedia("(max-width: 768px)").matches)
-                  setSidebarOpen(false);
-              }}
+              onSelect={selectChat}
               onNew={newChat}
-              onToggle={() => setSidebarOpen(false)}
-              onSettings={() => setSettingsOpen(true)}
+              onToggle={closeSidebar}
+              onSettings={openSettings}
             />
           </div>
         </>
@@ -270,13 +301,15 @@ export function ChatApp() {
           </span>
         </header>
 
-        {loaded && !chat ? (
+        {/* No chat is open on first render, so the server can paint the start screen; only the
+            server hint waits for stored settings. */}
+        {!chat ? (
           <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
             <h1 className="mb-8 text-center text-[28px] font-medium tracking-tight">
               New chat
             </h1>
             <div className="w-full max-w-3xl">{composer}</div>
-            {!settings.model && (
+            {loaded && !settings.model && (
               <p className="mt-3 text-center text-sm text-muted-foreground">
                 No model selected on {settings.baseUrl}. Choose one below, or{" "}
                 <button

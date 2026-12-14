@@ -1,0 +1,383 @@
+{
+  "label": "r2-memo-message",
+  "cpu": 4,
+  "reps": 5,
+  "at": "2026-12-14T01:00:21.112Z",
+  "stream": {
+    "long-reply": {
+      "split": "train",
+      "runs": [
+        {
+          "wallMs": 14873,
+          "lagMs": 90,
+          "taskMs": 12990.454000000002,
+          "scriptMs": 11257.098000000002,
+          "layoutMs": 443.998,
+          "commits": 1335,
+          "longTasks": 5,
+          "blockingMs": 111,
+          "maxTaskMs": 137
+        },
+        {
+          "wallMs": 14876,
+          "lagMs": 92,
+          "taskMs": 12703.198,
+          "scriptMs": 10987.034,
+          "layoutMs": 415.168,
+          "commits": 1357,
+          "longTasks": 5,
+          "blockingMs": 131,
+          "maxTaskMs": 139
+        },
+        {
+          "wallMs": 14761,
+          "lagMs": 0,
+          "taskMs": 12312.592999999999,
+          "scriptMs": 10646.839999999998,
+          "layoutMs": 409.91,
+          "commits": 1418,
+          "longTasks": 4,
+          "blockingMs": 122,
+          "maxTaskMs": 138
+        },
+        {
+          "wallMs": 14816,
+          "lagMs": 87,
+          "taskMs": 12291.423,
+          "scriptMs": 10621.585,
+          "layoutMs": 394.54400000000004,
+          "commits": 1395,
+          "longTasks": 4,
+          "blockingMs": 161,
+          "maxTaskMs": 188
+        },
+        {
+          "wallMs": 14740,
+          "lagMs": 6,
+          "taskMs": 12249.080999999998,
+          "scriptMs": 10564.872000000001,
+          "layoutMs": 387.1449999999999,
+          "commits": 1378,
+          "longTasks": 6,
+          "blockingMs": 106,
+          "maxTaskMs": 138
+        }
+      ],
+      "summary": {
+        "wallMs": {
+          "median": 14816,
+          "mean": 14813.2,
+          "ci95": 54.75876609274537,
+          "min": 14740,
+          "max": 14876
+        },
+        "lagMs": {
+          "median": 87,
+          "mean": 55,
+          "ci95": 41.679389630847524,
+          "min": 0,
+          "max": 92
+        },
+        "taskMs": {
+          "median": 12312.592999999999,
+          "mean": 12509.3498,
+          "ci95": 285.0380339440735,
+          "min": 12249.080999999998,
+          "max": 12990.454000000002
+        },
+        "scriptMs": {
+          "median": 10646.839999999998,
+          "mean": 10815.4858,
+          "ci95": 260.5017422481293,
+          "min": 10564.872000000001,
+          "max": 11257.098000000002
+        },
+        "layoutMs": {
+          "median": 409.91,
+          "mean": 410.15299999999996,
+          "ci95": 19.32217190244203,
+          "min": 387.1449999999999,
+          "max": 443.998
+        },
+        "commits": {
+          "median": 1378,
+          "mean": 1376.6,
+          "ci95": 28.298762093066898,
+          "min": 1335,
+          "max": 1418
+        },
+        "longTasks": {
+          "median": 5,
+          "mean": 4.8,
+          "ci95": 0.7333648478076925,
+          "min": 4,
+          "max": 6
+        },
+        "blockingMs": {
+          "median": 122,
+          "mean": 126.2,
+          "ci95": 19.057409687572964,
+          "min": 106,
+          "max": 161
+        },
+        "maxTaskMs": {
+          "median": 138,
+          "mean": 148,
+          "ci95": 19.609797551224233,
+          "min": 137,
+          "max": 188
+        }
+      }
+    },
+    "long-history": {
+      "split": "train",
+      "runs": [
+        {
+          "wallMs": 11153,
+          "lagMs": 35,
+          "taskMs": 9412.515,
+          "scriptMs": 7920.317000000001,
+          "layoutMs": 321.861,
+          "commits": 1048,
+          "longTasks": 1,
+          "blockingMs": 12,
+          "maxTaskMs": 62
+        },
+        {
+          "wallMs": 11164,
+          "lagMs": 16,
+          "taskMs": 9475.979,
+          "scriptMs": 7960.743999999999,
+          "layoutMs": 323.957,
+          "commits": 1046,
+          "longTasks": 0,
+          "blockingMs": 0,
+          "maxTaskMs": 0
+        },
+        {
+          "wallMs": 11169,
+          "lagMs": 9,
+          "taskMs": 9776.107000000002,
+          "scriptMs": 8186.136999999999,
+          "layoutMs": 368.0450000000001,
+          "commits": 1042,
+          "longTasks": 0,
+          "blockingMs": 0,
+          "maxTaskMs": 0
+        },
+        {
+          "wallMs": 11213,
+          "lagMs": 81,
+          "taskMs": 9543.301,
+          "scriptMs": 8050.148999999999,
+          "layoutMs": 331.38000000000005,
+          "commits": 1049,
+          "longTasks": 1,
+          "blockingMs": 6,
+          "maxTaskMs": 56
+        },
+        {
+          "wallMs": 11172,
+          "lagMs": 32,
+          "taskMs": 9472.960000000001,
+          "scriptMs": 7980.283000000001,
+          "layoutMs": 321.33299999999997,
+          "commits": 1044,
+          "longTasks": 1,
+          "blockingMs": 6,
+          "maxTaskMs": 56
+        }
+      ],
+      "summary": {
+        "wallMs": {
+          "median": 11169,
+          "mean": 11174.2,
+          "ci95": 20.03998163671813,
+          "min": 11153,
+          "max": 11213
+        },
+        "lagMs": {
+          "median": 32,
+          "mean": 34.6,
+          "ci95": 24.64149540916703,
+          "min": 9,
+          "max": 81
+        },
+        "taskMs": {
+          "median": 9475.979,
+          "mean": 9536.1724,
+          "ci95": 124.3709461030154,
+          "min": 9412.515,
+          "max": 9776.107000000002
+        },
+        "scriptMs": {
+          "median": 7980.283000000001,
+          "mean": 8019.526000000001,
+          "ci95": 91.44482421451862,
+          "min": 7920.317000000001,
+          "max": 8186.136999999999
+        },
+        "layoutMs": {
+          "median": 323.957,
+          "mean": 333.3152,
+          "ci95": 17.378092877755748,
+          "min": 321.33299999999997,
+          "max": 368.0450000000001
+        },
+        "commits": {
+          "median": 1046,
+          "mean": 1045.8,
+          "ci95": 2.5100247010736765,
+          "min": 1042,
+          "max": 1049
+        },
+        "longTasks": {
+          "median": 1,
+          "mean": 0.6,
+          "ci95": 0.480099989585503,
+          "min": 0,
+          "max": 1
+        },
+        "blockingMs": {
+          "median": 6,
+          "mean": 4.8,
+          "ci95": 4.400189086846154,
+          "min": 0,
+          "max": 12
+        },
+        "maxTaskMs": {
+          "median": 56,
+          "mean": 34.8,
+          "ci95": 27.928452588713178,
+          "min": 0,
+          "max": 62
+        }
+      }
+    },
+    "heldout": {
+      "split": "test",
+      "runs": [
+        {
+          "wallMs": 14169,
+          "lagMs": 64,
+          "taskMs": 10726.681,
+          "scriptMs": 8953.579,
+          "layoutMs": 366.963,
+          "commits": 1460,
+          "longTasks": 1,
+          "blockingMs": 57,
+          "maxTaskMs": 107
+        },
+        {
+          "wallMs": 14127,
+          "lagMs": 21,
+          "taskMs": 10519.998999999998,
+          "scriptMs": 8799.403999999999,
+          "layoutMs": 356.47900000000004,
+          "commits": 1466,
+          "longTasks": 0,
+          "blockingMs": 0,
+          "maxTaskMs": 0
+        },
+        {
+          "wallMs": 14173,
+          "lagMs": 94,
+          "taskMs": 10713.268,
+          "scriptMs": 8954.521999999999,
+          "layoutMs": 366.001,
+          "commits": 1457,
+          "longTasks": 1,
+          "blockingMs": 60,
+          "maxTaskMs": 110
+        },
+        {
+          "wallMs": 14124,
+          "lagMs": 45,
+          "taskMs": 10717.378,
+          "scriptMs": 8931.228000000001,
+          "layoutMs": 368.397,
+          "commits": 1456,
+          "longTasks": 1,
+          "blockingMs": 59,
+          "maxTaskMs": 109
+        },
+        {
+          "wallMs": 14135,
+          "lagMs": 65,
+          "taskMs": 10662.708999999999,
+          "scriptMs": 8882.223999999998,
+          "layoutMs": 377.391,
+          "commits": 1473,
+          "longTasks": 1,
+          "blockingMs": 74,
+          "maxTaskMs": 124
+        }
+      ],
+      "summary": {
+        "wallMs": {
+          "median": 14135,
+          "mean": 14145.6,
+          "ci95": 20.66475879365641,
+          "min": 14124,
+          "max": 14173
+        },
+        "lagMs": {
+          "median": 64,
+          "mean": 57.8,
+          "ci95": 23.67790328555297,
+          "min": 21,
+          "max": 94
+        },
+        "taskMs": {
+          "median": 10713.268,
+          "mean": 10668.007000000001,
+          "ci95": 75.73710979608754,
+          "min": 10519.998999999998,
+          "max": 10726.681
+        },
+        "scriptMs": {
+          "median": 8931.228000000001,
+          "mean": 8904.1914,
+          "ci95": 57.42205937290085,
+          "min": 8799.403999999999,
+          "max": 8954.521999999999
+        },
+        "layoutMs": {
+          "median": 366.963,
+          "mean": 367.0462,
+          "ci95": 6.5242483934859425,
+          "min": 356.47900000000004,
+          "max": 377.391
+        },
+        "commits": {
+          "median": 1460,
+          "mean": 1462.4,
+          "ci95": 6.216630598644252,
+          "min": 1456,
+          "max": 1473
+        },
+        "longTasks": {
+          "median": 1,
+          "mean": 0.8,
+          "ci95": 0.392,
+          "min": 0,
+          "max": 1
+        },
+        "blockingMs": {
+          "median": 59,
+          "mean": 50,
+          "ci95": 25.19953332901226,
+          "min": 0,
+          "max": 74
+        },
+        "maxTaskMs": {
+          "median": 109,
+          "mean": 90,
+          "ci95": 44.49243171596715,
+          "min": 0,
+          "max": 124
+        }
+      }
+    }
+  }
+}
