@@ -223,7 +223,6 @@ export function ChatApp() {
     setActiveId(id);
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
-  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
 
   // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings.
@@ -286,47 +285,42 @@ export function ChatApp() {
   );
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
-      {sidebarOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-30 bg-black/30 md:hidden"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <div className="fixed inset-y-0 left-0 z-40 md:static">
-            <MemoSidebar
-              chats={chatList}
-              activeId={activeId}
-              onSelect={selectChat}
-              onNew={newChat}
-              onToggle={closeSidebar}
-              onSettings={openSettings}
-            />
-          </div>
-        </>
-      )}
-
-      <main className="relative flex min-w-0 flex-1 flex-col">
-        <header
-          className={`drag flex h-13 shrink-0 items-center gap-1 px-2 ${sidebarOpen ? "" : "desktop-inset"}`}
+    // The tray: the window behind everything, with a slim title strip on top and the sidebar and
+    // the thread as raised panels inset by an 8px gap.
+    <div className="flex h-dvh flex-col overflow-hidden bg-tray text-foreground">
+      <header className="drag desktop-inset relative flex h-10 shrink-0 items-center gap-0.5 px-2">
+        <SidebarToggle onClick={() => setSidebarOpen((o) => !o)} />
+        <button
+          onClick={newChat}
+          aria-label="New chat"
+          className="no-drag flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
         >
-          {!sidebarOpen && (
-            <>
-              <SidebarToggle onClick={() => setSidebarOpen(true)} />
-              <button
-                onClick={newChat}
-                aria-label="New chat"
-                className="no-drag flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <SquarePen className="size-[18px]" />
-              </button>
-            </>
-          )}
-          <span className="truncate px-2 text-sm font-medium">
-            {chat?.title ?? ""}
-          </span>
-        </header>
+          <SquarePen className="size-[17px]" />
+        </button>
+        <span className="pointer-events-none absolute inset-x-0 mx-auto w-fit max-w-[50%] truncate text-sm text-muted-foreground">
+          {chat?.title ?? ""}
+        </span>
+      </header>
 
+      <div className="flex min-h-0 flex-1 gap-2 px-2 pb-2">
+        {sidebarOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-30 bg-black/30 md:hidden"
+              onClick={() => setSidebarOpen(false)}
+            />
+            <div className="fixed inset-y-2 left-2 z-40 md:static">
+              <MemoSidebar
+                chats={chatList}
+                activeId={activeId}
+                onSelect={selectChat}
+                onSettings={openSettings}
+              />
+            </div>
+          </>
+        )}
+
+        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border bg-background">
         {/* No chat is open on first render, so the server can paint the start screen; only the
             server hint waits for stored settings. */}
         {!chat ? (
@@ -362,7 +356,8 @@ export function ChatApp() {
             </div>
           </>
         )}
-      </main>
+        </main>
+      </div>
 
       <SettingsDialog
         open={settingsOpen}

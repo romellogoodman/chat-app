@@ -63,8 +63,8 @@ function createWindow() {
     minHeight: 400,
     show: false,
     titleBarStyle: "hidden",
-    trafficLightPosition: { x: 16, y: 18 },
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff",
+    trafficLightPosition: { x: 16, y: 14 },
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#040404" : "#f2f2f2",
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
       contextIsolation: true,
@@ -255,7 +255,7 @@ handle("set-secret", (_win, name, value) => {
 on("set-theme-source", (_win, source) => {
   if (!["system", "light", "dark"].includes(source)) return;
   nativeTheme.themeSource = source;
-  for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#0a0a0a" : "#ffffff");
+  for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#040404" : "#f2f2f2");
 });
 on("subscribe", (win, channel, listening) => {
   if (!["menu-action", "open-prompt", "screenshot", "find-result"].includes(channel) || !isBool(listening)) return;
