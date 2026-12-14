@@ -345,6 +345,17 @@ export function ChatApp() {
     });
   }, [newChat]);
 
+  // Desktop: a prompt link (chat://new?prompt=…&model=…) fills a new chat's draft and picks its
+  // model. It's never sent for you.
+  useEffect(() => {
+    return window.chatAppDesktop?.onOpenPrompt?.(({ prompt, model }) => {
+      newChat();
+      setInput(prompt);
+      setSendError(null);
+      if (model) actions.setSettings({ model });
+    });
+  }, [newChat]);
+
   const last = chat?.messages.at(-1);
   const status: ComposerStatus =
     runningId !== null && runningId === chat?.id
