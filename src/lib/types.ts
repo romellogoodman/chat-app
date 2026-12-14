@@ -1,3 +1,5 @@
+import { PROMPT_PRESETS } from "./prompts";
+
 export type Role = "system" | "user" | "assistant";
 
 export type Message = {
@@ -27,25 +29,91 @@ export type Chat = {
  *  "browser": the page calls the model server directly (the hosted site, which can't reach your machine). */
 export type Connection = "auto" | "server" | "browser";
 
-export type Settings = {
+/** Which kind of server the app talks to. Local ones and OpenAI speak the OpenAI API at a known
+ *  address; Anthropic goes through its own SDK; Custom is any other OpenAI-compatible URL. */
+export type Provider = "ollama" | "lmstudio" | "llamacpp" | "openai" | "anthropic" | "custom";
+
+export type ProviderInfo = {
+  id: Provider;
+  name: string;
+  /** Default address. Local providers can override it; Custom has none. */
   baseUrl: string;
-  apiKey: string;
-  model: string;
-  systemPrompt: string;
-  connection: Connection;
+  local: boolean;
+  /** Shows the API key field. */
+  apiKey: boolean;
+  /** "optional": with no model chosen, the server answers with the model it has loaded. */
+  model: "required" | "optional";
 };
 
-export const PRESETS = [
-  { name: "Ollama", baseUrl: "http://localhost:11434/v1" },
-  { name: "LM Studio", baseUrl: "http://localhost:1234/v1" },
-  { name: "llama.cpp", baseUrl: "http://localhost:8080/v1" },
-  { name: "OpenAI", baseUrl: "https://api.openai.com/v1" },
-] as const;
+export const PROVIDERS: ProviderInfo[] = [
+  { id: "ollama", name: "Ollama", baseUrl: "http://localhost:11434/v1", local: true, apiKey: false, model: "required" },
+  { id: "lmstudio", name: "LM Studio", baseUrl: "http://localhost:1234/v1", local: true, apiKey: false, model: "optional" },
+  { id: "llamacpp", name: "llama.cpp", baseUrl: "http://localhost:8080/v1", local: true, apiKey: false, model: "optional" },
+  { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", local: false, apiKey: true, model: "required" },
+  { id: "anthropic", name: "Anthropic", baseUrl: "https://api.anthropic.com", local: false, apiKey: true, model: "required" },
+  { id: "custom", name: "Custom", baseUrl: "", local: false, apiKey: true, model: "required" },
+];
+
+export function providerInfo(id: Provider): ProviderInfo {
+  return PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[PROVIDERS.length - 1];
+}
+
+/** Whether a send needs a model id (LM Studio and llama.cpp use the loaded one). */
+export function needsModel(settings: Pick<Settings, "provider">) {
+  return providerInfo(settings.provider).model === "required";
+}
+
+/** Guesses the provider from a server address (settings saved before providers existed). */
+export function inferProvider(baseUrl: string): Provider {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return "custom";
+  }
+  if (url.hostname === "api.openai.com") return "openai";
+  if (url.hostname === "api.anthropic.com") return "anthropic";
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+    const local = PROVIDERS.find((p) => p.local && new URL(p.baseUrl).port === url.port);
+    if (local) return local.id;
+  }
+  return "custom";
+}
+
+/** The OpenAI-compatible servers, for finding a local server on first run. */
+export const PRESETS = PROVIDERS.filter((p) => p.id !== "anthropic" && p.id !== "custom").map((p) => ({
+  name: p.name,
+  baseUrl: p.baseUrl,
+}));
+
+export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
+
+export type Settings = {
+  provider: Provider;
+  /** The server address in use: the provider's default, a local override, or a Custom URL. */
+  baseUrl: string;
+  apiKey: string;
+  /** Empty means "the loaded model" on providers where the model is optional. */
+  model: string;
+  /** A PROMPT_PRESETS id, or "custom". */
+  promptId: string;
+  /** The chosen preset's text, or the custom text; sent as the system message. */
+  systemPrompt: string;
+  /** What the Custom choice holds, kept while a preset is picked. */
+  customPrompt: string;
+  connection: Connection;
+  /** Address, key and model last used with each provider, restored when switching back. */
+  providers: Partial<Record<Provider, { baseUrl: string; apiKey: string; model: string }>>;
+};
 
 export const DEFAULT_SETTINGS: Settings = {
+  provider: "ollama",
   baseUrl: "http://localhost:11434/v1",
   apiKey: "",
   model: "",
-  systemPrompt: "",
+  promptId: PROMPT_PRESETS[0].id,
+  systemPrompt: PROMPT_PRESETS[0].text,
+  customPrompt: "",
   connection: "auto",
+  providers: {},
 };

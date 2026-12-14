@@ -8,7 +8,8 @@ export function authHeaders(apiKey: string): Record<string, string> {
   return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
 }
 
-export type ModelInfo = { id: string };
+/** `name` is a display name, when the server gives one (Anthropic does). */
+export type ModelInfo = { id: string; name?: string };
 
 export function parseModels(json: unknown): ModelInfo[] {
   const data = (json as { data?: unknown; models?: unknown })?.data ?? (json as { models?: unknown })?.models;
