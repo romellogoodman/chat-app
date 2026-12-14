@@ -45,3 +45,18 @@ Round 7 found with `bench/profile.mjs`: highlight.js `registerLanguage`/grammar 
 top self time. A/B (2×3 reps), task ms A → B, round 1 / round 2: long-reply 9342 → 4905 / 7402 → 5485;
 long-history 6863 → 4177 / 5946 → 4487; heldout 6774 → 5187 / 6245 → 4819. Script time ~halves
 (long-reply 6229 → 2567 / 5119 → 2836).
+
+## Noise check at the end (A/A)
+
+A planned final A/B (baseline vs HEAD) was cut short by time. By mistake one pass ran HEAD against
+itself (`bench/results/aa/`), which gives the end-of-session noise: task ms for the same build differed
+4836 vs 5080 vs 5666 (long-reply), 4251 vs 4612 vs 4739 (long-history), 5034 vs 4784 vs 5348 (heldout),
+so about ±10% between runs under the machine's load at the time. Every kept round beat that margin.
+
+## Not tried (ideas left)
+
+- `content-visibility: auto` on settled messages to cut the layout that the stick-to-bottom scroll forces
+  every frame (~0.5 s of a long-reply run); it's CSS, so it belongs to the UI pass.
+- Lazy-load SettingsDialog (Base UI Dialog) to trim the initial JS further; it's mounted closed on
+  every load.
+- Skip highlighting the still-growing last code block until it closes (visible change, so not done).
