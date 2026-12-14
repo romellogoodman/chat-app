@@ -1,6 +1,6 @@
 # The macOS .app only: a shell around the chat-app checkout it was built from (checkout.json).
 # `npm run build:mac` → dist/mac*/Chat.app; `npm run install:mac` moves it into /Applications.
-# No dmg, no signing, no notarizing, no publishing.
+# No dmg, no signing, no notarizing, no publishing (updates read a feed set up by hand; lib/updates.mjs).
 appId: com.romellogoodman.chat
 productName: Chat
 directories:
@@ -12,11 +12,17 @@ files:
   - preload.cjs
   - lib/**
   - checkout.json
+protocols:
+  - name: Chat prompt link
+    schemes:
+      - chat
 mac:
   target: dir
   icon: build/icon.icns
   category: public.app-category.productivity
   identity: null
   notarize: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Chat uses the microphone for dictation when you ask it to.
 npmRebuild: false
 publish: null

@@ -1,5 +1,76 @@
-// Tells the page it's inside the desktop app, so its top bar leaves room for the traffic lights
-// (src/app/layout.tsx turns this into data-desktop on <html>). Sandboxed preload, so CommonJS.
-const { contextBridge } = require("electron");
+// window.chatAppDesktop: the page's one way into the desktop app (types in bridge.d.ts). Its being
+// there tells the page it's inside the app (src/app/layout.tsx sets data-desktop on <html>).
+// Sandboxed preload, so CommonJS and only electron's renderer modules. Every call is checked again
+// in main.mjs; this side only shapes arguments.
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
-contextBridge.exposeInMainWorld("chatAppDesktop", { platform: process.platform });
+const versionArg = process.argv.find((arg) => arg.startsWith("--chat-app-version="));
+const send = (channel, ...args) => ipcRenderer.send(`chat:${channel}`, ...args);
+const invoke = (channel, ...args) => ipcRenderer.invoke(`chat:${channel}`, ...args);
+
+// Subscriptions: main holds events (prompt links, screenshots) until a page listens for them, and
+// sends menu actions as keystrokes to pages that don't listen, so it's told when listening starts
+// and stops.
+const listeners = new Map(); // channel → Set<callback>
+function subscribe(channel, callback) {
+  if (typeof callback !== "function") throw new TypeError("Pass a function.");
+  let set = listeners.get(channel);
+  if (!set) {
+    set = new Set();
+    listeners.set(channel, set);
+    ipcRenderer.on(`chat:${channel}`, (_event, payload) => {
+      for (const cb of [...set]) {
+        try {
+          cb(payload);
+        } catch (error) {
+          console.error(error);
+        }
+      }
+    });
+  }
+  set.add(callback);
+  if (set.size === 1) send("subscribe", channel, true);
+  return () => {
+    if (set.delete(callback) && set.size === 0) send("subscribe", channel, false);
+  };
+}
+
+contextBridge.exposeInMainWorld("chatAppDesktop", {
+  platform: process.platform,
+  version: versionArg ? versionArg.slice("--chat-app-version=".length) : "",
+
+  setBadge: (text) => send("set-badge", text == null ? null : String(text)),
+
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+
+  getSecret: (name) => invoke("get-secret", String(name)),
+  setSecret: (name, value) => invoke("set-secret", String(name), value == null ? null : String(value)),
+
+  onMenuAction: (cb) => subscribe("menu-action", cb),
+  setThemeSource: (source) => send("set-theme-source", String(source)),
+
+  setBusy: (busy) => send("set-busy", Boolean(busy)),
+
+  modelServers: () => invoke("model-servers"),
+  startModelServer: (id) => invoke("start-model-server", String(id)),
+  stopModelServer: (id) => invoke("stop-model-server", String(id)),
+
+  onOpenPrompt: (cb) => subscribe("open-prompt", cb),
+
+  openWindow: (chatId) => send("open-window", chatId == null ? null : String(chatId)),
+
+  find: (text, opts) =>
+    send("find", String(text), {
+      forward: opts?.forward === undefined ? undefined : Boolean(opts.forward),
+      findNext: opts?.findNext === undefined ? undefined : Boolean(opts.findNext),
+    }),
+  stopFind: () => send("stop-find"),
+  onFindResult: (cb) => subscribe("find-result", cb),
+
+  captureScreen: () => invoke("capture-screen"),
+  onScreenshot: (cb) => subscribe("screenshot", cb),
+
+  askMicrophone: () => invoke("ask-microphone"),
+
+  checkForUpdates: () => invoke("check-for-updates"),
+});
