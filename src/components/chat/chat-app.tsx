@@ -284,13 +284,15 @@ export function ChatApp() {
           </span>
         </header>
 
-        {loaded && !chat ? (
+        {/* No chat is open on first render, so the server can paint the start screen; only the
+            server hint waits for stored settings. */}
+        {!chat ? (
           <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
             <h1 className="mb-8 text-center text-[28px] font-medium tracking-tight">
               What can I help with?
             </h1>
             <div className="w-full max-w-3xl">{composer}</div>
-            {!settings.model && (
+            {loaded && !settings.model && (
               <p className="mt-3 text-center text-sm text-muted-foreground">
                 Connected to {settings.baseUrl}.{" "}
                 <button

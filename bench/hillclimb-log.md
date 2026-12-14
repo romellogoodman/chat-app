@@ -29,3 +29,7 @@ LCP 568 → 516 ms, hydrated 530 → 481 ms (empty storage); LCP 620 → 560 ms 
 Streaming numbers for round 4 come from an interleaved A/B against round 3 (`bench/ab.sh`), because
 machine load from other work drifted between runs: round 3 measured 7187/5703/5246 and 7xxx/5831/5168
 in the same session, so round 4 is neutral on streaming. From here on rounds are judged by A/B.
+| 5 | Server-render the start screen (it was gated on localStorage having loaded); only the "Connected to" hint waits | (not run: path unchanged) | | | yes |
+
+Round 5 A/B (load, 2×5 reps each side): LCP 524–556 → 180 ms (empty), 580–600 → 176–180 ms (seeded);
+hydration unchanged (≈490–510 ms); seeded TBT 26–42 → 6–12 ms.
