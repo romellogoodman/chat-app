@@ -15,8 +15,10 @@ import {
   shell,
   systemPreferences,
 } from "electron";
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { agentsBusy, registerAgents, stopAllAgents, windowClosed } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
@@ -28,6 +30,7 @@ import { prefs } from "./lib/store.mjs";
 import { checkForUpdates, downloadAndInstall } from "./lib/updates.mjs";
 import { claimWindowState, trackWindowState } from "./lib/window-state.mjs";
 
+const execFileAsync = promisify(execFile);
 const here = import.meta.dirname;
 const DEV_ICON = path.join(here, "build", "icon-dev.png");
 const ORIGIN = new URL(BASE).origin;
@@ -380,15 +383,40 @@ handle("save-file", async (win, name, text) => {
   return path.basename(filePath);
 });
 
+// A ChatGPT or Claude data export comes as a .zip (pictures and all, sometimes gigabytes); only its
+// conversations.json is read, with macOS's own unzip.
+async function conversationsFromZip(file) {
+  const run = (args) => execFileAsync("/usr/bin/unzip", args, { maxBuffer: CHATS_FILE_MAX_BYTES, encoding: "utf8" });
+  let listing;
+  try {
+    listing = (await run(["-Z1", file])).stdout;
+  } catch {
+    throw new Error("That .zip file is damaged or isn't a zip file.");
+  }
+  const entry = listing
+    .split("\n")
+    .filter((name) => (name === "conversations.json" || name.endsWith("/conversations.json")) && !name.startsWith("__MACOSX/"))
+    .sort((a, b) => a.split("/").length - b.split("/").length)[0];
+  if (!entry) throw new Error(`${path.basename(file)} has no conversations.json in it: is it a ChatGPT or Claude data export?`);
+  try {
+    return (await run(["-p", file, entry.replace(/[[\]*?\\]/g, "\\$&")])).stdout;
+  } catch (error) {
+    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("That export's conversations.json is too large to import.");
+    throw new Error("Couldn't read conversations.json from that .zip file.");
+  }
+}
+
 handle("open-chats-file", async (win) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     title: "Import chats",
+    message: "A chats file from Chat, or a ChatGPT or Claude data export (.zip or conversations.json)",
     buttonLabel: "Import",
     properties: ["openFile"],
-    filters: [{ name: "Chats", extensions: ["json"] }],
+    filters: [{ name: "Chats", extensions: ["json", "zip"] }],
   });
   if (canceled || !filePaths[0]) return null;
   const file = filePaths[0];
+  if (path.extname(file).toLowerCase() === ".zip") return { name: path.basename(file), text: await conversationsFromZip(file) };
   if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("That file is too large to import.");
   return { name: path.basename(file), text: await fs.readFile(file, "utf8") };
 });

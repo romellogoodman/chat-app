@@ -612,7 +612,7 @@ function ChatsSection({ startImport }: { startImport?: boolean }) {
         )}
       >
         {status?.text ??
-          "One file with every chat, pictures and widgets included; your API key isn't in it. Importing adds new chats and updates older copies, and never deletes any."}
+          "One file with every chat, pictures and widgets included; your API key isn't in it. Import also takes a ChatGPT or Claude data export (the .zip, or its conversations.json). Importing adds new chats and updates older copies, and never deletes any."}
       </p>
     </div>
   );

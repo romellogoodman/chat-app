@@ -1,6 +1,7 @@
 // Saving and opening files from the page: macOS's own dialogs in the desktop app, a download and a
 // file input on the web.
-import { chatToMarkdown, parseChatsFile, toChatsFile } from "./portable";
+import { readZipText, isZip } from "./importers/zip";
+import { chatToMarkdown, parseImport, toChatsFile } from "./portable";
 import { actions, getState } from "./store";
 
 /** Saves `text` as `name` (.json or .md). Resolves false if the person cancelled the dialog. */
@@ -17,22 +18,28 @@ export async function saveFile(name: string, text: string): Promise<boolean> {
   return true;
 }
 
-/** Asks for a .json file and reads it; null if cancelled. On the web, call it from a click. */
-export async function openJsonFile(): Promise<{ name: string; text: string } | null> {
+/** Asks for a file to import and reads it; null if cancelled. On the web, call it from a click.
+ *  A .zip (a ChatGPT or Claude data export as downloaded) gives its conversations.json. */
+export async function openImportFile(): Promise<{ name: string; text: string } | null> {
   const desktop = window.chatAppDesktop?.openChatsFile;
   if (desktop) return desktop();
-  return new Promise((resolve, reject) => {
+  const file = await new Promise<File | null>((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".json,application/json";
+    input.accept = ".json,.zip,application/json,application/zip";
     input.addEventListener("cancel", () => resolve(null));
-    input.addEventListener("change", () => {
-      const file = input.files?.[0];
-      if (!file) return resolve(null);
-      file.text().then((text) => resolve({ name: file.name, text }), reject);
-    });
+    input.addEventListener("change", () => resolve(input.files?.[0] ?? null));
     input.click();
   });
+  return file && readImportFile(file);
+}
+
+/** A picked or dropped file's text, unzipping conversations.json from a data export's .zip. */
+export async function readImportFile(file: File): Promise<{ name: string; text: string }> {
+  if (!(await isZip(file))) return { name: file.name, text: await file.text() };
+  const found = await readZipText(file, "conversations.json");
+  if (!found) throw new Error(`${file.name} has no conversations.json in it: is it a ChatGPT or Claude data export?`);
+  return { name: file.name, text: found.text };
 }
 
 /** "My trip: Lisbon?" → "my-trip-lisbon". */
@@ -77,20 +84,35 @@ export async function copyMarkdown(id: string) {
   if (chat) await navigator.clipboard.writeText(chatToMarkdown(chat));
 }
 
-/** Asks for a chats file and merges it in; a sentence saying what happened, or null if cancelled.
- *  Throws with a readable message when the file isn't one. */
+/** Asks for a chats file (or a ChatGPT or Claude export) and merges it in; a sentence saying what
+ *  happened, or null if cancelled. Throws with a readable message when the file isn't one. */
 export async function importChatsFile(): Promise<string | null> {
-  const file = await openJsonFile();
-  if (!file) return null;
-  const { chats, damaged } = parseChatsFile(file.text);
-  if (!chats.length && !damaged.length) return `${file.name} has no chats in it.`;
+  const file = await openImportFile();
+  return file && importText(file.name, file.text);
+}
+
+/** Merges a file's chats in by id (newer copy wins), and says what happened. */
+export function importText(name: string, text: string): string {
+  const parsed = parseImport(text);
+  const { chats, damaged } = parsed;
+  if (!chats.length && !damaged.length && !parsed.empty) return `${name} has no chats in it.`;
   const r = actions.importChats(chats);
-  const n = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
+  const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   const parts = [
-    r.added && `${n(r.added)} added`,
+    r.added && `${plural(r.added, "chat")} added`,
     r.updated && `${r.updated} updated`,
     r.skipped && `${r.skipped} already here`,
     damaged.length && `${damaged.length} damaged and left out (${damaged[0].title}: ${damaged[0].reason})`,
   ].filter(Boolean);
-  return `${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase());
+  let summary = parts.length ? `${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase()) : "";
+  if (parsed.source !== "Chat") {
+    summary = `From ${parsed.source}: ${summary.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}`;
+    summary += ` (${plural(parsed.messages, "message")}).`;
+    const left = [
+      parsed.empty && plural(parsed.empty, "empty conversation"),
+      parsed.skippedParts && `${parsed.skippedParts} ${parsed.skippedParts === 1 ? "picture, file or tool step" : "pictures, files or tool steps"}`,
+    ].filter(Boolean);
+    if (left.length) summary += ` Left out: ${left.join(" and ")}.`;
+  }
+  return summary.trim() || `${name} has no chats in it.`;
 }

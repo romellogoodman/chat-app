@@ -3,6 +3,8 @@
 // No settings and never an API key: a file is something people send each other.
 import { z } from "zod";
 import { historyText } from "./gen-ui/parts";
+import { importChatGPT, isChatGPTExport } from "./importers/chatgpt";
+import { importClaude, isClaudeExport } from "./importers/claude";
 import type { Chat } from "./types";
 
 export const FORMAT = "chat-app.chats";
@@ -58,6 +60,7 @@ const chat = z.object({
   projectId: z.string().optional(),
   pinnedAt: z.number().optional(),
   agent: z.looseObject({ mode: z.enum(["ask", "edits", "all"]) }).optional(),
+  source: z.enum(["chatgpt", "claude"]).optional(),
 });
 
 const envelope = z.object({
@@ -78,23 +81,40 @@ export type ParsedChats = {
   damaged: { title: string; reason: string }[];
 };
 
-/** Reads a chats file. Throws an Error with a sentence a person can act on when it isn't one. */
-export function parseChatsFile(text: string): ParsedChats {
+export type ParsedImport = ParsedChats & {
+  /** Whose file it was: this app's own, or another app's data export. */
+  source: "Chat" | "ChatGPT" | "Claude";
+  messages: number;
+  /** Other apps' exports: conversations with no text (left out), and pictures, files and tool
+   *  output left out of the rest. */
+  empty: number;
+  skippedParts: number;
+};
+
+/** Reads any file Import takes: a chats file, or conversations.json from a ChatGPT or Claude data
+ *  export. Throws an Error with a sentence a person can act on when it's none of them. */
+export function parseImport(text: string): ParsedImport {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     throw new Error("This file isn't a chats export: it isn't valid JSON.");
   }
-  const other = otherAppExport(data);
-  if (other) throw new Error(`This looks like a ${other} data export. Importing those isn't supported yet.`);
+  if (isChatGPTExport(data)) return importChatGPT(data);
+  if (isClaudeExport(data)) return importClaude(data);
+  const own = parseChatsData(data);
+  const messages = own.chats.reduce((n, c) => n + c.messages.length, 0);
+  return { ...own, source: "Chat", messages, empty: 0, skippedParts: 0 };
+}
+
+function parseChatsData(data: unknown): ParsedChats {
   const head = envelope.safeParse(data);
   if (!head.success) {
     const format = (data as { format?: unknown } | null)?.format;
     throw new Error(
       format === FORMAT
         ? `This chats export is damaged (${describe(head.error)}).`
-        : "This file isn't a chats export from Chat.",
+        : "This file isn't a chats export from Chat, or conversations.json from a ChatGPT or Claude export.",
     );
   }
   if (head.data.version > VERSION)
@@ -119,15 +139,6 @@ export function parseChatsFile(text: string): ParsedChats {
 function describe(error: z.ZodError) {
   const issue = error.issues[0];
   return issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message;
-}
-
-/** ChatGPT and Claude both export a conversations.json array; name them so the error is useful. */
-function otherAppExport(data: unknown): string | null {
-  const first = Array.isArray(data) ? (data[0] as Record<string, unknown> | undefined) : undefined;
-  if (!first || typeof first !== "object") return null;
-  if ("mapping" in first && "current_node" in first) return "ChatGPT";
-  if ("chat_messages" in first) return "Claude";
-  return null;
 }
 
 /** One chat as Markdown to read outside the app or paste into notes. Widgets are written as the

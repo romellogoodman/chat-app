@@ -66,8 +66,8 @@ export interface ChatAppDesktop {
   /** macOS's save dialog, starting in Downloads with `name` (.json or .md only), then writes
    *  `text` there. The saved file's name, or null when cancelled. */
   saveFile?(name: string, text: string): Promise<string | null>;
-  /** macOS's open dialog for one .json file (up to 200 MB); its name and text, or null when
-   *  cancelled. */
+  /** macOS's open dialog for one .json file (up to 200 MB) or a ChatGPT/Claude export .zip (its
+   *  conversations.json, read with unzip); its name and text, or null when cancelled. */
   openChatsFile?(): Promise<{ name: string; text: string } | null>;
 
   // 4 · Secrets, encrypted with a key in the macOS Keychain. Names: [A-Za-z0-9._:-]{1,128}.
