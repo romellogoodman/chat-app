@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { ArrowUp, Square } from "lucide-react";
+import type { Dictation } from "@/lib/transcribe";
 import { cn } from "@/lib/utils";
+import { DictateControls, useVoice } from "./voice";
 
 /**
  * ready: nothing running. submitted: sent, no token yet. streaming: tokens arriving.
@@ -13,15 +15,17 @@ export type ComposerStatus = "ready" | "submitted" | "streaming" | "error";
 const cssAutosize =
   typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
 
-/** A button in the tray (Attach, Dictate): words beside a small icon, no tooltip needed. */
-export const trayButton =
-  "no-drag inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-[15px]";
-
 /**
  * The message box, "C · Tray": a card holding what is being sent (attachments, the words, Send)
  * inside a grey tray for the controls about it (`trayStart`: Attach and the model; `trayEnd`:
  * Dictate, or the recording state). The empty state and the thread use this same component.
  */
+/** The draft, then dictated words: on a new line after a line break, else after a space. */
+function joinDraft(draft: string, words: string) {
+  if (!draft.trim()) return words;
+  return draft + (/\s$/.test(draft) ? "" : " ") + words;
+}
+
 export function Composer({
   value,
   onChange,
@@ -32,9 +36,9 @@ export function Composer({
   placeholder,
   attachments,
   hasAttachments,
-  live,
+  dictation,
+  onNotice,
   trayStart,
-  trayEnd,
   onPaste,
 }: {
   value: string;
@@ -50,10 +54,11 @@ export function Composer({
   attachments?: React.ReactNode;
   /** Something is attached, so the message can go without words. */
   hasAttachments?: boolean;
-  /** Dictation is running: the words shown are provisional (muted, read-only). */
-  live?: boolean;
+  /** Where Dictate's words come from, or why it's off. */
+  dictation: Dictation;
+  /** Something to tell the user under the box (a refused microphone, a failed transcription). */
+  onNotice: (message: string | null) => void;
   trayStart?: React.ReactNode;
-  trayEnd?: React.ReactNode;
   onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -73,6 +78,20 @@ export function Composer({
   useEffect(() => {
     ref.current?.focus();
   }, []);
+
+  // Done puts the words after the draft as ordinary, editable text; nothing is sent.
+  const voice = useVoice(
+    dictation,
+    (text) => {
+      onChange(joinDraft(value, text));
+      onNotice(null);
+      ref.current?.focus();
+    },
+    onNotice,
+  );
+  // While recording (and the last pass), the words so far show muted after the draft.
+  const live = voice.state !== "idle";
+  const shown = live && voice.live ? joinDraft(value, voice.live) : value;
 
   const running = status === "submitted" || status === "streaming";
   const canSend =
@@ -96,7 +115,7 @@ export function Composer({
             rows={1}
             name="message"
             aria-label="Message"
-            value={value}
+            value={shown}
             readOnly={live}
             placeholder={live ? "Listening…" : placeholder}
             onChange={(e) => onChange(e.target.value)}
@@ -140,7 +159,7 @@ export function Composer({
       <div className="flex h-10 items-center gap-0.5 px-1.5 text-sm text-muted-foreground">
         <div className="flex min-w-0 items-center gap-0.5">{trayStart}</div>
         <span className="flex-1" />
-        {trayEnd}
+        <DictateControls voice={voice} dictation={dictation} />
       </div>
     </form>
   );

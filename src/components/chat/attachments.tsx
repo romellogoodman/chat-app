@@ -13,7 +13,7 @@ import {
 } from "@/lib/attachments";
 import type { Attachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { trayButton } from "./composer";
+import { trayButton } from "./tray";
 
 const never = () => () => {};
 /** In the desktop app with its attach dialog (false while rendering on the server). */

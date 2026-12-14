@@ -12,6 +12,7 @@ import {
   type Message,
 } from "@/lib/types";
 import { toChatMessage, type ChatMessage } from "@/lib/attachments";
+import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
@@ -43,6 +44,8 @@ export function ChatApp() {
   const [proxy, setProxy] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const attach = useAttachments();
+  const [localVoice, setLocalVoice] = useState<Awaited<ReturnType<typeof localTranscriber>> | null>(null);
+  const dictation = pickDictation(settings, localVoice);
   // A file dragged over the conversation: the panel shows where it will land.
   const [dragging, setDragging] = useState(false);
 
@@ -61,6 +64,7 @@ export function ChatApp() {
         return;
       }
     });
+    localTranscriber().then(setLocalVoice);
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
     // Fetch the markdown renderer after the first screen is up, before any chat needs it.
     if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
@@ -280,6 +284,8 @@ export function ChatApp() {
           <DraftAttachments items={attach.items} onRemove={attach.remove} />
         }
         hasAttachments={attach.items.length > 0}
+        dictation={dictation}
+        onNotice={attach.setError}
         onPaste={(e) => {
           const files = [...e.clipboardData.files];
           if (!files.length) return;
