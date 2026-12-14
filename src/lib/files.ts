@@ -1,7 +1,7 @@
 // Saving and opening files from the page: macOS's own dialogs in the desktop app, a download and a
 // file input on the web.
-import { toChatsFile } from "./portable";
-import { getState } from "./store";
+import { parseChatsFile, toChatsFile } from "./portable";
+import { actions, getState } from "./store";
 
 /** Saves `text` as `name` (.json or .md). Resolves false if the person cancelled the dialog. */
 export async function saveFile(name: string, text: string): Promise<boolean> {
@@ -64,4 +64,22 @@ export function exportChat(id: string) {
   const chat = getState().chats.find((c) => c.id === id);
   if (!chat) return Promise.resolve(false);
   return saveFile(`${fileSlug(chat.title)}.json`, toChatsFile([chat]));
+}
+
+/** Asks for a chats file and merges it in; a sentence saying what happened, or null if cancelled.
+ *  Throws with a readable message when the file isn't one. */
+export async function importChatsFile(): Promise<string | null> {
+  const file = await openJsonFile();
+  if (!file) return null;
+  const { chats, damaged } = parseChatsFile(file.text);
+  if (!chats.length && !damaged.length) return `${file.name} has no chats in it.`;
+  const r = actions.importChats(chats);
+  const n = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
+  const parts = [
+    r.added && `${n(r.added)} added`,
+    r.updated && `${r.updated} updated`,
+    r.skipped && `${r.skipped} already here`,
+    damaged.length && `${damaged.length} damaged and left out (${damaged[0].title}: ${damaged[0].reason})`,
+  ].filter(Boolean);
+  return `${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase());
 }

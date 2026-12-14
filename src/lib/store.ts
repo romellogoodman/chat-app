@@ -129,6 +129,40 @@ export const actions = {
   deleteChat(id: string) {
     set({ chats: getState().chats.filter((c) => c.id !== id) });
   },
+  /** Merges imported chats by id: new ones are added, one already here is replaced only when the
+   *  imported copy is newer, and nothing is deleted. Saves at once, and throws (changing nothing)
+   *  if storage is full. */
+  importChats(incoming: Chat[]) {
+    const byId = new Map(getState().chats.map((c) => [c.id, c]));
+    const result = { added: 0, updated: 0, skipped: 0 };
+    // A file holding the same chat twice: its newest copy counts.
+    const newest = new Map<string, Chat>();
+    for (const c of incoming) {
+      const seen = newest.get(c.id);
+      if (!seen || c.updatedAt > seen.updatedAt) newest.set(c.id, c);
+    }
+    for (const c of newest.values()) {
+      const here = byId.get(c.id);
+      if (!here) result.added++;
+      else if (c.updatedAt > here.updatedAt) result.updated++;
+      else {
+        result.skipped++;
+        continue;
+      }
+      byId.set(c.id, c);
+    }
+    if (result.added + result.updated === 0) return result;
+    const chats = [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    try {
+      localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+    } catch {
+      throw new Error(
+        "There isn't room in this browser's storage for these chats (pictures take the most). Nothing was imported.",
+      );
+    }
+    set({ chats });
+    return result;
+  },
 };
 
 export function uid() {

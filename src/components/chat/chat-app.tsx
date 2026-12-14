@@ -44,6 +44,8 @@ export function ChatApp() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Settings opened by File › Import Chats…, which asks for the file at once.
+  const [importing, setImporting] = useState(false);
   const [proxy, setProxy] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const attach = useAttachments();
@@ -306,6 +308,10 @@ export function ChatApp() {
         window.chatAppDesktop?.openWindow?.(activeRef.current ?? undefined);
       else if (action === "export-chats")
         exportAllChats().catch((e) => console.error("Export failed", e));
+      else if (action === "import-chats") {
+        setImporting(true);
+        setSettingsOpen(true);
+      }
     });
   }, [newChat]);
 
@@ -474,7 +480,11 @@ export function ChatApp() {
 
       <SettingsDialog
         open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+        onOpenChange={(open) => {
+          setSettingsOpen(open);
+          if (!open) setImporting(false);
+        }}
+        startImport={importing}
         settings={settings}
         proxy={proxy}
       />
