@@ -93,7 +93,7 @@ export async function streamChat(
   }
   const result = streamText({
     model: chatModel(settings, server),
-    ...modelMessages(messages),
+    ...modelMessages(messages, tools),
     ...(tools && {
       tools: genUITools,
       // One step may show a widget; a second lets the model add its note after it, without tools.

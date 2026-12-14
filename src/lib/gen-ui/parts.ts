@@ -12,16 +12,23 @@ export function toolName(p: ToolPart) {
   return p.type === "dynamic-tool" ? (p as { toolName: string }).toolName : p.type.slice(5);
 }
 
-/** A reply as the model sees it on the next turn: its text, with each widget it showed written as
- *  one line of JSON (and what the reader did in it), so "more like Server" has something to point at. */
+/** What the model is told a widget did once it's on screen, with what the reader did in it. */
+export function shownText(m: Message, p: ToolPart) {
+  const state = m.widgetState?.[p.toolCallId];
+  return `Shown to the person.${state === undefined ? "" : ` Their state in it: ${JSON.stringify(state)}`}`;
+}
+
+/** A reply as plain text for the next turn: each widget it showed written as the ```ui fence the
+ *  Inline JSON mode uses, so the model reads it in the form it would write. (Tools mode sends real
+ *  tool calls instead; see modelMessages.) */
 export function historyText(m: Message, text: string) {
   if (!m.parts) return text;
   return m.parts
     .map((p) => {
       if (p.type === "text") return p.text;
       if (!isToolPart(p) || p.input === undefined) return "";
-      const state = m.widgetState?.[p.toolCallId];
-      return `[Showed a ${toolName(p)} widget: ${JSON.stringify(p.input)}${state === undefined ? "" : `; the reader's state: ${JSON.stringify(state)}`}]`;
+      const type = toolName(p).replace(/^show_/, "");
+      return "```ui\n" + JSON.stringify({ type, ...(p.input as object) }) + "\n```";
     })
     .filter((t) => t.trim())
     .join("\n\n");

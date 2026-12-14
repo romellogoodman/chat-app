@@ -82,7 +82,7 @@ export function ChatApp() {
       .filter((m) => !m.error || m.content)
       .map((m) => {
         const message = toChatMessage(m);
-        return { ...message, content: historyText(m, message.content) };
+        return m.parts ? { ...message, content: historyText(m, message.content), reply: m } : message;
       });
     if (settings.systemPrompt.trim())
       history.unshift({
