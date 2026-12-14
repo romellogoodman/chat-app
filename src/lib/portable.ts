@@ -2,6 +2,7 @@
 // One file moves chats between the website, the desktop app, another computer or a backup.
 // No settings and never an API key: a file is something people send each other.
 import { z } from "zod";
+import { historyText } from "./gen-ui/parts";
 import type { Chat } from "./types";
 
 export const FORMAT = "chat-app.chats";
@@ -122,4 +123,26 @@ function otherAppExport(data: unknown): string | null {
   if ("mapping" in first && "current_node" in first) return "ChatGPT";
   if ("chat_messages" in first) return "Claude";
   return null;
+}
+
+/** One chat as Markdown to read outside the app or paste into notes. Widgets are written as the
+ *  ```ui fences the app reads back; pictures are named, not embedded. */
+export function chatToMarkdown(c: Chat): string {
+  const out = [`# ${c.title}`];
+  for (const m of c.messages) {
+    if (m.role === "system") continue;
+    out.push(m.role === "user" ? "## You" : `## ${m.model || "Assistant"}`);
+    if (m.reasoning?.trim()) {
+      const secs = m.reasoningMs ? ` for ${Math.max(1, Math.round(m.reasoningMs / 1000))}s` : "";
+      out.push(`<details><summary>Thought${secs}</summary>\n\n${m.reasoning.trim()}\n\n</details>`);
+    }
+    const text = historyText(m, m.content).trim();
+    if (text) out.push(text);
+    if (m.attachments?.length) {
+      const kinds = { image: "picture", text: "file", folder: "folder" } as const;
+      out.push(`_Attached: ${m.attachments.map((a) => `${a.name} (${kinds[a.kind]})`).join(", ")}_`);
+    }
+    if (m.error) out.push(`> Error: ${m.error}`);
+  }
+  return out.join("\n\n") + "\n";
 }

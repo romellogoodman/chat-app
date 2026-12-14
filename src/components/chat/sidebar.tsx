@@ -1,6 +1,8 @@
 "use client";
 import {
+  Copy,
   Download,
+  FileText,
   MoreHorizontal,
   PanelLeft,
   Settings as SettingsIcon,
@@ -15,7 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { exportChat } from "@/lib/files";
+import { copyMarkdown, downloadMarkdown, exportChat } from "@/lib/files";
 import { actions } from "@/lib/store";
 import type { Chat } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -123,6 +125,12 @@ function ChatRow({
             {/* The list's Chat may hold stale messages; these read the stored one by id. */}
             <DropdownMenuItem onClick={() => void exportChat(chat.id)}>
               <Download className="size-4" /> Export chat
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void copyMarkdown(chat.id)}>
+              <Copy className="size-4" /> Copy as Markdown
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void downloadMarkdown(chat.id)}>
+              <FileText className="size-4" /> Download .md
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem

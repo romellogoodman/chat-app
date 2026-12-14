@@ -1,6 +1,6 @@
 // Saving and opening files from the page: macOS's own dialogs in the desktop app, a download and a
 // file input on the web.
-import { parseChatsFile, toChatsFile } from "./portable";
+import { chatToMarkdown, parseChatsFile, toChatsFile } from "./portable";
 import { actions, getState } from "./store";
 
 /** Saves `text` as `name` (.json or .md). Resolves false if the person cancelled the dialog. */
@@ -64,6 +64,17 @@ export function exportChat(id: string) {
   const chat = getState().chats.find((c) => c.id === id);
   if (!chat) return Promise.resolve(false);
   return saveFile(`${fileSlug(chat.title)}.json`, toChatsFile([chat]));
+}
+
+/** One chat as a .md file, or onto the clipboard. */
+export function downloadMarkdown(id: string) {
+  const chat = getState().chats.find((c) => c.id === id);
+  if (!chat) return Promise.resolve(false);
+  return saveFile(`${fileSlug(chat.title)}.md`, chatToMarkdown(chat));
+}
+export async function copyMarkdown(id: string) {
+  const chat = getState().chats.find((c) => c.id === id);
+  if (chat) await navigator.clipboard.writeText(chatToMarkdown(chat));
 }
 
 /** Asks for a chats file and merges it in; a sentence saying what happened, or null if cancelled.
