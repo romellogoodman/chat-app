@@ -545,7 +545,10 @@ export function ChatApp() {
         open={editingProject !== null}
         onOpenChange={(open) => !open && setEditingProject(null)}
         project={projects.find((p) => p.id === editingProject) ?? null}
-        onCreated={(p) => newChatIn(p.id)}
+        onCreated={(p) => {
+          newChatIn(p.id);
+          setEditingProject(p.id); // stay open to add files
+        }}
         onDeleted={(id) => {
           if (draftProjectId === id) setDraftProjectId(null);
         }}
