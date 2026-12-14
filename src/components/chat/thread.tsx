@@ -18,7 +18,8 @@ export function Thread({
 }: {
   chat: Chat;
   streaming: boolean;
-  onRetry: () => void;
+  /** Missing for agent chats (a run can't be retried in place). */
+  onRetry?: () => void;
 }) {
   const { scrollRef, contentRef, isAtBottom, scrollToBottom } =
     useStickToBottom({ initial: "instant" });

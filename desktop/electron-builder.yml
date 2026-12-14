@@ -11,6 +11,7 @@ files:
   - main.mjs
   - preload.cjs
   - lib/**
+  - agent/**
   - checkout.json
 protocols:
   - name: Chat prompt link

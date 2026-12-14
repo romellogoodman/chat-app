@@ -17,11 +17,13 @@ import {
 } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { agentsBusy, registerAgents, stopAllAgents, windowClosed } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
 import { captureScreen } from "./lib/screenshot.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
 import { BASE, ensureServer, stopOwnServer } from "./lib/server.mjs";
+import { folderFor, forgetFolder, listFolder, PROJECT_ID, readInside, setFolder } from "./lib/projects.mjs";
 import { prefs } from "./lib/store.mjs";
 import { checkForUpdates, downloadAndInstall } from "./lib/updates.mjs";
 import { claimWindowState, trackWindowState } from "./lib/window-state.mjs";
@@ -86,6 +88,7 @@ function createWindow() {
   win.on("focus", () => (lastFocused = win));
   win.on("close", (event) => confirmCloseWhileBusy(win, event));
   win.on("closed", () => {
+    windowClosed(win);
     windows.delete(win);
     if (lastFocused === win) lastFocused = null;
   });
@@ -259,7 +262,7 @@ on("set-theme-source", (_win, source) => {
   for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#181818" : "#f9f9f9");
 });
 on("subscribe", (win, channel, listening) => {
-  if (!["menu-action", "open-prompt", "screenshot", "find-result"].includes(channel) || !isBool(listening)) return;
+  if (!["menu-action", "open-prompt", "screenshot", "find-result", "agent-event"].includes(channel) || !isBool(listening)) return;
   const { subs } = windows.get(win);
   if (listening) {
     subs.add(channel);
@@ -449,6 +452,49 @@ async function checkForUpdatesFromMenu() {
   await dialog.showMessageBox(parent, { type, message, detail: result.message ?? "" });
 }
 
+// 14 · Project folders: picked in the open dialog, remembered in userData/projects.json (the page
+// names a project, never a path), and read only inside the folder.
+function projectFolder(projectId) {
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error("Not allowed.");
+  return folderFor(projectId);
+}
+handle("pick-project-folder", async (win, projectId) => {
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error("Not allowed.");
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: "Choose the project's folder",
+    buttonLabel: "Choose",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (canceled || !filePaths[0]) return null;
+  const folder = await fs.realpath(filePaths[0]);
+  if (folder === "/" || folder === app.getPath("home")) throw new Error("Pick a folder inside your home folder, not all of it.");
+  setFolder(projectId, folder);
+  return folder;
+});
+handle("project-folder", (_win, projectId) => projectFolder(projectId));
+handle("forget-project-folder", (_win, projectId) => {
+  if (projectFolder(projectId)) forgetFolder(projectId);
+});
+handle("list-project-files", async (_win, projectId) => {
+  const folder = projectFolder(projectId);
+  if (!folder) throw new Error("This project has no folder on this Mac.");
+  return { folder, ...(await listFolder(folder)) };
+});
+handle("read-project-file", async (_win, projectId, rel) => {
+  const folder = projectFolder(projectId);
+  if (!folder) throw new Error("This project has no folder on this Mac.");
+  return readInside(folder, rel);
+});
+handle("open-project-folder", async (_win, projectId) => {
+  const folder = projectFolder(projectId);
+  if (!folder) throw new Error("This project has no folder on this Mac.");
+  const error = await shell.openPath(folder);
+  if (error) throw new Error(error);
+});
+
+// 15 · Agent chats (pi), approvals, checkpoints and review: lib/agents-main.mjs.
+registerAgents({ handle, send });
+
 // ── Quit guard ─────────────────────────────────────────────────────────────────────────────────
 
 const askBeforeClosing = () => prefs.get("confirmQuitWhileBusy", true);
@@ -475,7 +521,7 @@ async function confirmBusy(parent, message) {
 
 app.on("before-quit", (event) => {
   if (quitting) return;
-  const busy = [...windows].some(([, state]) => state.busy);
+  const busy = [...windows].some(([, state]) => state.busy) || agentsBusy();
   if (!busy || !askBeforeClosing()) {
     quitting = true;
     return;
@@ -641,5 +687,6 @@ app.on("window-all-closed", () => {
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   stopOwnModelServers();
+  void stopAllAgents();
   stopOwnServer();
 });

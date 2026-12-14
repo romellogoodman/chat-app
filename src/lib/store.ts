@@ -5,14 +5,24 @@
 import { useSyncExternalStore } from "react";
 import type {} from "../../desktop/bridge";
 import { PROMPT_PRESETS } from "./prompts";
-import { DEFAULT_SETTINGS, inferProvider, type Chat, type Provider, type Settings } from "./types";
+import { DEFAULT_SETTINGS, inferProvider, type Chat, type Project, type Provider, type Settings } from "./types";
 
 const CHATS_KEY = "chat-app:chats";
 const SETTINGS_KEY = "chat-app:settings";
+const PROJECTS_KEY = "chat-app:projects";
 
-type State = { chats: Chat[]; settings: Settings; loaded: boolean };
+/** Agent chats that are working or waiting for an answer (desktop; not saved). */
+export type AgentStatus = "running" | "waiting";
 
-let state: State = { chats: [], settings: DEFAULT_SETTINGS, loaded: false };
+type State = {
+  chats: Chat[];
+  projects: Project[];
+  settings: Settings;
+  loaded: boolean;
+  agentStatus: Record<string, AgentStatus>;
+};
+
+let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded: false, agentStatus: {} };
 const listeners = new Set<() => void>();
 const SERVER_STATE: State = state;
 
@@ -20,14 +30,19 @@ function load() {
   if (state.loaded || typeof window === "undefined") return;
   let chats: Chat[] = [];
   let settings = DEFAULT_SETTINGS;
+  let projects: Project[] = [];
   try {
     chats = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
+  } catch {}
+  try {
+    projects = JSON.parse(localStorage.getItem(PROJECTS_KEY) || "[]");
+    if (!Array.isArray(projects)) projects = [];
   } catch {}
   try {
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) settings = migrate(JSON.parse(saved));
   } catch {}
-  state = { chats, settings, loaded: true };
+  state = { chats, projects, settings, loaded: true, agentStatus: {} };
   if (keychain()) void loadKeys();
 }
 
@@ -132,6 +147,7 @@ function persist() {
   // Streaming updates arrive many times a second; write at most every 300ms.
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
+    localStorage.setItem(PROJECTS_KEY, JSON.stringify(state.projects));
     // While the app's keys are loading, what's in localStorage stays as it was.
     const settings = keysAt === "off" ? state.settings : withKeys(state.settings, noKeys);
     if (keysAt !== "loading") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -167,14 +183,16 @@ export function useStore() {
   );
 }
 
-// The sidebar only shows each chat's id, title and time, so it gets a list that keeps its identity
-// while a reply streams into one chat. Its Chat objects may hold stale messages: read only those
-// three fields from it.
+// The sidebar only shows each chat's id, title, time, project and pin, so it gets a list that keeps
+// its identity while a reply streams into one chat. Its Chat objects may hold stale messages: read
+// only those fields from it.
 let list = { from: [] as Chat[], key: "", chats: [] as Chat[] };
 function getChatList() {
   const { chats } = getState();
   if (list.from === chats) return list.chats;
-  const key = chats.map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}`).join("\u0001");
+  const key = chats
+    .map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}\u0000${c.projectId ?? ""}\u0000${c.pinnedAt ?? ""}\u0000${c.agent ? 1 : 0}`)
+    .join("\u0001");
   list = { from: chats, key, chats: key === list.key ? list.chats : chats };
   return list.chats;
 }
@@ -212,6 +230,50 @@ export const actions = {
   },
   deleteChat(id: string) {
     set({ chats: getState().chats.filter((c) => c.id !== id) });
+  },
+  setAgentStatus(chatId: string, status: AgentStatus | null) {
+    const current = getState().agentStatus;
+    if ((current[chatId] ?? null) === status) return;
+    const next = { ...current };
+    if (status) next[chatId] = status;
+    else delete next[chatId];
+    state = { ...state, agentStatus: next }; // not saved: no persist()
+    listeners.forEach((l) => l());
+  },
+  /** Pinning doesn't move a chat in time: updatedAt stays. */
+  pinChat(id: string, pinned: boolean) {
+    set({
+      chats: getState().chats.map((c) => (c.id === id ? { ...c, pinnedAt: pinned ? Date.now() : undefined } : c)),
+    });
+  },
+  pinProject(id: string, pinned: boolean) {
+    set({
+      projects: getState().projects.map((p) => (p.id === id ? { ...p, pinnedAt: pinned ? Date.now() : undefined } : p)),
+    });
+  },
+  /** Moves a chat into a project, or out of one with null. */
+  moveChatToProject(id: string, projectId: string | null) {
+    set({
+      chats: getState().chats.map((c) => (c.id === id ? { ...c, projectId: projectId ?? undefined } : c)),
+    });
+  },
+  createProject(fields: Partial<Project> & { name: string }): Project {
+    const now = Date.now();
+    const project: Project = { id: uid(), instructions: "", files: [], createdAt: now, updatedAt: now, ...fields };
+    set({ projects: [project, ...getState().projects] });
+    return project;
+  },
+  updateProject(id: string, fn: (project: Project) => Project) {
+    set({
+      projects: getState().projects.map((p) => (p.id === id ? { ...fn(p), updatedAt: Date.now() } : p)),
+    });
+  },
+  /** Deletes the project; its chats stay, as loose chats. (Its files are removed by the caller.) */
+  deleteProject(id: string) {
+    set({
+      projects: getState().projects.filter((p) => p.id !== id),
+      chats: getState().chats.map((c) => (c.projectId === id ? { ...c, projectId: undefined } : c)),
+    });
   },
   /** Merges imported chats by id: new ones are added, one already here is replaced only when the
    *  imported copy is newer, and nothing is deleted. Saves at once, and throws (changing nothing)

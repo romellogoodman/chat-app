@@ -41,15 +41,105 @@ export type Message = {
   parts?: MessagePart[];
   /** What the reader did inside this reply's widgets (checked steps, picked tab), by widget key. */
   widgetState?: Record<string, unknown>;
+  /** Agent chats: the run's steps in order (text, thinking, tools). `content` keeps the text. */
+  steps?: AgentStep[];
+  /** Agent chats: the run itself. */
+  run?: AgentRun;
   createdAt: number;
 };
 
 export type MessagePart = UIMessage["parts"][number];
 
+/** How a gated tool was let through (desktop/bridge.d.ts, AgentAllowed). */
+export type AgentAllowed = "once" | "chat" | "auto" | "denied" | "cancelled" | "blocked" | "not-gated";
+
+export type AgentStep =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | {
+      type: "tool";
+      id: string;
+      name: string;
+      args?: Record<string, unknown>;
+      status: "pending" | "running" | "done" | "error";
+      /** Its output (bash), result text, or error. */
+      output?: string;
+      /** edit: the unified diff. */
+      patch?: string;
+      exitCode?: number;
+      allowed?: AgentAllowed;
+      /** An approval card is open for it. */
+      approval?: { requestId: string };
+      startedAt?: number;
+      ms?: number;
+    }
+  | { type: "notice"; text: string };
+
+export type AgentRun = {
+  startedAt: number;
+  ms?: number;
+  tools?: number;
+  aborted?: boolean;
+  /** A git checkpoint taken before the run (null: the folder isn't a git repository). */
+  checkpoint?: { sha: string; at: number } | null;
+  /** What changed in the folder during the run (since the checkpoint), once it's done. */
+  changes?: { path: string; added: number; removed: number; status: "added" | "modified" | "deleted" }[];
+  /** Undone to the checkpoint. */
+  undone?: boolean;
+};
+
 export type Chat = {
   id: string;
   title: string;
   messages: Message[];
+  createdAt: number;
+  updatedAt: number;
+  /** The project this chat belongs to; its instructions and files go with every send. */
+  projectId?: string;
+  /** When it was pinned: pinned chats leave their list for the sidebar's Pinned group. */
+  pinnedAt?: number;
+  /** Agent chats (desktop): pi runs in the project's folder. */
+  agent?: AgentChat;
+};
+
+/** How an agent chat asks before acting (chat-gate in desktop/agent/chat-gate.ts). */
+export type ApprovalMode = "ask" | "edits" | "all";
+
+export type AgentChat = {
+  mode: ApprovalMode;
+  /** pi's own transcript, in the app's agent-sessions folder; resumed on the next start. */
+  sessionFile?: string;
+  /** "Allow in this chat" answers, kept with the chat so they hold after it's reopened. */
+  allowed?: ("edits" | "bash")[];
+};
+
+/** A project file: its text lives in IndexedDB (src/lib/project-files.ts), this is the record. */
+export type ProjectFile = {
+  id: string;
+  name: string;
+  size: number;
+  /** Always sent with the project's chats (as far as the context budget allows). */
+  pinned: boolean;
+  addedAt: number;
+};
+
+/** Instructions and files shared by a group of chats; on desktop, optionally a folder on disk. */
+export type Project = {
+  id: string;
+  name: string;
+  /** Sent after the global system prompt in every chat of the project. */
+  instructions: string;
+  files: ProjectFile[];
+  /** Desktop: the folder's path, for display. The app's own allow-list (in the main process) is
+   *  what decides whether the page may read it. */
+  folder?: string;
+  /** Folder files (paths relative to the folder) always sent, read fresh from disk at send time. */
+  folderPins?: string[];
+  /** One line under the name on the project's home. */
+  description?: string;
+  /** The approval mode new agent chats in this project start with (default "ask"). */
+  approvalMode?: ApprovalMode;
+  pinnedAt?: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -136,6 +226,9 @@ export type Settings = {
   customPrompt: string;
   connection: Connection;
   interactive: Interactive;
+  /** Context window per model id ("*" for "the loaded model"), for fitting project files in.
+   *  Missing: DEFAULT_CONTEXT_TOKENS (src/lib/context.ts). */
+  contextLengths?: Record<string, number>;
   /** Address, key and model last used with each provider, restored when switching back. */
   providers: Partial<Record<Provider, { baseUrl: string; apiKey: string; model: string }>>;
 };

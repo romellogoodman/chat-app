@@ -1,0 +1,171 @@
+// Fitting a project into the model's context window. Local models often have 4–32k tokens, so a
+// send carries only what fits, in this order:
+//   1. the project's instructions, always;
+//   2. pinned files, smallest first (so one big file can't crowd out the rest), each cut at a cap;
+//   3. a list of the other files by name and size, so the model can ask for one;
+// stopping at the budget: the context length, minus the conversation so far, minus room for the
+// reply. Tokens are estimated as characters ÷ 4 (no server reports counts before a send).
+import type { Settings } from "./types";
+
+export const DEFAULT_CONTEXT_TOKENS = 8192;
+export const CONTEXT_CHOICES = [4096, 8192, 16384, 32768, 65536, 131072];
+/** The most one file may take, in characters, before it's cut. */
+const FILE_CAP_CHARS = 32_000;
+
+export function estimateTokens(text: string) {
+  return Math.ceil(text.length / 4);
+}
+
+/** The context length set for the current model (Settings › per model), or the default. */
+export function contextLength(settings: Pick<Settings, "model" | "contextLengths">) {
+  return settings.contextLengths?.[settings.model || "*"] ?? DEFAULT_CONTEXT_TOKENS;
+}
+
+/** Room kept free for the reply. */
+export function replyRoom(context: number) {
+  return Math.min(2048, Math.floor(context / 4));
+}
+
+export type ContextSource = {
+  /** A name, or a path relative to the project folder. */
+  name: string;
+  size: number;
+  pinned: boolean;
+  /** The file's text; null if it can't be read now. */
+  load: () => Promise<string | null>;
+};
+
+export type ContextItem = {
+  name: string;
+  size: number;
+  pinned: boolean;
+  /** sent: its text went in. listed: by name only. left: not even its name fit. */
+  status: "sent" | "listed" | "left";
+  /** Tokens its text took (sent) or would take (estimated from its size otherwise). */
+  tokens: number;
+};
+
+export type ContextPlan = {
+  /** Every file, with what happened to it. */
+  items: ContextItem[];
+  /** The project's name and instructions. */
+  instructionsTokens: number;
+  /** The system text to send; "" when the project adds nothing. */
+  text: string;
+  files: number;
+  /** Pinned files whose text went in (some may be cut). */
+  sent: string[];
+  /** Files whose text didn't go in (unpinned, or over budget). */
+  left: string[];
+  /** Files left out of the name list too, because even that didn't fit. */
+  unlisted: number;
+  tokens: number;
+  budget: number;
+};
+
+function kb(bytes: number) {
+  return bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024)} KB`;
+}
+
+export async function planContext({
+  name,
+  instructions,
+  sources,
+  budget,
+}: {
+  name: string;
+  instructions: string;
+  sources: ContextSource[];
+  /** Tokens the project may use. */
+  budget: number;
+}): Promise<ContextPlan> {
+  const parts: string[] = [];
+  let tokens = 0;
+  const take = (text: string) => {
+    parts.push(text);
+    tokens += estimateTokens(text) + 1;
+  };
+
+  const head = instructions.trim() ? `Project: ${name}\n\n${instructions.trim()}` : `Project: ${name}`;
+  take(head);
+  const instructionsTokens = tokens;
+  const sentTokens = new Map<string, number>();
+
+  const sent: string[] = [];
+  const left: string[] = [];
+  const pinned = sources.filter((s) => s.pinned).sort((a, b) => a.size - b.size);
+  const blocks: string[] = [];
+  for (const source of pinned) {
+    const text = await source.load();
+    if (text === null) {
+      left.push(source.name);
+      continue;
+    }
+    const cut = text.length > FILE_CAP_CHARS;
+    const body = cut ? text.slice(0, FILE_CAP_CHARS) + "\n[… truncated]" : text;
+    const block = `<file name="${source.name}"${cut ? ' truncated="true"' : ""}>\n${body}\n</file>`;
+    const cost = estimateTokens(block) + 1;
+    if (tokens + cost > budget) {
+      left.push(source.name);
+      continue;
+    }
+    blocks.push(block);
+    tokens += cost;
+    sent.push(source.name);
+    sentTokens.set(source.name, cost);
+  }
+  if (blocks.length) parts.push(`Project files:\n\n${blocks.join("\n\n")}`);
+
+  // The rest, by name, as far as they fit.
+  const rest = sources.filter((s) => !sent.includes(s.name));
+  for (const s of rest) if (!left.includes(s.name)) left.push(s.name);
+  let unlisted = 0;
+  const listedNames = new Set<string>();
+  if (rest.length) {
+    const lines: string[] = [];
+    let cost = estimateTokens("Other files in this project (not included; ask for one by name if you need it):\n");
+    for (const s of rest) {
+      const line = `- ${s.name} (${kb(s.size)})`;
+      const c = estimateTokens(line) + 1;
+      if (tokens + cost + c > budget) {
+        unlisted = rest.length - lines.length;
+        break;
+      }
+      lines.push(line);
+      listedNames.add(s.name);
+      cost += c;
+    }
+    if (lines.length) {
+      take(
+        `Other files in this project (not included; ask for one by name if you need it):\n${lines.join("\n")}` +
+          (unlisted ? `\n- … and ${unlisted} more` : ""),
+      );
+    }
+  }
+
+  const empty = !instructions.trim() && !sources.length;
+  const items: ContextItem[] = sources.map((s) => ({
+    name: s.name,
+    size: s.size,
+    pinned: s.pinned,
+    status: sentTokens.has(s.name) ? "sent" : listedNames.has(s.name) ? "listed" : "left",
+    tokens: sentTokens.get(s.name) ?? Math.ceil(s.size / 4),
+  }));
+  return {
+    items,
+    instructionsTokens: empty ? 0 : instructionsTokens,
+    text: empty ? "" : parts.join("\n\n"),
+    files: sources.length,
+    sent,
+    left,
+    unlisted,
+    tokens: empty ? 0 : tokens,
+    budget,
+  };
+}
+
+/** "5.2k" */
+export function shortTokens(n: number) {
+  if (n >= 1024 && n % 1024 === 0) return `${n / 1024}k`; // context sizes: 8192 → "8k"
+  return n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, "")}k`;
+}

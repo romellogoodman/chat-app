@@ -17,6 +17,8 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 - `src/lib/gen-ui/` — the widget kit's contract: zod schemas (shared by tools and ```ui fences), the tools and their prompts, and how past widgets go back to the model
 - `src/components/gen-ui/` — the widgets (Variants, Choices, Chart, Steps) and their registry; the only place `@ui-sdk/react` is used. Style UI SDK state with `aria-selected:`/`aria-pressed:`, not `data-selected:` (shadcn's variant expects `="true"`)
 - `src/app/api/{chat,models,health}` — the forwarding proxy; `src/lib/proxy.ts:4` turns it off on Vercel, because there it would be an open proxy
+- `src/lib/projects.ts`, `src/lib/context.ts`, `src/lib/project-files.ts` — projects: instructions, files (IndexedDB) and the context budget
+- `src/lib/agent.ts` + `src/components/chat/agent-*.tsx`, `review-pane.tsx` — agent chats (desktop): pi events → message `steps`, approvals, review and undo
 - `desktop/` — Electron shell with its own `package.json`
 
 ## More docs
