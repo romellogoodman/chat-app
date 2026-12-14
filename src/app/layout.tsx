@@ -19,9 +19,10 @@ export const viewport: Viewport = {
   ],
 };
 
-// Before paint: follow the system's dark mode, and mark the desktop app so the page leaves room
-// for the window's traffic lights.
-const boot = `(function(){var d=document.documentElement;var m=matchMedia('(prefers-color-scheme: dark)');function s(){d.classList.toggle('dark',m.matches)}s();m.addEventListener('change',s);if(window.chatAppDesktop)d.dataset.desktop='1'})()`;
+// Before paint: light or dark from the saved theme (Settings › Appearance; missing, the system's),
+// and mark the desktop app so the page leaves room for the window's traffic lights. The page sets
+// data-theme when the setting changes; the system's change is followed while it's "system".
+const boot = `(function(){var d=document.documentElement;var m=matchMedia('(prefers-color-scheme: dark)');try{d.dataset.theme=JSON.parse(localStorage.getItem('chat-app:settings')||'{}').theme||'system'}catch(e){d.dataset.theme='system'}function s(){var t=d.dataset.theme;d.classList.toggle('dark',t==='dark'||(t!=='light'&&m.matches))}s();m.addEventListener('change',s);new MutationObserver(s).observe(d,{attributes:true,attributeFilter:['data-theme']});if(window.chatAppDesktop)d.dataset.desktop='1'})()`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

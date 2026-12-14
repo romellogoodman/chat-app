@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   askMicrophone: () => invoke("ask-microphone"),
 
   checkForUpdates: () => invoke("check-for-updates"),
+  installUpdate: () => invoke("install-update"),
 
   pickProjectFolder: (projectId) => invoke("pick-project-folder", String(projectId)),
   projectFolder: (projectId) => invoke("project-folder", String(projectId)),

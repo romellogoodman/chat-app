@@ -50,7 +50,7 @@ export async function checkForUpdates() {
 /** Downloads the update found by the last check, then quits and installs it. Needs a signed build. */
 export async function downloadAndInstall() {
   const url = updateFeedUrl();
-  if (!url) return;
+  if (!url) throw new Error("No update feed is set up for this copy of Chat.");
   const u = getUpdater(url);
   await u.downloadUpdate();
   u.quitAndInstall();

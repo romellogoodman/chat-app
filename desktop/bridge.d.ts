@@ -12,12 +12,12 @@ export type MenuAction =
   | "open-chat-window"
   | "export-chats"
   | "import-chats";
-export type ModelServerId = "ollama" | "lmstudio";
+export type ModelServerId = "ollama" | "lmstudio" | "llamacpp";
 
 export interface ModelServer {
   id: ModelServerId;
   name: string;
-  /** Its CLI (`ollama` / `lms`) was found on the login shell's PATH or where its installer puts it. */
+  /** Its CLI (`ollama` / `lms` / `llama-server`) was found on the login shell's PATH or where its installer puts it. */
   installed: boolean;
   /** `${baseUrl}/models` answered just now. */
   running: boolean;
@@ -88,7 +88,8 @@ export interface ChatAppDesktop {
 
   // 7 · Local model servers
   modelServers?(): Promise<ModelServer[]>;
-  /** Resolves once its /v1/models answers; rejects with a readable message otherwise. */
+  /** Resolves once its /v1/models answers; rejects with a readable message otherwise. llama.cpp
+   *  always rejects (it needs a model to start with; older app builds don't list it). */
   startModelServer?(id: ModelServerId): Promise<void>;
   /** Ollama: only one this app started. LM Studio: `lms server stop`. */
   stopModelServer?(id: ModelServerId): Promise<void>;
@@ -142,6 +143,9 @@ export interface ChatAppDesktop {
 
   // 13 · Updates
   checkForUpdates?(): Promise<UpdateCheck>;
+  /** Downloads the update the last check found, then quits and installs it (needs a signed build).
+   *  Rejects with a readable message when it can't. */
+  installUpdate?(): Promise<void>;
 
   // 14 · Project folders. The app keeps which folder belongs to which project (ids:
   // [A-Za-z0-9_-]{1,128}); the page only ever names the project.

@@ -224,6 +224,9 @@ export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
  *  that call tools poorly, and for Anthropic, which stays on its own text-only path). */
 export type Interactive = "off" | "tools" | "json";
 
+/** Light or dark, or follow the system (the desktop app's menus and dialogs follow it too). */
+export type Theme = "system" | "light" | "dark";
+
 export type Settings = {
   provider: Provider;
   /** The server address in use: the provider's default, a local override, or a Custom URL. */
@@ -242,6 +245,12 @@ export type Settings = {
   /** Context window per model id ("*" for "the loaded model"), for fitting project files in.
    *  Missing: DEFAULT_CONTEXT_TOKENS (src/lib/context.ts). */
   contextLengths?: Record<string, number>;
+  /** Sampling temperature sent with each message. Missing: none is sent (the server's default). */
+  temperature?: number;
+  /** Missing: "system". */
+  theme?: Theme;
+  /** The approval mode new agent chats start with when their project sets none (default "ask"). */
+  approvalMode?: ApprovalMode;
   /** Address, key and model last used with each provider, restored when switching back. */
   providers: Partial<Record<Provider, { baseUrl: string; apiKey: string; model: string }>>;
 };

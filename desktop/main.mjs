@@ -523,6 +523,8 @@ function allowPermissions() {
 
 // 13 · Updates.
 handle("check-for-updates", () => checkForUpdates());
+// From Settings › App: the same download and restart as the menu's dialog.
+handle("install-update", () => downloadAndInstall());
 
 async function checkForUpdatesFromMenu() {
   const result = await checkForUpdates();

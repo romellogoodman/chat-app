@@ -151,10 +151,14 @@ export function ChatApp() {
     window.addEventListener("focus", seen);
     return () => window.removeEventListener("focus", seen);
   }, []);
-  // Desktop: the page always follows the system's light or dark, so native menus and dialogs do too.
+  // Light, dark or the system's (Settings › Appearance): the boot script in layout.tsx watches
+  // data-theme. On desktop, native menus, dialogs and the window background follow it too.
+  const theme = settings.theme ?? "system";
   useEffect(() => {
-    window.chatAppDesktop?.setThemeSource?.("system");
-  }, []);
+    if (!loaded) return;
+    document.documentElement.dataset.theme = theme;
+    window.chatAppDesktop?.setThemeSource?.(theme);
+  }, [theme, loaded]);
   // Desktop: while a reply streams, ⌘Q or closing the window asks first.
   useEffect(() => {
     window.chatAppDesktop?.setBusy?.(runningId !== null);
@@ -292,7 +296,7 @@ export function ChatApp() {
           createdAt: now,
           updatedAt: now,
           projectId: project!.id,
-          agent: { mode: project!.approvalMode ?? "ask", ...(project!.agentNetwork && { network: true }) },
+          agent: { mode: project!.approvalMode ?? settings.approvalMode ?? "ask", ...(project!.agentNetwork && { network: true }) },
         };
         actions.upsertChat(created);
         id = created.id;
@@ -668,7 +672,7 @@ export function ChatApp() {
               <FolderChip project={project} />
               <ModelPicker settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
               <ModeMenu
-                mode={chat?.agent?.mode ?? project.approvalMode ?? "ask"}
+                mode={chat?.agent?.mode ?? project.approvalMode ?? settings.approvalMode ?? "ask"}
                 onChange={(mode) =>
                   chat ? setApprovalMode(chat.id, mode) : actions.updateProject(project.id, (p) => ({ ...p, approvalMode: mode }))
                 }

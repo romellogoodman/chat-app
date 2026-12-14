@@ -81,6 +81,7 @@ export async function streamChat(
     const prompt = tools ? (act ? `${TOOLS_PROMPT}\n\n${actPrompt()}` : TOOLS_PROMPT) : JSON_PROMPT;
     messages = [{ role: "system", content: prompt }, ...messages];
   }
+  // No temperature for Claude: the API version this SDK speaks (2026-10-21) refuses one on every model.
   if (settings.provider === "anthropic") {
     const reply: ReplySoFar = { content: "", reasoning: "" };
     return anthropicChat(
@@ -98,6 +99,8 @@ export async function streamChat(
   const result = streamText({
     model: chatModel(settings, server),
     ...modelMessages(messages, tools),
+    // "Default" sends none, so the server's own default holds.
+    ...(settings.temperature !== undefined && { temperature: settings.temperature }),
     ...(tools && {
       tools: act ? { ...genUITools, ...widgetTools } : genUITools,
       // One step may show a widget; a second lets the model add its note after it, without tools.
