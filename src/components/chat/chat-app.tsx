@@ -380,40 +380,50 @@ export function ChatApp() {
 
   const stop = () => abortRef.current?.abort();
 
+  // Opening a page (not sending, not streaming) adds a history entry, so Back and Forward (and
+  // ⌘[ / ⌘] on desktop) step through Projects, a project, its form and chats. Set just before the
+  // state changes; the address effect below reads it once.
+  const navRef = useRef<"push" | "replace" | "pop">("replace");
   const newChat = useCallback(() => {
+    navRef.current = "push";
     setPage(null);
     setActiveId(null);
     setDraftProjectId(null);
     setDraftAgent(false);
     setInput("");
-    if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+    if (onPhone()) setSidebarOpen(false);
   }, []);
   const newChatIn = useCallback((projectId: string) => {
+    navRef.current = "push";
     setPage(null);
     setActiveId(null);
     setDraftProjectId(projectId);
-    if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+    if (onPhone()) setSidebarOpen(false);
   }, []);
   const openProjects = useCallback(() => {
+    navRef.current = "push";
     setPage({ kind: "projects" });
     setActiveId(null);
     if (onPhone()) setSidebarOpen(false);
   }, []);
   const newProject = useCallback(() => {
+    navRef.current = "push";
     setPage({ kind: "project-form", id: null });
     setActiveId(null);
     if (onPhone()) setSidebarOpen(false);
   }, []);
   const editProject = useCallback((id: string) => {
+    navRef.current = "push";
     setPage({ kind: "project-form", id });
     setActiveId(null);
     if (onPhone()) setSidebarOpen(false);
   }, []);
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const selectChat = useCallback((id: string) => {
+    navRef.current = "push";
     setPage(null);
     setActiveId(id);
-    if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+    if (onPhone()) setSidebarOpen(false);
   }, []);
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const toggleSidebar = useCallback(() => setSidebarOpen((o) => !o), []);
@@ -481,40 +491,67 @@ export function ChatApp() {
     return window.chatAppDesktop?.onScreenshot?.((dataUrl) => void addScreenshot(dataUrl));
   }, [addScreenshot]);
 
-  // Desktop: a window opened for one chat (Open Chat in New Window) comes with ?chat=<id>.
+  // Every view has an address (web and desktop): ?chat=<id>, ?projects (the list), ?projects=new,
+  // ?project=<id> (a project's page) and ?project=<id>&edit; none is a new chat. Opening the app
+  // reads it (a desktop window opened for one chat comes with ?chat=<id>), Back and Forward read
+  // it again, and the address follows the view: a new entry when a page is opened, the same entry
+  // otherwise (a new chat's first send, a deleted chat).
   useEffect(() => {
-    if (!window.chatAppDesktop) return;
-    const id = new URLSearchParams(window.location.search).get("chat");
-    if (id && getState().chats.some((c) => c.id === id)) setActiveId(id);
+    const show = (search: string) => {
+      const params = new URLSearchParams(search);
+      const { chats, projects } = getState();
+      const chatId = params.get("chat");
+      const id = params.get("project");
+      const known = id && projects.some((p) => p.id === id);
+      setActiveId(chatId && chats.some((c) => c.id === chatId) ? chatId : null);
+      setPage(
+        known && params.has("edit")
+          ? { kind: "project-form", id }
+          : params.get("projects") === "new"
+            ? { kind: "project-form", id: null }
+            : params.has("projects")
+              ? { kind: "projects" }
+              : null,
+      );
+      setDraftProjectId(known ? id : null);
+    };
+    show(window.location.search);
+    navRef.current = "replace";
+    const onPop = () => {
+      navRef.current = "pop";
+      show(window.location.search);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
-
-  // Projects pages have addresses (web and desktop): ?projects (the list), ?projects=new,
-  // ?project=<id> (a project's page) and ?project=<id>&edit. Opening one reads it; the address
-  // follows while one is showing.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const id = params.get("project");
-    const known = id && getState().projects.some((p) => p.id === id);
-    if (known && params.has("edit")) editProject(id);
-    else if (known) newChatIn(id);
-    else if (params.get("projects") === "new") newProject();
-    else if (params.has("projects")) openProjects();
-  }, [newChatIn, editProject, newProject, openProjects]);
-  const address =
-    page?.kind === "projects"
+  const address = chat
+    ? `chat=${chat.id}`
+    : page?.kind === "projects"
       ? "projects"
       : page?.kind === "project-form"
         ? page.id ? `project=${page.id}&edit` : "projects=new"
-        : !chat && project
+        : project
           ? `project=${project.id}`
           : "";
   useEffect(() => {
+    // Before the store is read, no chat is known yet: leave the address as it was opened.
+    if (!loaded) return;
+    const mode = navRef.current;
+    navRef.current = "replace";
+    if (mode === "pop") return;
     const url = new URL(window.location.href);
-    for (const k of ["projects", "project", "edit"]) url.searchParams.delete(k);
+    for (const k of ["chat", "projects", "project", "edit"]) url.searchParams.delete(k);
     for (const [k, v] of new URLSearchParams(address)) url.searchParams.set(k, v);
     const next = url.toString().replace(/=(?=&|$)/g, "");
-    if (next !== window.location.href) history.replaceState(history.state, "", next);
-  }, [address]);
+    if (next === window.location.href) return;
+    if (mode === "push") history.pushState(null, "", next);
+    else history.replaceState(history.state, "", next);
+  }, [address, loaded]);
+  // A page opened that was already showing (New chat on a new chat) adds no entry; don't let its
+  // push (or a Back that changed nothing) wait for the next change of address.
+  useEffect(() => {
+    navRef.current = "replace";
+  });
   const onProjectsPage = page !== null || (!chat && Boolean(project));
   const formProject = page?.kind === "project-form" && page.id ? projects.find((p) => p.id === page.id) ?? null : null;
 

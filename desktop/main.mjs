@@ -187,6 +187,17 @@ const FALLBACK_KEYS = {
   search: { keyCode: "K", modifiers: [] },
 };
 
+/** Back (-1) or Forward (1) through the page's own history (it adds an entry for each page it
+ *  opens: Projects, a project, a chat), never off the app's own pages. */
+function step(delta) {
+  const history = target()?.webContents.navigationHistory;
+  if (!history) return;
+  const entry = history.getEntryAtIndex(history.getActiveIndex() + delta);
+  if (!entry?.url.startsWith(BASE)) return;
+  if (delta < 0) history.goBack();
+  else history.goForward();
+}
+
 function menuAction(action) {
   const win = target();
   if (!win) {
@@ -609,6 +620,9 @@ function buildMenu() {
         label: "View",
         submenu: [
           { label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B", click: () => menuAction("toggle-sidebar") },
+          { type: "separator" },
+          { label: "Back", accelerator: "CmdOrCtrl+[", click: () => step(-1) },
+          { label: "Forward", accelerator: "CmdOrCtrl+]", click: () => step(1) },
           { type: "separator" },
           { role: "reload" },
           { role: "forceReload" },
