@@ -53,6 +53,8 @@ const chat = z.object({
   messages: z.array(message),
   createdAt: z.number(),
   updatedAt: z.number(),
+  projectId: z.string().optional(),
+  pinned: z.boolean().optional(),
 });
 
 const envelope = z.object({

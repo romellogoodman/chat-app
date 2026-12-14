@@ -52,6 +52,35 @@ export type Chat = {
   messages: Message[];
   createdAt: number;
   updatedAt: number;
+  /** The project this chat belongs to; its instructions and files go with every send. */
+  projectId?: string;
+  /** Shown in the sidebar's Pinned group. */
+  pinned?: boolean;
+};
+
+/** A project file: its text lives in IndexedDB (src/lib/project-files.ts), this is the record. */
+export type ProjectFile = {
+  id: string;
+  name: string;
+  size: number;
+  /** Always sent with the project's chats (as far as the context budget allows). */
+  pinned: boolean;
+  addedAt: number;
+};
+
+/** Instructions and files shared by a group of chats; on desktop, optionally a folder on disk. */
+export type Project = {
+  id: string;
+  name: string;
+  /** Sent after the global system prompt in every chat of the project. */
+  instructions: string;
+  files: ProjectFile[];
+  /** Desktop: the folder's path, for display. The app's own allow-list (in the main process) is
+   *  what decides whether the page may read it. */
+  folder?: string;
+  pinned?: boolean;
+  createdAt: number;
+  updatedAt: number;
 };
 
 /** "server": requests go through this app's /api routes (no CORS needed; desktop and local runs).

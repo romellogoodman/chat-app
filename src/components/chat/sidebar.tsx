@@ -1,11 +1,19 @@
 "use client";
 import {
+  ChevronRight,
   Copy,
   Download,
   FileText,
+  Folder,
+  FolderPlus,
+  FolderInput,
   MoreHorizontal,
   PanelLeft,
+  Pin,
+  PinOff,
+  Plus,
   Settings as SettingsIcon,
+  SlidersHorizontal,
   SquarePen,
   Trash2,
   Pencil,
@@ -14,13 +22,18 @@ import { useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { copyMarkdown, downloadMarkdown, exportChat } from "@/lib/files";
 import { actions } from "@/lib/store";
-import type { Chat } from "@/lib/types";
+import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function groupChats(chats: Chat[]) {
@@ -67,10 +80,15 @@ function ChatRow({
   chat,
   active,
   onSelect,
+  projects,
+  nested,
 }: {
   chat: Chat;
   active: boolean;
   onSelect: () => void;
+  projects: Project[];
+  /** Listed under its project: indented. */
+  nested?: boolean;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState(chat.title);
@@ -106,7 +124,10 @@ function ChatRow({
       ) : (
         <button
           onClick={onSelect}
-          className="h-full w-full truncate rounded-lg px-2.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className={cn(
+            "h-full w-full truncate rounded-lg px-2.5 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+            nested && "pl-8",
+          )}
         >
           {chat.title}
         </button>
@@ -123,6 +144,40 @@ function ChatRow({
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <Pencil className="size-4" /> Rename
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.pinChat(chat.id, !chat.pinned)}>
+              {chat.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+              {chat.pinned ? "Unpin" : "Pin"}
+            </DropdownMenuItem>
+            {(projects.length > 0 || chat.projectId) && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <FolderInput className="size-4" /> Move to project
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-auto max-w-64">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Projects</DropdownMenuLabel>
+                    {projects.map((p) => (
+                      <DropdownMenuItem
+                        key={p.id}
+                        disabled={p.id === chat.projectId}
+                        onClick={() => actions.setChatProject(chat.id, p.id)}
+                      >
+                        <Folder className="size-4" />
+                        <span className="truncate">{p.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  {chat.projectId && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => actions.setChatProject(chat.id, null)}>
+                        Remove from project
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
             {/* The list's Chat may hold stale messages; these read the stored one by id. */}
             <DropdownMenuItem onClick={() => void exportChat(chat.id)}>
               <Download className="size-4" /> Export chat
@@ -151,21 +206,182 @@ function ChatRow({
 const actionRow =
   "flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-4 [&_svg]:text-muted-foreground";
 
+const groupLabel = "px-2.5 pt-3.5 pb-1.5 text-xs font-medium text-faint";
+
+/** How many of a project's chats show before "Show all". */
+const PROJECT_PREVIEW = 5;
+
+function ProjectRow({
+  project,
+  chats,
+  projects,
+  activeId,
+  activeProjectId,
+  onSelect,
+  onOpenProject,
+  onNewChatIn,
+  onEditProject,
+}: {
+  project: Project;
+  chats: Chat[];
+  projects: Project[];
+  activeId: string | null;
+  activeProjectId: string | null;
+  onSelect: (id: string) => void;
+  onOpenProject: (id: string) => void;
+  onNewChatIn: (projectId: string) => void;
+  onEditProject: (projectId: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const [all, setAll] = useState(false);
+  const shown = all ? chats : chats.slice(0, PROJECT_PREVIEW);
+  const isActive = activeProjectId === project.id && activeId === null;
+  return (
+    <div>
+      <div
+        className={cn(
+          "group relative flex h-[34px] items-center rounded-lg text-sm hover:bg-sidebar-accent",
+          isActive && "bg-sidebar-accent",
+        )}
+      >
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-label={open ? `Collapse ${project.name}` : `Expand ${project.name}`}
+          aria-expanded={open}
+          className="flex h-full w-8 shrink-0 items-center justify-center rounded-lg text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <Folder className="size-4 group-hover:hidden" />
+          <ChevronRight
+            className={cn("hidden size-4 transition-transform group-hover:block", open && "rotate-90")}
+          />
+        </button>
+        <button
+          onClick={() => onOpenProject(project.id)}
+          className="h-full min-w-0 flex-1 truncate rounded-lg pr-14 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          {project.name}
+        </button>
+        <button
+          onClick={() => onNewChatIn(project.id)}
+          aria-label={`New chat in ${project.name}`}
+          className="absolute right-8 flex size-7 items-center justify-center rounded-md text-faint opacity-0 outline-none group-hover:opacity-100 group-focus-within:opacity-100 hover:text-foreground focus-visible:opacity-100"
+        >
+          <Plus className="size-4" />
+        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label="Project options"
+            className="absolute right-1 flex size-7 items-center justify-center rounded-md text-faint opacity-0 outline-none group-hover:opacity-100 group-focus-within:opacity-100 hover:text-foreground focus-visible:opacity-100 data-[popup-open]:opacity-100"
+          >
+            <MoreHorizontal className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-auto whitespace-nowrap">
+            <DropdownMenuItem onClick={() => onNewChatIn(project.id)}>
+              <SquarePen className="size-4" /> New chat
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onEditProject(project.id)}>
+              <SlidersHorizontal className="size-4" /> Instructions and files
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => actions.updateProject(project.id, (p) => ({ ...p, pinned: !p.pinned || undefined }))}
+            >
+              {project.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+              {project.pinned ? "Unpin" : "Pin"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {open && (
+        <>
+          {shown.map((c) => (
+            <ChatRow
+              key={c.id}
+              chat={c}
+              nested
+              projects={projects}
+              active={c.id === activeId}
+              onSelect={() => onSelect(c.id)}
+            />
+          ))}
+          {chats.length > PROJECT_PREVIEW && (
+            <button
+              onClick={() => setAll((a) => !a)}
+              className="h-[30px] w-full rounded-lg pl-8 text-left text-xs text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              {all ? "Show fewer" : `Show all ${chats.length}`}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Sidebar({
   chats,
+  projects,
   activeId,
+  activeProjectId,
   onSelect,
   onSettings,
   onNewChat,
+  onNewProject,
+  onOpenProject,
+  onNewChatIn,
+  onEditProject,
   onToggle,
 }: {
   chats: Chat[];
+  projects: Project[];
   activeId: string | null;
+  /** The project the open chat (or the new-chat screen) belongs to. */
+  activeProjectId: string | null;
   onSelect: (id: string) => void;
   onSettings: () => void;
   onNewChat: () => void;
+  onNewProject: () => void;
+  /** The project's own screen: a new chat in it. */
+  onOpenProject: (projectId: string) => void;
+  onNewChatIn: (projectId: string) => void;
+  onEditProject: (projectId: string) => void;
   onToggle: () => void;
 }) {
+  const projectIds = new Set(projects.map((p) => p.id));
+  const inProject = (c: Chat) => c.projectId !== undefined && projectIds.has(c.projectId);
+  const byProject = new Map<string, Chat[]>();
+  for (const c of chats) {
+    if (!inProject(c) || c.pinned) continue;
+    const list = byProject.get(c.projectId!) ?? [];
+    list.push(c);
+    byProject.set(c.projectId!, list);
+  }
+  const pinnedProjects = projects.filter((p) => p.pinned);
+  const otherProjects = projects.filter((p) => !p.pinned);
+  const pinnedChats = chats.filter((c) => c.pinned);
+  const loose = chats.filter((c) => !c.pinned && !inProject(c));
+  const projectRow = (p: Project) => (
+    <ProjectRow
+      key={p.id}
+      project={p}
+      chats={byProject.get(p.id) ?? []}
+      projects={projects}
+      activeId={activeId}
+      activeProjectId={activeProjectId}
+      onSelect={onSelect}
+      onOpenProject={onOpenProject}
+      onNewChatIn={onNewChatIn}
+      onEditProject={onEditProject}
+    />
+  );
+  const chatRow = (c: Chat) => (
+    <ChatRow
+      key={c.id}
+      chat={c}
+      projects={projects}
+      active={c.id === activeId}
+      onSelect={() => onSelect(c.id)}
+    />
+  );
   return (
     // Full height, one grey step below the page; no border. Its top row is the window's title bar
     // on desktop, where the traffic lights sit.
@@ -177,26 +393,33 @@ export function Sidebar({
         <button onClick={onNewChat} className={actionRow}>
           <SquarePen /> New chat
         </button>
+        <button onClick={onNewProject} className={actionRow}>
+          <FolderPlus /> New project
+        </button>
       </div>
       <nav aria-label="Chats" className="flex-1 overflow-y-auto px-2.5 pb-2">
-        {chats.length === 0 && (
+        {chats.length === 0 && projects.length === 0 && (
           <p className="px-2.5 py-2 text-sm text-faint">
             Your chats will show up here.
           </p>
         )}
-        {groupChats(chats).map((g) => (
+        {(pinnedProjects.length > 0 || pinnedChats.length > 0) && (
+          <div>
+            <div className={groupLabel}>Pinned</div>
+            {pinnedProjects.map(projectRow)}
+            {pinnedChats.map(chatRow)}
+          </div>
+        )}
+        {otherProjects.length > 0 && (
+          <div>
+            <div className={groupLabel}>Projects</div>
+            {otherProjects.map(projectRow)}
+          </div>
+        )}
+        {groupChats(loose).map((g) => (
           <div key={g.label}>
-            <div className="px-2.5 pt-3.5 pb-1.5 text-xs font-medium text-faint">
-              {g.label}
-            </div>
-            {g.chats.map((c) => (
-              <ChatRow
-                key={c.id}
-                chat={c}
-                active={c.id === activeId}
-                onSelect={() => onSelect(c.id)}
-              />
-            ))}
+            <div className={groupLabel}>{g.label}</div>
+            {g.chats.map(chatRow)}
           </div>
         ))}
       </nav>

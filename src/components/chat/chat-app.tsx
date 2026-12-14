@@ -15,11 +15,13 @@ import { toChatMessage, type ChatMessage } from "@/lib/attachments";
 import { exportAllChats } from "@/lib/files";
 import { historyText } from "@/lib/gen-ui/parts";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
+import { projectInstructions } from "@/lib/projects";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
+import { ProjectDialog } from "./project-dialog";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
@@ -36,9 +38,13 @@ function titleFrom(text: string) {
 }
 
 export function ChatApp() {
-  const { chats, settings, loaded } = useStore();
+  const { chats, projects, settings, loaded } = useStore();
   const chatList = useChatList();
   const [activeId, setActiveId] = useState<string | null>(null);
+  // The project a new chat will go into (the new-chat screen of a project).
+  const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
+  // The project dialog: a project's id, "new", or closed.
+  const [editingProject, setEditingProject] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
   // Why the draft couldn't be sent; the draft stays in the box.
@@ -56,6 +62,8 @@ export function ChatApp() {
   const [dragging, setDragging] = useState(false);
 
   const chat = chats.find((c) => c.id === activeId) ?? null;
+  const projectId = chat ? (chat.projectId ?? null) : draftProjectId;
+  const project = projects.find((p) => p.id === projectId);
 
   useEffect(() => {
     hasProxy().then(async (proxy) => {
@@ -88,6 +96,10 @@ export function ChatApp() {
         const message = toChatMessage(m);
         return m.parts ? { ...message, content: historyText(m, message.content), reply: m } : message;
       });
+    // The global system prompt, then the project's instructions.
+    const project = getState().projects.find((p) => p.id === current.projectId);
+    const extra = projectInstructions(project);
+    if (extra) history.unshift({ role: "system", content: extra });
     if (settings.systemPrompt.trim())
       history.unshift({
         role: "system",
@@ -195,6 +207,7 @@ export function ChatApp() {
         messages: [message],
         createdAt: now,
         updatedAt: now,
+        ...(draftProjectId && projects.some((p) => p.id === draftProjectId) && { projectId: draftProjectId }),
       };
       actions.upsertChat(created);
       id = created.id;
@@ -266,9 +279,17 @@ export function ChatApp() {
 
   const newChat = useCallback(() => {
     setActiveId(null);
+    setDraftProjectId(null);
     setInput("");
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
+  const newChatIn = useCallback((projectId: string) => {
+    setActiveId(null);
+    setDraftProjectId(projectId);
+    if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+  }, []);
+  const newProject = useCallback(() => setEditingProject("new"), []);
+  const editProject = useCallback((id: string) => setEditingProject(id), []);
   const selectChat = useCallback((id: string) => {
     setActiveId(id);
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
@@ -393,10 +414,16 @@ export function ChatApp() {
           <div className="fixed inset-y-0 left-0 z-40 md:static">
             <MemoSidebar
               chats={chatList}
+              projects={projects}
               activeId={activeId}
+              activeProjectId={projectId}
               onSelect={selectChat}
               onSettings={openSettings}
               onNewChat={newChat}
+              onNewProject={newProject}
+              onOpenProject={newChatIn}
+              onNewChatIn={newChatIn}
+              onEditProject={editProject}
               onToggle={toggleSidebar}
             />
           </div>
@@ -442,6 +469,17 @@ export function ChatApp() {
               </button>
             </>
           )}
+          {chat && project && (
+            <>
+              <button
+                onClick={() => newChatIn(project.id)}
+                className="no-drag truncate rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                {project.name}
+              </button>
+              <span className="px-1 text-sm text-faint">/</span>
+            </>
+          )}
           <span className="truncate text-sm font-medium">{chat?.title ?? ""}</span>
         </header>
 
@@ -456,8 +494,20 @@ export function ChatApp() {
           <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[14vh]">
             <div className="w-full max-w-[720px]">
               <h1 className="mb-7 text-center text-[28px] font-medium tracking-tight">
-                New chat
+                {project ? project.name : "New chat"}
               </h1>
+              {project && (
+                <p className="-mt-5 mb-7 text-center text-sm text-muted-foreground">
+                  {project.instructions.trim() ? "Uses this project's instructions" : "No instructions yet"}
+                  {" · "}
+                  <button
+                    className="underline underline-offset-2 hover:text-foreground"
+                    onClick={() => setEditingProject(project.id)}
+                  >
+                    Edit project
+                  </button>
+                </p>
+              )}
               {composer}
             </div>
             {loaded && needsModel(settings) && !settings.model && (
@@ -490,6 +540,16 @@ export function ChatApp() {
           </>
         )}
       </main>
+
+      <ProjectDialog
+        open={editingProject !== null}
+        onOpenChange={(open) => !open && setEditingProject(null)}
+        project={projects.find((p) => p.id === editingProject) ?? null}
+        onCreated={(p) => newChatIn(p.id)}
+        onDeleted={(id) => {
+          if (draftProjectId === id) setDraftProjectId(null);
+        }}
+      />
 
       <SettingsDialog
         open={settingsOpen}
