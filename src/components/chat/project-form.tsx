@@ -11,7 +11,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ACCEPT } from "@/lib/attachments";
-import { addProjectFiles, removeProjectFile, removeProjectFiles } from "@/lib/project-files";
+import {
+  addProjectFiles,
+  checkProjectFiles,
+  removeProjectFile,
+  removeProjectFiles,
+  type RefusedFile,
+} from "@/lib/project-files";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
 import { PROJECT_COLORS, PROJECT_ICONS, initials } from "@/lib/project-theme";
 import { actions, uid } from "@/lib/store";
@@ -23,16 +29,64 @@ const desktopError = (e: unknown) => (e as Error).message.replace(/^Error invoki
 
 // ── File actions, shared with the project page's rail ───────────────────────────────────────────
 
-/** Stores uploaded files for a project and lists them on it. Returns a notice for refused ones. */
-export async function addFilesTo(projectId: string, files: File[]): Promise<string | null> {
-  if (!files.length) return null;
+/** Stores uploaded files for a project and lists them on it. Returns the ones it couldn't take. */
+export async function addFilesTo(projectId: string, files: File[]): Promise<RefusedFile[]> {
+  if (!files.length) return [];
   try {
     const { added, refused } = await addProjectFiles(projectId, files);
     if (added.length) actions.updateProject(projectId, (p) => ({ ...p, files: [...p.files, ...added] }));
-    return refused.length ? `Not added: ${refused.join("; ")}.` : null;
+    return refused;
   } catch (e) {
-    return (e as Error).message;
+    // The browser's file storage wouldn't open: none went in.
+    const reason = `couldn't be stored (${(e as Error).message})`;
+    return files.map((f) => ({ name: f.name || "A file", reason }));
   }
+}
+
+/** Files a project didn't take, each with why, until dismissed. */
+export function RefusedFiles({
+  refused,
+  onDismiss,
+  className,
+}: {
+  refused: RefusedFile[];
+  onDismiss?: () => void;
+  className?: string;
+}) {
+  if (!refused.length) return null;
+  const n = refused.length;
+  return (
+    <div
+      role="alert"
+      className={cn("rounded-lg bg-destructive/6 px-3 py-2 text-xs text-destructive shadow-[inset_0_0_0_1px] shadow-destructive/15", className)}
+    >
+      <div className="flex items-start gap-2">
+        <p className="flex-1 font-medium">
+          {n === 1 ? "1 file wasn't added" : `${n} files weren't added`}. Project files are text or code, up to 2 MB each.
+        </p>
+        {onDismiss && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Dismiss"
+            className="-mt-0.5 -mr-1.5 flex size-5 shrink-0 items-center justify-center rounded text-destructive/70 outline-none hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <X className="size-3" />
+          </button>
+        )}
+      </div>
+      <ul className="mt-1 grid gap-0.5">
+        {refused.map((f, i) => (
+          <li key={`${f.name}-${i}`} className="flex min-w-0 gap-1.5">
+            <span className="min-w-0 truncate font-medium" title={f.name}>
+              {f.name}
+            </span>
+            <span className="shrink-0 text-destructive/80">— {f.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 export function removeFileFrom(projectId: string, fileId: string) {
   actions.updateProject(projectId, (p) => ({ ...p, files: p.files.filter((f) => f.id !== fileId) }));
@@ -66,8 +120,8 @@ export function ProjectForm({
 }: {
   /** null: a new project. */
   project: Project | null;
-  /** Saved or made: the project's page opens. */
-  onDone: (id: string) => void;
+  /** Saved or made: the project's page opens, listing any uploads it couldn't take. */
+  onDone: (id: string, refused?: RefusedFile[]) => void;
   onCancel: () => void;
   onDeleted: (id: string) => void;
 }) {
@@ -86,6 +140,8 @@ export function ProjectForm({
   // New project: where its files come from, and uploads waiting for it to be made.
   const [source, setSource] = useState<"folder" | "upload" | null>(null);
   const [pending, setPending] = useState<File[]>([]);
+  // Picked files it can't take (too big, not text), named with why; they aren't in `pending`.
+  const [refused, setRefused] = useState<RefusedFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<ApprovalMode>(project?.approvalMode ?? "ask");
   const upload = useRef<HTMLInputElement>(null);
@@ -133,13 +189,14 @@ export function ProjectForm({
     });
     // A folder picked and then given up for uploads: the app forgets it.
     if (folder && !useFolder) void desktop?.forgetProjectFolder?.(newId).catch(() => {});
+    // Files it couldn't take are named again on the project's page.
+    let left = source === "upload" ? refused : [];
     if (source === "upload" && pending.length) {
       setBusy(true);
-      // Files it can't take (too big, not text) are left out; the project page lists what went in.
-      await addFilesTo(created.id, pending);
+      left = [...left, ...(await addFilesTo(created.id, pending))];
       setBusy(false);
     }
-    onDone(created.id);
+    onDone(created.id, left);
   };
 
   const remove = () => {
@@ -292,11 +349,18 @@ export function ProjectForm({
                 accept={ACCEPT}
                 className="hidden"
                 data-testid="new-project-file-input"
-                onChange={(e) => {
+                onChange={async (e) => {
                   const files = [...(e.target.files ?? [])];
                   e.target.value = "";
-                  if (files.length) setPending((p) => [...p, ...files]);
-                  else if (!pending.length) setSource(folder ? "folder" : null);
+                  if (!files.length) {
+                    if (!pending.length) setSource(folder ? "folder" : null);
+                    return;
+                  }
+                  // Checked now, so what can't go in is named before the project is made.
+                  const { ok, refused: no } = await checkProjectFiles(files);
+                  setSource("upload");
+                  setPending((p) => [...p, ...ok]);
+                  setRefused(no);
                 }}
               />
             </div>
@@ -327,6 +391,7 @@ export function ProjectForm({
                 ))}
               </ul>
             )}
+            {source === "upload" && <RefusedFiles refused={refused} onDismiss={() => setRefused([])} />}
             {folderError && <p className="text-xs text-destructive">{folderError}</p>}
           </div>
         )}
@@ -494,9 +559,9 @@ const iconButton =
  *  the rest are listed by name, so the model knows they exist. */
 function ProjectFiles({ project }: { project: Project }) {
   const input = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [refused, setRefused] = useState<RefusedFile[]>([]);
   const [dragging, setDragging] = useState(false);
-  const add = async (files: File[]) => setNotice(await addFilesTo(project.id, files));
+  const add = async (files: File[]) => setRefused(await addFilesTo(project.id, files));
 
   return (
     <div
@@ -567,8 +632,9 @@ function ProjectFiles({ project }: { project: Project }) {
           </ul>
         )}
       </div>
-      <p role={notice ? "alert" : undefined} className={cn("text-xs text-muted-foreground", notice && "text-destructive")}>
-        {notice ?? "Pinned files go with every message, as far as the model's context allows; the rest are listed by name."}
+      <RefusedFiles refused={refused} onDismiss={() => setRefused([])} />
+      <p className="text-xs text-muted-foreground">
+        Pinned files go with every message, as far as the model&apos;s context allows; the rest are listed by name.
       </p>
     </div>
   );

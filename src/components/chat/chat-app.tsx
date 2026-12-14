@@ -22,6 +22,7 @@ import { exportAllChats } from "@/lib/files";
 import { historyText } from "@/lib/gen-ui/parts";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import { projectContext } from "@/lib/projects";
+import type { RefusedFile } from "@/lib/project-files";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
@@ -76,6 +77,9 @@ export function ChatApp() {
   // A Projects page over everything else: the list, or the form for a new project (id null) or
   // an existing one. A project's own page is the new-chat screen of that project (draftProjectId).
   const [page, setPage] = useState<Page>(null);
+  // Uploads a new project couldn't take, named on its page once it's made.
+  const [refusedOnCreate, setRefusedOnCreate] = useState<{ id: string; refused: RefusedFile[] } | null>(null);
+  const clearRefused = useCallback(() => setRefusedOnCreate(null), []);
   const [searchOpen, setSearchOpen] = useState(false);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -849,7 +853,10 @@ export function ChatApp() {
           <ProjectForm
             key={page.id ?? "new"}
             project={formProject}
-            onDone={newChatIn}
+            onDone={(id, refused) => {
+              if (refused?.length) setRefusedOnCreate({ id, refused });
+              newChatIn(id);
+            }}
             onCancel={() => (formProject ? newChatIn(formProject.id) : openProjects())}
             onDeleted={(id) => {
               if (draftProjectId === id) setDraftProjectId(null);
@@ -858,7 +865,10 @@ export function ChatApp() {
           />
         ) : !chat && project ? (
           <ProjectHome
+            key={project.id}
             project={project}
+            refusedOnCreate={refusedOnCreate?.id === project.id ? refusedOnCreate.refused : undefined}
+            onRefusedShown={clearRefused}
             chats={chats.filter((c) => c.projectId === project.id).sort((a, b) => b.updatedAt - a.updatedAt)}
             composer={composer}
             preflight={preflight ?? null}

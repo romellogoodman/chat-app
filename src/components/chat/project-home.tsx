@@ -2,13 +2,14 @@
 // A project's page (?project=<id>, option A): its mark, name and description, a composer for a new
 // chat in it, its chats on the left, and a rail on the right with what every chat gets: its
 // instructions, files (pin, add, remove) and, on desktop, its folder.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bot, ExternalLink, FileText, FolderOpen, GitBranch, MessageSquare, Pencil, Pin, Plus, X } from "lucide-react";
 import type { AgentPreflight } from "../../../desktop/bridge";
 import { ACCEPT } from "@/lib/attachments";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { addFilesTo, removeFileFrom, toggleFilePin, toggleFolderPin } from "./project-form";
+import type { RefusedFile } from "@/lib/project-files";
+import { addFilesTo, RefusedFiles, removeFileFrom, toggleFilePin, toggleFolderPin } from "./project-form";
 import { ProjectMark } from "./project-mark";
 
 /** "12 min ago", "Yesterday", "Tue", "Dec 6". Reads the clock: only for pages drawn after load. */
@@ -47,8 +48,13 @@ export function ProjectHome({
   preflight,
   onSelect,
   onEdit,
+  refusedOnCreate,
+  onRefusedShown,
 }: {
   project: Project;
+  /** Uploads the New project form couldn't take: shown here once, after it's made. */
+  refusedOnCreate?: RefusedFile[];
+  onRefusedShown?: () => void;
   chats: Chat[];
   composer: React.ReactNode;
   preflight: AgentPreflight | null;
@@ -60,7 +66,10 @@ export function ProjectHome({
   const desktop = typeof window !== "undefined" && Boolean(window.chatAppDesktop?.pickProjectFolder);
   const git = preflight?.git;
   const upload = useRef<HTMLInputElement>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [refused, setRefused] = useState<RefusedFile[]>(refusedOnCreate ?? []);
+  useEffect(() => {
+    if (refusedOnCreate?.length) onRefusedShown?.();
+  }, [refusedOnCreate, onRefusedShown]);
   const [allFiles, setAllFiles] = useState(false);
   const FILES_SHOWN = 8;
   const fileCount = project.files.length + folderPins.length;
@@ -148,7 +157,7 @@ export function ProjectHome({
                   onChange={(e) => {
                     const files = [...(e.target.files ?? [])];
                     e.target.value = "";
-                    void addFilesTo(project.id, files).then(setNotice);
+                    void addFilesTo(project.id, files).then(setRefused);
                   }}
                 />
               </div>
@@ -195,14 +204,11 @@ export function ProjectHome({
                   {allFiles ? "Show fewer" : `Show all ${fileCount}`}
                 </button>
               )}
-              <p role={notice ? "alert" : undefined} className={cn("mt-2 text-xs text-faint", notice && "text-destructive")}>
-                {notice ?? (
-                  <>
-                    {pinned.length + folderPins.length} pinned go with every chat
-                    {project.files.length - pinned.length > 0 ? ` · ${project.files.length - pinned.length} by name only` : ""}
-                    {project.folder ? "" : desktop ? " · copies kept in the app" : " · kept in this browser"}
-                  </>
-                )}
+              <RefusedFiles refused={refused} onDismiss={() => setRefused([])} className="mt-2" />
+              <p className="mt-2 text-xs text-faint">
+                {pinned.length + folderPins.length} pinned go with every chat
+                {project.files.length - pinned.length > 0 ? ` · ${project.files.length - pinned.length} by name only` : ""}
+                {project.folder ? "" : desktop ? " · copies kept in the app" : " · kept in this browser"}
               </p>
             </section>
 

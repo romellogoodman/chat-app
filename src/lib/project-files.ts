@@ -38,25 +38,52 @@ async function tx(mode: IDBTransactionMode) {
   return (await open()).transaction(STORE, mode).objectStore(STORE);
 }
 
-/** Reads picked or dropped files as text and stores them; non-text files come back as refusals. */
+/** A file a project couldn't take, and why, in a few words ("over 2 MB", "not a text file"). */
+export type RefusedFile = { name: string; reason: string };
+
+/** A picked or dropped file's text, or why it can't be a project file. */
+async function readText(file: File): Promise<{ text: string } | { reason: string }> {
+  try {
+    const read = await readFile(file);
+    if (read.kind !== "text" || read.text === undefined)
+      return { reason: read.kind === "image" ? "a picture, not a text file" : "not a text file" };
+    return { text: read.text };
+  } catch (e) {
+    const why = (e as Error).message;
+    // readFile's sentences start after the name: "is over 2 MB", "isn't a picture or a text file".
+    return { reason: why.startsWith("is over") ? why.slice(3) : why.startsWith("isn't") ? "not a text file" : why };
+  }
+}
+
+/** Splits files into the ones a project can take and the ones it can't, without storing any. */
+export async function checkProjectFiles(files: File[]) {
+  const ok: File[] = [];
+  const refused: RefusedFile[] = [];
+  for (const file of files) {
+    const read = await readText(file);
+    if ("text" in read) ok.push(file);
+    else refused.push({ name: file.name || "A file", reason: read.reason });
+  }
+  return { ok, refused };
+}
+
+/** Reads picked or dropped files as text and stores them; the rest come back as refusals. */
 export async function addProjectFiles(projectId: string, files: File[]) {
   const added: ProjectFile[] = [];
-  const refused: string[] = [];
+  const refused: RefusedFile[] = [];
   for (const file of files) {
+    const name = file.name || "A file";
+    const read = await readText(file);
+    if (!("text" in read)) {
+      refused.push({ name, reason: read.reason });
+      continue;
+    }
+    const record: ProjectFile = { id: crypto.randomUUID(), name: file.name, size: file.size, pinned: true, addedAt: Date.now() };
     try {
-      const read = await readFile(file);
-      if (read.kind !== "text" || read.text === undefined) throw new Error("isn't a text file");
-      const record: ProjectFile = {
-        id: crypto.randomUUID(),
-        name: file.name,
-        size: file.size,
-        pinned: true,
-        addedAt: Date.now(),
-      };
       await done((await tx("readwrite")).put({ id: record.id, projectId, text: read.text } satisfies Row));
       added.push(record);
     } catch (e) {
-      refused.push(`${file.name || "A file"} ${(e as Error).message}`);
+      refused.push({ name, reason: `couldn't be stored (${(e as Error)?.message || "storage error"})` });
     }
   }
   return { added, refused };
