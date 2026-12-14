@@ -11,7 +11,9 @@ const option =
 
 export function Choices({ input, widgetKey }: { input: ChoicesInput; widgetKey: string }) {
   // What was sent, saved so the card shows it after a reload.
-  const { state: sent, setState, send, canSend } = useWidget<string[]>(widgetKey);
+  const { state, setState, send, canSend } = useWidget<string[]>(widgetKey);
+  // Saved state can come from an imported file: read it only if it's the right shape.
+  const sent = Array.isArray(state) ? state : undefined;
   const [picked, setPicked] = useState<string[]>([]);
   const done = Boolean(sent?.length);
   const submit = (labels: string[]) => {

@@ -118,7 +118,7 @@ function ChatRow({
           >
             <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
+          <DropdownMenuContent align="start" className="w-auto whitespace-nowrap">
             <DropdownMenuItem onClick={() => setRenaming(true)}>
               <Pencil className="size-4" /> Rename
             </DropdownMenuItem>
