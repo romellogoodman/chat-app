@@ -3,6 +3,7 @@
 // export also carries the projects (optional, so older files and older apps still work).
 // No settings and never an API key: a file is something people send each other.
 import { z } from "zod";
+import { agentFromFile, interruptRun } from "./agent-runs";
 import { historyText } from "./gen-ui/parts";
 import { importChatGPT, isChatGPTExport } from "./importers/chatgpt";
 import { importClaude, isClaudeExport } from "./importers/claude";
@@ -165,7 +166,7 @@ function parseChatsData(data: unknown): ParsedChats {
   const damaged: ParsedChats["damaged"] = [];
   head.data.chats.forEach((raw, i) => {
     const parsed = chat.safeParse(raw);
-    if (parsed.success) chats.push(parsed.data as unknown as Chat);
+    if (parsed.success) chats.push(fromFile(parsed.data as unknown as Chat));
     else {
       const title = (raw as { title?: unknown } | null)?.title;
       damaged.push({
@@ -184,6 +185,12 @@ function parseChatsData(data: unknown): ParsedChats {
     }
   });
   return { chats, projects, damaged };
+}
+
+/** Agent chats arrive settled and without the sender's permissions (src/lib/agent-runs.ts). */
+function fromFile(c: Chat): Chat {
+  if (!c.agent && !c.messages.some((m) => m.steps || m.run)) return c;
+  return { ...c, ...(c.agent && { agent: agentFromFile(c.agent) }), messages: c.messages.map(interruptRun) };
 }
 
 function describe(error: z.ZodError) {

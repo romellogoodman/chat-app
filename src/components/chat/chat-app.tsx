@@ -39,7 +39,7 @@ import { AgentUIContext, type AgentUI } from "./agent-reply";
 import { ChatAgentSwitch, FolderChip, ModeMenu, PreflightLine, usePreflight } from "./agent-controls";
 import { ProjectHome } from "./project-home";
 import { ReviewPane, UndoDialog } from "./review-pane";
-import { agentsAvailable, listenForAgents, sendToAgent, setApprovalMode, stopAgentRun } from "@/lib/agent";
+import { agentsAvailable, listenForAgents, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun } from "@/lib/agent";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
@@ -288,7 +288,7 @@ export function ChatApp() {
           createdAt: now,
           updatedAt: now,
           projectId: project!.id,
-          agent: { mode: project!.approvalMode ?? "ask" },
+          agent: { mode: project!.approvalMode ?? "ask", ...(project!.agentNetwork && { network: true }) },
         };
         actions.upsertChat(created);
         id = created.id;
@@ -609,6 +609,7 @@ export function ChatApp() {
             folder: project?.folder,
             mode: chat.agent.mode,
             allowed: chat.agent.allowed ?? [],
+            network: chat.agent.network === true,
             onReview: setReviewId,
             onUndo: setUndoId,
           }
@@ -665,6 +666,10 @@ export function ChatApp() {
                 mode={chat?.agent?.mode ?? project.approvalMode ?? "ask"}
                 onChange={(mode) =>
                   chat ? setApprovalMode(chat.id, mode) : actions.updateProject(project.id, (p) => ({ ...p, approvalMode: mode }))
+                }
+                network={chat ? chat.agent?.network === true : project.agentNetwork === true}
+                onNetworkChange={(network) =>
+                  chat ? setAgentNetwork(chat.id, network) : actions.updateProject(project.id, (p) => ({ ...p, agentNetwork: network }))
                 }
               />
               {!chat && <ChatAgentSwitch agent onChange={setDraftAgent} />}

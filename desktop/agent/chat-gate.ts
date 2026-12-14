@@ -13,18 +13,30 @@
 // - "Allow in this chat" holds for the rest of this process, per kind (edits / shell); the page
 //   also keeps it on the chat and passes it back in CHAT_GATE_ALLOWED on the next start.
 //
-// This is a guard, not a sandbox: an allowed shell command can do anything the user can.
-// Standalone on purpose: no imports beyond Node's, so it runs from any folder.
+// - `bash` is replaced by pi's own bash tool with a spawn hook that runs each command under macOS
+//   `sandbox-exec`: it reads broadly, writes only inside the folder and temp/cache folders, can't
+//   read Chat's pi folder (CHAT_GATE_PRIVATE: keys), and has no network unless the file
+//   CHAT_GATE_NET_FILE says "1" (the chat's "Allow network", written by the app; read per command,
+//   so it takes effect on the next one). CHAT_GATE_SANDBOX=0, or no sandbox-exec, runs it plain.
+//
+// Approvals are a guard; the sandbox is what holds a shell command to the folder.
+// Imports beyond Node's are only the ones pi maps to its own copy, so it runs from any folder.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
 
 export const OPTIONS = ["Allow once", "Allow in this chat", "Deny"] as const;
 export const TITLE_PREFIX = "chat-gate:";
 
 type ToolCallEvent = { toolName: string; toolCallId: string; input: Record<string, unknown> };
 type Ctx = { cwd?: string; ui: { select(title: string, options: string[]): Promise<string | undefined> } };
-type Api = { on(event: "tool_call", handler: (event: ToolCallEvent, ctx: Ctx) => Promise<unknown>): void };
+type Api = {
+  on(event: "tool_call", handler: (event: ToolCallEvent, ctx: Ctx) => Promise<unknown>): void;
+  registerTool(tool: unknown): void;
+};
+
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
 function realRoot() {
   const root = process.env.CHAT_GATE_ROOT || process.cwd();
@@ -56,8 +68,73 @@ function inside(root: string, target: string) {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+/** A path as an SBPL string literal. */
+function sb(p: string) {
+  return JSON.stringify(p);
+}
+
+function real(p: string) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/** The sandbox profile for one command: writes in the folder and temp/cache folders only. */
+export function sandboxProfile(root: string, { network, privateDir }: { network: boolean; privateDir?: string }) {
+  const home = os.homedir();
+  const writable = [
+    root,
+    real(os.tmpdir()),
+    "/private/tmp",
+    "/private/var/folders",
+    path.join(home, ".npm"),
+    path.join(home, ".cache"),
+    path.join(home, "Library", "Caches"),
+  ];
+  return [
+    "(version 1)",
+    "(allow default)",
+    "(deny file-write*)",
+    `(allow file-write* ${writable.map((d) => `(subpath ${sb(d)})`).join(" ")} (regex #"^/dev/(null|zero|tty|dtracehelper|fd/)"))`,
+    ...(privateDir ? [`(deny file-read* file-write* (subpath ${sb(real(privateDir))}))`] : []),
+    // No exception for DNS: lookups through mDNSResponder would be a way out too.
+    ...(network ? [] : ["(deny network*)"]),
+  ].join("\n");
+}
+
+function quote(s: string) {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+function networkAllowed() {
+  const file = process.env.CHAT_GATE_NET_FILE;
+  if (!file) return false;
+  try {
+    return fs.readFileSync(file, "utf8").trim() === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** pi's bash, with each command run inside sandbox-exec. */
+function sandboxBash(pi: Api, root: string) {
+  if (process.env.CHAT_GATE_SANDBOX === "0" || process.platform !== "darwin" || !fs.existsSync(SANDBOX_EXEC)) return;
+  const privateDir = process.env.CHAT_GATE_PRIVATE || undefined;
+  pi.registerTool(
+    createBashToolDefinition(root, {
+      spawnHook: ({ command, cwd, env }) => {
+        const profile = sandboxProfile(root, { network: networkAllowed(), privateDir });
+        return { command: `exec ${SANDBOX_EXEC} -p ${quote(profile)} /bin/bash -c ${quote(command)}`, cwd, env };
+      },
+    }),
+  );
+}
+
 export default function chatGate(pi: Api) {
   const root = realRoot();
+  sandboxBash(pi, root);
   const mode = process.env.CHAT_GATE_MODE === "all" || process.env.CHAT_GATE_MODE === "edits" ? process.env.CHAT_GATE_MODE : "ask";
   // Kinds the person already allowed for this chat (kept on the chat by the page).
   const allowed = new Set<"edits" | "bash">(

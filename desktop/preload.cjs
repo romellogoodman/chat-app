@@ -103,6 +103,8 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   agentPreflight: (projectId, model) => invoke("agent-preflight", String(projectId), model),
   startAgent: (chatId, options) => invoke("agent-start", String(chatId), options),
   agentRunning: (chatId) => invoke("agent-running", String(chatId)),
+  agentState: (chatId) => invoke("agent-state", String(chatId)),
+  setAgentNetwork: (chatId, allowed) => invoke("agent-network", String(chatId), allowed === true),
   sendToAgent: (chatId, message) => invoke("agent-prompt", String(chatId), String(message)),
   answerApproval: (chatId, requestId, value) =>
     invoke("agent-answer", String(chatId), String(requestId), value == null ? null : String(value)),

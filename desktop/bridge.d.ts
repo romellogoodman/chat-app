@@ -160,7 +160,8 @@ export interface ChatAppDesktop {
   openProjectFolder?(projectId: string): Promise<void>;
 
   // 15 · Agent chats: pi (`pi --mode rpc`) in the project's folder, one process per chat, with
-  // Chat's chat-gate extension asking before edits, writes and shell commands.
+  // Chat's chat-gate extension asking before edits, writes and shell commands, which run in a
+  // sandbox-exec sandbox (writes only in the folder and temp folders; network only if allowed).
   /** What an agent chat needs, checked before starting: pi, the folder's git state, the model's
    *  context length (LM Studio reports it) and loaded models with more room. */
   agentPreflight?(projectId: string, model: AgentModel): Promise<AgentPreflight>;
@@ -168,6 +169,10 @@ export interface ChatAppDesktop {
   startAgent?(chatId: string, options: AgentStartOptions): Promise<{ pid: number }>;
   /** Whether the chat's agent process is up (it may be idle). */
   agentRunning?(chatId: string): Promise<boolean>;
+  /** Whether the chat's agent process is up, and whether it's in the middle of a run. */
+  agentState?(chatId: string): Promise<{ alive: boolean; busy: boolean }>;
+  /** Network for the chat's sandboxed shell commands, from its next command on. */
+  setAgentNetwork?(chatId: string, allowed: boolean): Promise<boolean>;
   /** A new prompt when idle; a steer while it works. */
   sendToAgent?(chatId: string, message: string): Promise<{ disposition: string }>;
   /** Answers an approval card; null cancels it. */
@@ -190,6 +195,8 @@ export interface ChatAppDesktop {
 export type AgentAnswer = "Allow once" | "Allow in this chat" | "Deny";
 
 export interface AgentModel {
+  /** "anthropic" runs pi's own Anthropic provider; anything else is an OpenAI-compatible server. */
+  provider?: "openai" | "anthropic";
   baseUrl: string;
   apiKey?: string;
   model: string;
@@ -206,6 +213,8 @@ export interface AgentStartOptions {
   mode?: "ask" | "edits" | "all";
   /** Kinds already allowed for the whole chat. */
   allowed?: ("edits" | "bash")[];
+  /** Shell commands may reach the network (they run sandboxed without it otherwise). */
+  network?: boolean;
 }
 
 export interface AgentPreflight {

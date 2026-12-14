@@ -5,7 +5,7 @@
 import { app, BrowserWindow, Notification, shell } from "electron";
 import fs from "node:fs";
 import path from "node:path";
-import { AgentRunner, findPi, INSTALL_HINT } from "./agent.mjs";
+import { AgentRunner, findPi, INSTALL_HINT, setNetwork } from "./agent.mjs";
 import { changes, checkpoint, gitInfo, undo } from "./git.mjs";
 import { loginShellPath } from "./model-servers.mjs";
 import { folderFor, isInside, PROJECT_ID } from "./projects.mjs";
@@ -81,11 +81,12 @@ function folderOf(projectId) {
 function modelOf(raw) {
   if (!raw || typeof raw !== "object") throw new Error("Not allowed.");
   const { baseUrl, apiKey = "", model, contextWindow } = raw;
+  const provider = raw.provider === "anthropic" ? "anthropic" : "openai";
   if (typeof baseUrl !== "string" || !/^https?:\/\//.test(baseUrl) || baseUrl.length > 500) throw new Error("Bad server address.");
   if (typeof model !== "string" || !model || model.length > 256) throw new Error("Choose a model first.");
   if (typeof apiKey !== "string" || apiKey.length > 4096) throw new Error("Not allowed.");
   const ctx = Number.isInteger(contextWindow) && contextWindow > 0 && contextWindow <= 4_194_304 ? contextWindow : undefined;
-  return { baseUrl, apiKey, model, contextWindow: ctx };
+  return { provider, baseUrl, apiKey, model, contextWindow: ctx };
 }
 
 /** What the server says about loaded models (LM Studio's /api/v0/models), or null. */
@@ -135,7 +136,7 @@ export function registerAgents({ handle, send }) {
     let larger = [];
     try {
       const model = modelOf(rawModel);
-      const loaded = await loadedModels(model.baseUrl);
+      const loaded = model.provider === "anthropic" ? null : await loadedModels(model.baseUrl);
       if (loaded) {
         const llms = loaded.filter((m) => m.type !== "embeddings");
         const mine = llms.find((m) => m.id === model.model);
@@ -157,16 +158,25 @@ export function registerAgents({ handle, send }) {
     const model = modelOf(options.model);
     const mode = MODES.includes(options.mode) ? options.mode : "ask";
     const allowed = Array.isArray(options.allowed) ? options.allowed.filter((k) => k === "edits" || k === "bash") : [];
+    const network = options.network === true;
     const instructions = typeof options.instructions === "string" ? options.instructions.slice(0, 200_000) : "";
     const r = await getRunner(send);
     const sessionDir = path.join(app.getPath("userData"), "agent-sessions");
     const sessionFile =
       typeof options.sessionFile === "string" && isInside(sessionDir, path.resolve(options.sessionFile)) ? options.sessionFile : undefined;
     owners.set(id, win);
-    return r.start(id, { folder, model, instructions, sessionFile, mode, allowed });
+    return r.start(id, { folder, model, instructions, sessionFile, mode, allowed, network });
   });
 
   handle("agent-running", (_win, id) => Boolean(runner?.has(chatId(id))));
+  /** Whether the chat's pi is up, and whether it's in the middle of a run. */
+  handle("agent-state", (_win, id) => ({ alive: Boolean(runner?.has(chatId(id))), busy: Boolean(runner?.running(id)) }));
+  /** "Allow network" for the chat's shell commands; chat-gate reads it before each one. */
+  handle("agent-network", (_win, id, allowed) => {
+    if (typeof allowed !== "boolean") throw new Error("Not allowed.");
+    setNetwork(path.join(app.getPath("userData"), "pi-agent"), chatId(id), allowed);
+    return allowed;
+  });
 
   handle("agent-prompt", async (win, id, message) => {
     chatId(id);

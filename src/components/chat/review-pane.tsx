@@ -2,7 +2,7 @@
 // Review an agent run's changes: a pane beside the thread with each changed file's diff since the
 // run's checkpoint, and the Undo confirmation that lists what goes back.
 import { useEffect, useState } from "react";
-import { ExternalLink, FileText, FolderOpen, Pencil, Undo2, X } from "lucide-react";
+import { ExternalLink, FileMinus, FilePlus, FileText, FolderOpen, Pencil, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -74,7 +74,13 @@ export function ReviewPane({
         {files?.map((f) => (
           <div key={f.path} className="overflow-hidden rounded-xl bg-background shadow-[0_0_0_1px_var(--raise-line)]">
             <div className="flex items-center gap-2.5 px-3 py-2 text-sm">
-              <Pencil className="size-4 shrink-0 text-faint" />
+              {/^new file mode/m.test(f.patch) ? (
+                <FilePlus aria-label="Added" className="size-4 shrink-0 text-faint" />
+              ) : /^deleted file mode/m.test(f.patch) ? (
+                <FileMinus aria-label="Deleted" className="size-4 shrink-0 text-faint" />
+              ) : (
+                <Pencil className="size-4 shrink-0 text-faint" />
+              )}
               <button
                 type="button"
                 onClick={() => open(f.path)}

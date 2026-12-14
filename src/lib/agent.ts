@@ -7,7 +7,8 @@ import type { AgentAnswer, AgentEvent } from "../../desktop/bridge";
 import { fillPrompt } from "./prompts";
 import { actions, getState, uid } from "./store";
 import { contextLength } from "./context";
-import type { AgentStep, ApprovalMode, Chat, Message } from "./types";
+import { interruptRun, unsettled } from "./agent-runs";
+import { ANTHROPIC_DEFAULT_MODEL, type AgentStep, type ApprovalMode, type Chat, type Message, type Settings } from "./types";
 
 const desktop = () => (typeof window === "undefined" ? undefined : window.chatAppDesktop);
 
@@ -196,9 +197,12 @@ function applyToMessage(
         actions.setAgentStatus(chatId, null);
         live.delete(chatId);
       });
-      if (event.code)
-        return { ...m, error: `pi stopped (exit ${event.code}).${event.stderr ? `\n${event.stderr}` : ""}` };
-      return m;
+      // pi ended before the run settled: what was still going won't finish.
+      if (event.code) {
+        const ended = interruptRun(m);
+        return { ...ended, error: `pi stopped (exit ${event.code}).${event.stderr ? `\n${event.stderr}` : ""}` };
+      }
+      return interruptRun(m);
   }
   return { ...m, steps, content: textOf(steps) };
 }
@@ -218,11 +222,25 @@ async function loadChanges(chatId: string, messageId: string) {
 }
 
 let subscribed = false;
-/** Listens for agent events once per page. */
+/** Listens for agent events once per page, and settles runs left open by an earlier one. */
 export function listenForAgents() {
-  if (subscribed || !desktop()?.onAgentEvent) return;
+  if (subscribed) return;
   subscribed = true;
-  desktop()!.onAgentEvent!(({ chatId, event }) => handleAgentEvent(chatId, event));
+  desktop()?.onAgentEvent?.(({ chatId, event }) => handleAgentEvent(chatId, event));
+  void settleStaleRuns();
+}
+
+/** On load: chats whose last run never settled and whose agent isn't working any more. */
+async function settleStaleRuns() {
+  const bridge = desktop();
+  for (const chat of getState().chats) {
+    if (!chat.agent || !chat.messages.some(unsettled)) continue;
+    if (live.has(chat.id)) continue;
+    // Another window (or this one, before a reload) may have it running: leave that run alone.
+    const state = await bridge?.agentState?.(chat.id).catch(() => null);
+    if (state?.busy) continue;
+    actions.updateChat(chat.id, (c) => ({ ...c, messages: c.messages.map(interruptRun) }));
+  }
 }
 
 // ── Actions ──────────────────────────────────────────────────────────────────────────────────
@@ -236,27 +254,29 @@ export async function sendToAgent(chatId: string, text: string) {
   if (!chat?.agent || !chat.projectId || !bridge?.startAgent || !bridge.sendToAgent) return;
   const now = Date.now();
   const user: Message = { id: uid(), role: "user", content: text, createdAt: now };
-  const reply: Message = { id: uid(), role: "assistant", content: "", steps: [], model: state.settings.model, createdAt: now, run: { startedAt: now } };
+  const reply: Message = { id: uid(), role: "assistant", content: "", steps: [], model: agentModel(state.settings).model, createdAt: now, run: { startedAt: now } };
   actions.updateChat(chatId, (c) => ({ ...c, messages: [...c.messages, user, reply], updatedAt: now }));
   live.set(chatId, { messageId: reply.id, turn: 0, blocks: new Map() });
   actions.setAgentStatus(chatId, "running");
   const fail = (e: unknown) => {
-    editMessage(chatId, reply.id, (m) => ({ ...m, error: readable(e) }));
+    editMessage(chatId, reply.id, (m) => ({ ...m, error: readable(e), run: { ...m.run!, ms: Date.now() - now } }));
     actions.setAgentStatus(chatId, null);
     live.delete(chatId);
   };
   try {
     const { settings } = state;
-    if (!settings.model) throw new Error("Choose a model first: agent chats need one by name.");
-    if (settings.provider === "anthropic") throw new Error("Agent chats run on an OpenAI-compatible server for now (Ollama, LM Studio, llama.cpp, OpenAI).");
+    const model = agentModel(settings);
+    if (!model.model) throw new Error("Choose a model first: agent chats need one by name.");
+    if (model.provider === "anthropic" && !model.apiKey) throw new Error("Add your Anthropic API key in Settings first.");
     if (!(await bridge.agentRunning?.(chatId))) {
       await bridge.startAgent(chatId, {
         projectId: chat.projectId,
-        model: { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model, contextWindow: contextLength(settings) },
+        model,
         instructions: instructionsFor(chat),
         sessionFile: chat.agent.sessionFile,
         mode: chat.agent.mode,
         allowed: chat.agent.allowed,
+        network: chat.agent.network === true,
       });
     }
     const checkpoint = await bridge.agentCheckpoint?.(chatId, chat.projectId).catch(() => null);
@@ -285,6 +305,20 @@ export async function answerApproval(chatId: string, messageId: string, toolCall
   await desktop()?.answerApproval?.(chatId, requestId, value);
 }
 
+/** The model an agent chat runs on: the server in Settings, or Anthropic through pi's own provider. */
+export function agentModel(settings: Settings) {
+  if (settings.provider === "anthropic")
+    return { provider: "anthropic" as const, baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model || ANTHROPIC_DEFAULT_MODEL };
+  return { provider: "openai" as const, baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model, contextWindow: contextLength(settings) };
+}
+
+/** "Allow network" for a chat's shell commands: kept on the chat, and in effect from its agent's
+ *  next command (no restart). */
+export function setAgentNetwork(chatId: string, network: boolean) {
+  actions.updateChat(chatId, (c) => ({ ...c, agent: { mode: "ask", ...c.agent, network } }));
+  void desktop()?.setAgentNetwork?.(chatId, network);
+}
+
 export function stopAgentRun(chatId: string) {
   void desktop()?.abortAgent?.(chatId);
 }
@@ -304,5 +338,5 @@ export const MODE_LABELS: Record<ApprovalMode, string> = {
 export const MODE_ABOUT: Record<ApprovalMode, string> = {
   ask: "Asks before every edit and shell command",
   edits: "Edits inside the folder go ahead; shell commands ask",
-  all: "Nothing asks; writes outside the folder are still blocked",
+  all: "Nothing asks; shell commands stay sandboxed to the folder",
 };

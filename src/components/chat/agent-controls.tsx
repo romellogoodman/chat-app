@@ -2,15 +2,17 @@
 // Small controls for agent chats: the Chat | Agent switch on a project's home, the approval-mode
 // menu and folder chip in the composer, and the pre-flight line (pi, git, the model's context).
 import { useEffect, useState } from "react";
-import { Bot, ChevronDown, FolderOpen, GitBranch, MessageSquare, Shield, TriangleAlert } from "lucide-react";
+import { Bot, ChevronDown, FolderOpen, GitBranch, Globe, MessageSquare, Shield, TriangleAlert } from "lucide-react";
 import type { AgentPreflight } from "../../../desktop/bridge";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
@@ -19,7 +21,7 @@ import type { ApprovalMode, Project, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const control =
-  "no-drag flex h-8 items-center gap-1.5 rounded-lg px-[9px] text-sm whitespace-nowrap text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-[15px]";
+  "no-drag flex h-8 min-w-0 shrink items-center gap-1.5 rounded-lg px-[9px] text-sm whitespace-nowrap text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-[15px]";
 
 export function ChatAgentSwitch({ agent, onChange }: { agent: boolean; onChange: (agent: boolean) => void }) {
   const seg = (on: boolean) =>
@@ -39,11 +41,22 @@ export function ChatAgentSwitch({ agent, onChange }: { agent: boolean; onChange:
   );
 }
 
-export function ModeMenu({ mode, onChange }: { mode: ApprovalMode; onChange: (mode: ApprovalMode) => void }) {
+export function ModeMenu({
+  mode,
+  onChange,
+  network,
+  onNetworkChange,
+}: {
+  mode: ApprovalMode;
+  onChange: (mode: ApprovalMode) => void;
+  network: boolean;
+  onNetworkChange: (network: boolean) => void;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={control}>
-        <Shield /> {MODE_LABELS[mode]} <ChevronDown className="!size-3.5" />
+        <Shield className="shrink-0" /> <span className="truncate">{MODE_LABELS[mode]}</span>
+        {network && <Globe aria-label="Network allowed" />} <ChevronDown className="!size-3.5 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto">
         <DropdownMenuGroup>
@@ -59,6 +72,15 @@ export function ModeMenu({ mode, onChange }: { mode: ApprovalMode; onChange: (mo
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuCheckboxItem checked={network} onCheckedChange={(on) => onNetworkChange(on)}>
+            <span className="flex flex-col">
+              <span>Allow network</span>
+              <span className="text-xs text-muted-foreground">Shell commands can download and connect</span>
+            </span>
+          </DropdownMenuCheckboxItem>
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -72,7 +94,7 @@ export function FolderChip({ project }: { project: Project }) {
       onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)}
       className={control}
     >
-      <FolderOpen /> <span className="max-w-32 truncate">{project.name}</span>
+      <FolderOpen className="shrink-0" /> <span className="max-w-32 truncate">{project.name}</span>
     </button>
   );
 }
@@ -82,19 +104,19 @@ export function usePreflight(project: Project | undefined, settings: Settings, e
   const [result, setResult] = useState<AgentPreflight | null>(null);
   const projectId = project?.id;
   const folder = project?.folder;
-  const { baseUrl, apiKey, model } = settings;
+  const { provider, baseUrl, apiKey, model } = settings;
   useEffect(() => {
     const check = window.chatAppDesktop?.agentPreflight;
     if (!enabled || !projectId || !folder || !check) return;
     let live = true;
-    check(projectId, { baseUrl, apiKey, model }).then(
+    check(projectId, { provider: provider === "anthropic" ? "anthropic" : "openai", baseUrl, apiKey, model }).then(
       (r) => live && setResult(r),
       () => live && setResult(null),
     );
     return () => {
       live = false;
     };
-  }, [enabled, projectId, folder, baseUrl, apiKey, model]);
+  }, [enabled, projectId, folder, provider, baseUrl, apiKey, model]);
   return enabled ? result : null;
 }
 
@@ -115,7 +137,8 @@ export function PreflightLine({ preflight, settings }: { preflight: AgentPreflig
         Agent chats run pi, which isn&apos;t installed. In Terminal: <code className="font-mono">{preflight.installHint}</code>
       </>,
     );
-  if (!settings.model) return warn("Choose a model by name for agent chats.");
+  if (!settings.model && settings.provider !== "anthropic") return warn("Choose a model by name for agent chats.");
+  if (settings.provider === "anthropic" && !settings.apiKey) return warn("Add your Anthropic API key in Settings for agent chats.");
   const lines: React.ReactNode[] = [];
   const g = preflight.git;
   const info = (
