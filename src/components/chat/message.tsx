@@ -98,10 +98,9 @@ export const MessageView = memo(function MessageView({
         />
       )}
       {waiting && (
-        <div
-          className="my-2 size-3 animate-pulse rounded-full bg-foreground"
-          aria-label="Waiting for the model"
-        />
+        <p role="status" className="text-sm text-muted-foreground">
+          Waiting for {message.model || "the model"}…
+        </p>
       )}
       {message.content && (
         <Suspense

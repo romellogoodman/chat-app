@@ -4,7 +4,7 @@ import { SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import { PRESETS, type Chat, type Message } from "@/lib/types";
-import { Composer } from "./composer";
+import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
@@ -27,6 +27,8 @@ export function ChatApp() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
+  // Why the draft couldn't be sent; the draft stays in the box.
+  const [sendError, setSendError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [proxy, setProxy] = useState(true);
@@ -151,7 +153,12 @@ export function ChatApp() {
 
   const send = () => {
     const text = input.trim();
-    if (!text || runningId) return;
+    if (!text || runningId) return false;
+    if (!settings.model) {
+      setSendError("Choose a model first, from the menu in the message box.");
+      return false;
+    }
+    setSendError(null);
     const now = Date.now();
     const message: Message = {
       id: uid(),
@@ -180,6 +187,7 @@ export function ChatApp() {
     }
     setInput("");
     respond(id!);
+    return true;
   };
 
   // Stable across streamed tokens (it reads the chat from the store), so MessageView's memo holds.
@@ -230,21 +238,44 @@ export function ChatApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, [newChat]);
 
+  const last = chat?.messages.at(-1);
+  const status: ComposerStatus =
+    runningId !== null && runningId === chat?.id
+      ? last?.content || last?.reasoning
+        ? "streaming"
+        : "submitted"
+      : runningId !== null
+        ? "streaming"
+        : sendError || last?.error
+          ? "error"
+          : "ready";
+
   const composer = (
-    <Composer
-      value={input}
-      onChange={setInput}
-      onSend={send}
-      onStop={stop}
-      running={runningId !== null}
-      placeholder={chat ? "Reply…" : "Write a message"}
-      footer={
-        <ModelPicker
-          settings={settings}
-          onOpenSettings={() => setSettingsOpen(true)}
-        />
-      }
-    />
+    <>
+      <Composer
+        value={input}
+        onChange={(v) => {
+          setInput(v);
+          if (sendError) setSendError(null);
+        }}
+        onSend={send}
+        onStop={stop}
+        status={status}
+        placeholder={chat ? "Reply…" : "Write a message"}
+        footer={
+          <ModelPicker
+            settings={settings}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        }
+      />
+      {/* The start screen already says this under the box. */}
+      {sendError && chat && (
+        <p role="alert" className="mt-2 px-1 text-sm text-destructive">
+          {sendError}
+        </p>
+      )}
+    </>
   );
 
   return (
