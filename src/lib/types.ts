@@ -41,10 +41,52 @@ export type Message = {
   parts?: MessagePart[];
   /** What the reader did inside this reply's widgets (checked steps, picked tab), by widget key. */
   widgetState?: Record<string, unknown>;
+  /** Agent chats: the run's steps in order (text, thinking, tools). `content` keeps the text. */
+  steps?: AgentStep[];
+  /** Agent chats: the run itself. */
+  run?: AgentRun;
   createdAt: number;
 };
 
 export type MessagePart = UIMessage["parts"][number];
+
+/** How a gated tool was let through (desktop/bridge.d.ts, AgentAllowed). */
+export type AgentAllowed = "once" | "chat" | "auto" | "denied" | "cancelled" | "blocked" | "not-gated";
+
+export type AgentStep =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | {
+      type: "tool";
+      id: string;
+      name: string;
+      args?: Record<string, unknown>;
+      status: "pending" | "running" | "done" | "error";
+      /** Its output (bash), result text, or error. */
+      output?: string;
+      /** edit: the unified diff. */
+      patch?: string;
+      exitCode?: number;
+      allowed?: AgentAllowed;
+      /** An approval card is open for it. */
+      approval?: { requestId: string };
+      startedAt?: number;
+      ms?: number;
+    }
+  | { type: "notice"; text: string };
+
+export type AgentRun = {
+  startedAt: number;
+  ms?: number;
+  tools?: number;
+  aborted?: boolean;
+  /** A git checkpoint taken before the run (null: the folder isn't a git repository). */
+  checkpoint?: { sha: string; at: number } | null;
+  /** What changed in the folder during the run (since the checkpoint), once it's done. */
+  changes?: { path: string; added: number; removed: number; status: "added" | "modified" | "deleted" }[];
+  /** Undone to the checkpoint. */
+  undone?: boolean;
+};
 
 export type Chat = {
   id: string;

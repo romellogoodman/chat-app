@@ -1,6 +1,6 @@
 "use client";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SquarePen } from "lucide-react";
+import { Bot, ChevronRight, Folder, FolderOpen, GitBranch, SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
@@ -23,6 +23,11 @@ import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { ProjectDialog } from "./project-dialog";
 import { ContextMeter } from "./context-meter";
+import { AgentUIContext, type AgentUI } from "./agent-reply";
+import { ChatAgentSwitch, FolderChip, ModeMenu, PreflightLine, usePreflight } from "./agent-controls";
+import { ProjectHome } from "./project-home";
+import { ReviewPane, UndoDialog } from "./review-pane";
+import { agentsAvailable, listenForAgents, sendToAgent, setApprovalMode, stopAgentRun } from "@/lib/agent";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
@@ -44,6 +49,11 @@ export function ChatApp() {
   const [activeId, setActiveId] = useState<string | null>(null);
   // The project a new chat will go into (the new-chat screen of a project).
   const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
+  // A new chat in a project with a folder can be an agent chat (desktop).
+  const [draftAgent, setDraftAgent] = useState(false);
+  // An agent reply whose changes are open in the Review pane, or being undone.
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const [undoId, setUndoId] = useState<string | null>(null);
   // The project dialog: a project's id, "new", or closed.
   const [editingProject, setEditingProject] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -65,6 +75,11 @@ export function ChatApp() {
   const chat = chats.find((c) => c.id === activeId) ?? null;
   const projectId = chat ? (chat.projectId ?? null) : draftProjectId;
   const project = projects.find((p) => p.id === projectId);
+  // Agent chats need the desktop app and a project folder.
+  const canAgent = Boolean(project?.folder) && agentsAvailable();
+  const isAgent = chat ? Boolean(chat.agent) : draftAgent && canAgent;
+  const agentState = chat ? agentStatus[chat.id] : undefined;
+  const preflight = usePreflight(project, settings, isAgent);
 
   useEffect(() => {
     hasProxy().then(async (proxy) => {
@@ -80,6 +95,7 @@ export function ChatApp() {
       }
     });
     localTranscriber().then(setLocalVoice);
+    listenForAgents();
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
     // Fetch the markdown renderer after the first screen is up, before any chat needs it.
     if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
@@ -202,6 +218,26 @@ export function ChatApp() {
       createdAt: now,
     };
     let id = activeId;
+    const agentChat = chat ? Boolean(chat.agent) : isAgent && Boolean(project);
+    if (agentChat) {
+      // Agent chats add their own messages (the user's, then the run).
+      if (!chat) {
+        const created: Chat = {
+          id: uid(),
+          title: titleFrom(text),
+          messages: [],
+          createdAt: now,
+          updatedAt: now,
+          projectId: project!.id,
+          agent: { mode: project!.approvalMode ?? "ask" },
+        };
+        actions.upsertChat(created);
+        id = created.id;
+        setActiveId(id);
+      }
+      void sendToAgent(id!, text);
+      return;
+    }
     if (!chat) {
       const created: Chat = {
         id: uid(),
@@ -227,6 +263,17 @@ export function ChatApp() {
   const send = () => {
     const text = input.trim();
     const attachments = attach.items;
+    if (isAgent) {
+      if (!text) return false;
+      if (agentState === "waiting") {
+        setSendError("Answer the card above first, or press Stop.");
+        return false;
+      }
+      setSendError(null);
+      setInput("");
+      submit(text);
+      return true;
+    }
     if ((!text && !attachments.length) || runningId) return false;
     if (needsModel(settings) && !settings.model) {
       setSendError("Choose a model first, from the model menu in the message box.");
@@ -282,6 +329,7 @@ export function ChatApp() {
   const newChat = useCallback(() => {
     setActiveId(null);
     setDraftProjectId(null);
+    setDraftAgent(false);
     setInput("");
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
   }, []);
@@ -341,8 +389,9 @@ export function ChatApp() {
   }, [newChat]);
 
   const last = chat?.messages.at(-1);
-  const status: ComposerStatus =
-    runningId !== null && runningId === chat?.id
+  const status: ComposerStatus = agentState
+    ? "streaming"
+    : runningId !== null && runningId === chat?.id
       ? last?.content || last?.reasoning
         ? "streaming"
         : "submitted"
@@ -351,6 +400,23 @@ export function ChatApp() {
         : sendError || last?.error
           ? "error"
           : "ready";
+
+  const reviewMessage = reviewId ? chat?.messages.find((m) => m.id === reviewId) : undefined;
+  const agentUI = useMemo<AgentUI | null>(
+    () =>
+      chat?.agent
+        ? {
+            chatId: chat.id,
+            projectId: chat.projectId,
+            folder: project?.folder,
+            mode: chat.agent.mode,
+            allowed: chat.agent.allowed ?? [],
+            onReview: setReviewId,
+            onUndo: setUndoId,
+          }
+        : null,
+    [chat?.id, chat?.agent, chat?.projectId, project?.folder],
+  );
 
   const composer = (
     <>
@@ -361,9 +427,20 @@ export function ChatApp() {
           if (sendError) setSendError(null);
         }}
         onSend={send}
-        onStop={stop}
+        onStop={() => (chat?.agent ? stopAgentRun(chat.id) : stop())}
         status={status}
-        placeholder={chat ? "Reply…" : "Write a message"}
+        steer={isAgent}
+        placeholder={
+          agentState
+            ? "Or tell it what to do instead"
+            : chat
+              ? "Reply…"
+              : project
+                ? isAgent
+                  ? `Ask an agent to work in ${project.name}`
+                  : `New chat in ${project.name}`
+                : "Write a message"
+        }
         attachments={
           <DraftAttachments items={attach.items} onRemove={attach.remove} />
         }
@@ -377,19 +454,29 @@ export function ChatApp() {
           void attach.addFiles(files);
         }}
         controls={
-          <>
-          <AttachButton
-            onFiles={attach.addFiles}
-            onPickDesktop={attach.pickDesktop}
-          />
-          <ModelPicker
-            settings={settings}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
-          </>
+          isAgent && project ? (
+            <>
+              <FolderChip project={project} />
+              <ModelPicker settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+              <ModeMenu
+                mode={chat?.agent?.mode ?? project.approvalMode ?? "ask"}
+                onChange={(mode) =>
+                  chat ? setApprovalMode(chat.id, mode) : actions.updateProject(project.id, (p) => ({ ...p, approvalMode: mode }))
+                }
+              />
+              {!chat && <ChatAgentSwitch agent onChange={setDraftAgent} />}
+            </>
+          ) : (
+            <>
+              <AttachButton onFiles={attach.addFiles} onPickDesktop={attach.pickDesktop} />
+              <ModelPicker settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+              {!chat && canAgent && <ChatAgentSwitch agent={false} onChange={setDraftAgent} />}
+            </>
+          )
         }
       />
-      {project && (
+      {isAgent && !chat && <PreflightLine preflight={preflight} settings={settings} />}
+      {project && !isAgent && (
         <ContextMeter
           project={project}
           settings={settings}
@@ -480,18 +567,47 @@ export function ChatApp() {
               </button>
             </>
           )}
-          {chat && project && (
+          {project && (
             <>
               <button
                 onClick={() => newChatIn(project.id)}
-                className="no-drag truncate rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="no-drag flex min-w-0 items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
               >
-                {project.name}
+                <Folder className="size-[15px] shrink-0 text-faint" />
+                <span className="truncate">{project.name}</span>
               </button>
-              <span className="px-1 text-sm text-faint">/</span>
+              {chat && <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />}
             </>
           )}
           <span className="truncate text-sm font-medium">{chat?.title ?? ""}</span>
+          {chat?.agent && (
+            <span className="ml-2 flex h-[22px] shrink-0 items-center gap-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground">
+              <Bot className="size-3.5" /> Agent
+            </span>
+          )}
+          {agentState === "waiting" && (
+            <span className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1.5 rounded-full bg-amber-500/12 px-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+              <span className="size-1.5 rounded-full bg-amber-500" /> Waiting for you
+            </span>
+          )}
+          <span className="flex-1" />
+          {chat?.agent && project?.folder && (
+            <>
+              {preflight?.git.repo && preflight.git.branch && (
+                <span className="mr-2 flex items-center gap-1 text-xs text-muted-foreground">
+                  <GitBranch className="size-3.5" /> {preflight.git.branch}
+                </span>
+              )}
+              <button
+                onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)}
+                aria-label="Open the folder in Finder"
+                title={project.folder}
+                className="no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <FolderOpen className="size-[17px]" />
+              </button>
+            </>
+          )}
         </header>
 
         {dragging && (
@@ -501,7 +617,16 @@ export function ChatApp() {
         )}
         {/* No chat is open on first render, so the server can paint the start screen; only the
             server hint waits for stored settings. */}
-        {!chat ? (
+        {!chat && project ? (
+          <ProjectHome
+            project={project}
+            chats={chats.filter((c) => c.projectId === project.id)}
+            composer={composer}
+            preflight={preflight ?? null}
+            onSelect={selectChat}
+            onEdit={() => setEditingProject(project.id)}
+          />
+        ) : !chat ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[14vh]">
             <div className="w-full max-w-[720px]">
               <h1 className="mb-7 text-center text-[28px] font-medium tracking-tight">
@@ -538,12 +663,14 @@ export function ChatApp() {
         ) : (
           <>
             <GenUIContext value={genUI}>
-              <Thread
-                key={chat.id}
-                chat={chat}
-                streaming={runningId === chat.id}
-                onRetry={retry}
-              />
+              <AgentUIContext value={agentUI}>
+                <Thread
+                  key={chat.id}
+                  chat={chat}
+                  streaming={runningId === chat.id || Boolean(agentState)}
+                  onRetry={chat.agent ? undefined : retry}
+                />
+              </AgentUIContext>
             </GenUIContext>
             <div className="mx-auto w-full max-w-[768px] px-6 pb-[22px]">
               {composer}
@@ -551,6 +678,24 @@ export function ChatApp() {
           </>
         )}
       </main>
+
+      {chat && project && reviewMessage && (
+        <ReviewPane
+          projectId={project.id}
+          message={reviewMessage}
+          onClose={() => setReviewId(null)}
+          onUndo={() => setUndoId(reviewMessage.id)}
+        />
+      )}
+      {chat && project && (
+        <UndoDialog
+          key={undoId ?? "none"}
+          chatId={chat.id}
+          projectId={project.id}
+          message={chat.messages.find((m) => m.id === undoId) ?? null}
+          onOpenChange={(open) => !open && setUndoId(null)}
+        />
+      )}
 
       <ProjectDialog
         open={editingProject !== null}

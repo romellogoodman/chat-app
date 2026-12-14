@@ -17,6 +17,7 @@ import { WidgetHostContext } from "@/components/gen-ui/context";
 import { ToolPartView } from "@/components/gen-ui/tool-part";
 import { SentAttachments } from "./attachments";
 import { Reasoning } from "./reasoning";
+import { AgentSteps, duration } from "./agent-reply";
 
 // The markdown renderer (react-markdown, remark-gfm, highlight.js) is the largest part of the page's
 // JavaScript and the first screen doesn't need it, so it loads on its own; ChatApp preloads it once
@@ -96,7 +97,7 @@ export const MessageView = memo(function MessageView({
     );
   }
 
-  const waiting = streaming && !message.content && !message.reasoning;
+  const waiting = streaming && !message.content && !message.reasoning && !message.steps;
   return (
     <div className="group flex flex-col gap-1" aria-busy={streaming || undefined}>
       {message.reasoning && (
@@ -111,7 +112,20 @@ export const MessageView = memo(function MessageView({
           Waiting for {message.model || "the loaded model"}…
         </p>
       )}
-      {message.parts ? (
+      {message.steps ? (
+        // An agent's run: its steps and tool cards in order.
+        <WidgetHostContext value={{ messageId: message.id, state: message.widgetState, streaming }}>
+          <AgentSteps
+            message={message}
+            streaming={streaming}
+            renderText={(text, last, key) => (
+              <Suspense key={key} fallback={<div className="prose-chat whitespace-pre-wrap">{text}</div>}>
+                <Markdown text={text} streaming={last} />
+              </Suspense>
+            )}
+          />
+        </WidgetHostContext>
+      ) : message.parts ? (
         // A reply that showed widgets: its text and widgets in the order they came.
         <WidgetHostContext
           value={{ messageId: message.id, state: message.widgetState, streaming }}
@@ -172,7 +186,17 @@ export const MessageView = memo(function MessageView({
           )}
           {message.model && (
             <span className="ml-2 text-xs text-faint">
-              {message.model}
+              {message.run
+                ? [
+                    "pi",
+                    message.model,
+                    message.run.tools !== undefined && `${message.run.tools} tool ${message.run.tools === 1 ? "call" : "calls"}`,
+                    message.run.ms !== undefined && duration(message.run.ms),
+                    message.run.aborted && "stopped",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : message.model}
             </span>
           )}
         </div>

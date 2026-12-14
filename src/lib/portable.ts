@@ -44,6 +44,8 @@ const message = z.object({
   attachments: z.array(attachment).optional(),
   parts: z.array(part).optional(),
   widgetState: z.record(z.string(), z.unknown()).optional(),
+  steps: z.array(part).optional(),
+  run: z.looseObject({ startedAt: z.number() }).optional(),
   createdAt: z.number(),
 });
 

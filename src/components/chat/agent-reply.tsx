@@ -1,0 +1,408 @@
+"use client";
+// An agent's reply: its steps in order (text, thinking, tool cards), an approval card on the step
+// waiting for one, and after the run a card with what changed in the folder.
+import { createContext, use, useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronRight,
+  Clock,
+  Eye,
+  FileText,
+  FolderOpen,
+  Hand,
+  Pencil,
+  ShieldAlert,
+  SquareTerminal,
+  Undo2,
+  X,
+} from "lucide-react";
+import type { AgentAnswer } from "../../../desktop/bridge";
+import { answerApproval } from "@/lib/agent";
+import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { Counts, countDiff, Diff } from "./diff";
+import { Reasoning } from "./reasoning";
+
+type Tool = Extract<AgentStep, { type: "tool" }>;
+
+/** What agent cards need from the screen around them. */
+export type AgentUI = {
+  chatId: string;
+  projectId?: string;
+  /** The folder's path, for "in ~/code/…". */
+  folder?: string;
+  mode: ApprovalMode;
+  allowed: ("edits" | "bash")[];
+  onReview: (messageId: string) => void;
+  onUndo: (messageId: string) => void;
+};
+export const AgentUIContext = createContext<AgentUI | null>(null);
+
+const card = "rounded-xl bg-well text-sm shadow-[0_0_0_1px_var(--raise-line)]";
+
+export function duration(ms: number) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
+function home(p?: string) {
+  return p?.replace(/^\/Users\/[^/]+/, "~");
+}
+
+function str(v: unknown) {
+  return typeof v === "string" ? v : "";
+}
+
+function AllowedTag({ step }: { step: Tool }) {
+  const ui = use(AgentUIContext);
+  const kind = step.name === "bash" ? "bash" : "edits";
+  const label =
+    step.allowed === "once"
+      ? "Allowed once"
+      : step.allowed === "chat"
+        ? "Allowed in this chat"
+        : step.allowed === "auto"
+          ? ui?.allowed.includes(kind)
+            ? "Allowed in this chat"
+            : ui?.mode === "all" || (ui?.mode === "edits" && kind === "edits")
+              ? "Allowed by mode"
+              : "Allowed"
+          : step.allowed === "denied"
+            ? "Denied"
+            : step.allowed === "cancelled"
+              ? "Stopped"
+              : step.allowed === "blocked"
+                ? "Blocked: outside the folder"
+                : null;
+  if (!label) return null;
+  const bad = step.allowed === "denied" || step.allowed === "blocked" || step.allowed === "cancelled";
+  return (
+    <span className={cn("flex shrink-0 items-center gap-1 text-xs", bad ? "text-red-600 dark:text-red-400" : "text-faint")}>
+      {bad ? <X className="size-3" /> : <Check className="size-3" />}
+      {label}
+    </span>
+  );
+}
+
+function ToolLine({ step }: { step: Tool }) {
+  // read, ls, grep, find…: one quiet line.
+  const path = str(step.args?.path) || str(step.args?.pattern) || str(step.args?.command);
+  const lines = step.status === "done" && step.name === "read" ? (step.output?.split("\n").length ?? 0) : 0;
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex max-w-full items-center gap-2 rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <Eye className="size-4 shrink-0 text-faint" />
+        <span className="shrink-0 capitalize">{step.name}</span>
+        {path && <span className="truncate font-mono text-[13px] text-foreground">{path}</span>}
+        {lines > 0 && <span className="shrink-0 text-faint">· {lines} lines</span>}
+        {step.status === "error" && <span className="shrink-0 text-red-600 dark:text-red-400">· failed</span>}
+        {(step.status === "running" || step.status === "pending") && <span className="shrink-0 text-faint">…</span>}
+      </button>
+      {open && step.output && (
+        <pre className={cn(card, "mt-1.5 max-h-64 overflow-auto px-3 py-2 font-mono text-[12.5px] whitespace-pre-wrap text-muted-foreground")}>
+          {step.output}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+function BashCard({ step }: { step: Tool }) {
+  const running = step.status === "running";
+  const [open, setOpen] = useState(false);
+  const output = step.output?.trimEnd() ?? "";
+  const showOutput = running || open || step.status === "error";
+  return (
+    <div className={card}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <SquareTerminal className="size-4 shrink-0 text-faint" />
+        <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{str(step.args?.command)}</span>
+        <AllowedTag step={step} />
+        <span className="shrink-0 text-xs text-faint">
+          {running
+            ? "running…"
+            : step.exitCode !== undefined || step.status !== "error"
+              ? `exit ${step.exitCode ?? 0}${step.ms ? ` · ${duration(step.ms)}` : ""}`
+              : ""}
+        </span>
+      </button>
+      {showOutput && output && (
+        <pre className="max-h-64 overflow-auto border-t border-foreground/6 px-3 py-2 font-mono text-[12.5px] whitespace-pre-wrap text-muted-foreground">
+          {output}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+function EditCard({ step }: { step: Tool }) {
+  const path = str(step.args?.path);
+  // A write has no patch: show the file's new text as added lines.
+  const patch =
+    step.patch ??
+    (step.name === "write" && typeof step.args?.content === "string"
+      ? "@@ -0,0 +1 @@\n" + (step.args.content as string).split("\n").map((l) => "+" + l).join("\n")
+      : "");
+  const counts = countDiff(patch);
+  const failed = step.status === "error";
+  return (
+    <div className={cn(card, "overflow-hidden")}>
+      <div className="flex items-center gap-2.5 px-3 py-2">
+        <Pencil className="size-4 shrink-0 text-faint" />
+        <span className="shrink-0 text-muted-foreground">
+          {step.status === "running" || step.status === "pending" ? (step.name === "write" ? "Writing" : "Editing") : step.name === "write" ? "Wrote" : "Edited"}
+        </span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{home(path)}</span>
+        <AllowedTag step={step} />
+        {patch && !failed && <Counts {...counts} />}
+      </div>
+      {failed && step.output ? (
+        <p className="border-t border-foreground/6 px-3 py-2 text-[13px] text-red-600 dark:text-red-400">{step.output}</p>
+      ) : (
+        patch && (
+          <div className="border-t border-foreground/6 py-1">
+            <Diff patch={patch} max={60} />
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+/** "Run a shell command?" / "Edit store.ts?" with Allow once, Allow in this chat, Deny. */
+function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
+  const ui = use(AgentUIContext);
+  const ref = useRef<HTMLDivElement>(null);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+  }, []);
+  if (!ui || !step.approval) return null;
+  const answer = (value: AgentAnswer) => {
+    if (sent) return;
+    setSent(true);
+    void answerApproval(ui.chatId, messageId, step.id, step.approval!.requestId, value);
+  };
+  const bash = step.name === "bash";
+  const path = str(step.args?.path);
+  const edits = Array.isArray(step.args?.edits) ? (step.args.edits as { oldText?: string; newText?: string }[]) : [];
+  const preview =
+    step.name === "edit"
+      ? edits
+          .map((e) =>
+            [
+              "@@ edit @@",
+              ...str(e.oldText).split("\n").map((l) => "-" + l),
+              ...str(e.newText).split("\n").map((l) => "+" + l),
+            ].join("\n"),
+          )
+          .join("\n")
+      : step.name === "write"
+        ? "@@ new text @@\n" + str(step.args?.content).split("\n").map((l) => "+" + l).join("\n")
+        : "";
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="group"
+      aria-label="Waiting for you"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) {
+          e.preventDefault();
+          answer("Allow once");
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          answer("Deny");
+        }
+      }}
+      className="rounded-2xl bg-card p-4 shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)] outline-none"
+    >
+      <div className="flex items-center gap-2.5">
+        <Hand className="size-[18px] shrink-0 text-amber-600 dark:text-amber-400" />
+        <span className="flex-1 text-[15px] font-medium">
+          {bash ? "Run a shell command?" : step.name === "write" ? `Write ${home(path)}?` : `Edit ${home(path)}?`}
+        </span>
+        {ui.folder && <span className="text-xs text-faint">in {home(ui.folder)}</span>}
+      </div>
+      {bash ? (
+        <pre className="mt-3 overflow-x-auto rounded-lg bg-well px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">
+          {str(step.args?.command)}
+        </pre>
+      ) : (
+        preview && (
+          <div className="mt-3 max-h-56 overflow-auto rounded-lg bg-well py-1">
+            <Diff patch={preview} max={80} />
+          </div>
+        )
+      )}
+      {bash && <p className="mt-2 text-xs text-muted-foreground">A command it runs can reach anything your account can.</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={sent}
+          onClick={() => answer("Allow once")}
+          className="h-9 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+        >
+          Allow once
+        </button>
+        <button
+          type="button"
+          disabled={sent}
+          onClick={() => answer("Allow in this chat")}
+          className="h-9 rounded-full px-3.5 text-sm shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+        >
+          Allow in this chat
+        </button>
+        <button
+          type="button"
+          disabled={sent}
+          onClick={() => answer("Deny")}
+          className="h-9 rounded-full px-3.5 text-sm text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+        >
+          Deny
+        </button>
+        <span className="flex-1" />
+        <span className="text-xs text-faint">↵ allow once · esc deny</span>
+      </div>
+    </div>
+  );
+}
+
+function ToolStep({ step, messageId }: { step: Tool; messageId: string }) {
+  if (step.approval) return <ApprovalCard step={step} messageId={messageId} />;
+  if (step.name === "bash") return <BashCard step={step} />;
+  if (step.name === "edit" || step.name === "write") return <EditCard step={step} />;
+  return <ToolLine step={step} />;
+}
+
+function clock(t: number) {
+  return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/** After a run: the files it changed, Review / Open in Finder / Undo. */
+function ChangesCard({ message }: { message: Message }) {
+  const ui = use(AgentUIContext);
+  const run = message.run!;
+  const files = run.changes ?? [];
+  const edited = message.steps?.some((s) => s.type === "tool" && (s.name === "edit" || s.name === "write") && s.status === "done");
+  if (run.checkpoint === null && edited) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <ShieldAlert className="size-4 text-faint" /> This folder isn&apos;t a git repository, so these changes can&apos;t be undone from Chat.
+      </p>
+    );
+  }
+  if (!files.length) return null;
+  const added = files.reduce((n, f) => n + f.added, 0);
+  const removed = files.reduce((n, f) => n + f.removed, 0);
+  return (
+    <div className="rounded-2xl bg-card p-4 shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)]">
+      <div className="flex items-center gap-2 text-sm">
+        <span className="font-medium">
+          {files.length} {files.length === 1 ? "file" : "files"} changed
+        </span>
+        <Counts added={added} removed={removed} />
+        <span className="flex-1" />
+        {run.undone ? (
+          <span className="text-xs text-faint">Undone</span>
+        ) : (
+          run.checkpoint && (
+            <span className="flex items-center gap-1 text-xs text-faint">
+              <Clock className="size-3.5" /> checkpoint {clock(run.checkpoint.at)}
+            </span>
+          )
+        )}
+      </div>
+      <ul className="mt-2">
+        {files.map((f) => (
+          <li key={f.path} className="flex items-center gap-2 py-1 text-sm">
+            <FileText className="size-4 shrink-0 text-faint" />
+            <button
+              type="button"
+              onClick={() => ui?.projectId && void window.chatAppDesktop?.openProjectPath?.(ui.projectId, f.path)}
+              className="min-w-0 flex-1 truncate text-left font-mono text-[13px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              {f.path}
+            </button>
+            {f.status !== "modified" && <span className="text-xs text-faint">{f.status}</span>}
+            <Counts added={f.added} removed={f.removed} />
+          </li>
+        ))}
+      </ul>
+      {!run.undone && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => ui?.onReview(message.id)}
+            className="flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <Eye className="size-4" /> Review changes
+          </button>
+          <button
+            type="button"
+            onClick={() => ui?.projectId && void window.chatAppDesktop?.openProjectFolder?.(ui.projectId)}
+            className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <FolderOpen className="size-4" /> Open in Finder
+          </button>
+          {run.checkpoint && (
+            <button
+              type="button"
+              onClick={() => ui?.onUndo(message.id)}
+              className="flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <Undo2 className="size-4" /> Undo to checkpoint
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AgentSteps({
+  message,
+  streaming,
+  renderText,
+}: {
+  message: Message;
+  streaming: boolean;
+  renderText: (text: string, last: boolean, key: number) => React.ReactNode;
+}) {
+  const steps = message.steps ?? [];
+  const lastText = steps.findLastIndex((s) => s.type === "text");
+  const waiting = streaming && steps.length === 0;
+  return (
+    <div className="flex flex-col gap-3">
+      {waiting && (
+        <p role="status" className="text-sm text-faint">
+          Starting the agent…
+        </p>
+      )}
+      {steps.map((s, i) =>
+        s.type === "text" ? (
+          s.text.trim() ? renderText(s.text, streaming && i === lastText, i) : null
+        ) : s.type === "thinking" ? (
+          s.text.trim() ? <Reasoning key={i} text={s.text} thinking={streaming && i === steps.length - 1} /> : null
+        ) : s.type === "notice" ? (
+          <p key={i} className="flex items-center gap-1.5 text-sm text-faint">
+            <ChevronRight className="size-3.5" /> {s.text}
+          </p>
+        ) : (
+          <ToolStep key={s.id} step={s} messageId={message.id} />
+        ),
+      )}
+      {!streaming && message.run && <ChangesCard message={message} />}
+    </div>
+  );
+}

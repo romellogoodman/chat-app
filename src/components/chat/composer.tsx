@@ -39,6 +39,8 @@ export function Composer({
   dictation,
   onNotice,
   controls,
+  trailing,
+  steer,
   onPaste,
 }: {
   value: string;
@@ -60,6 +62,11 @@ export function Composer({
   onNotice: (message: string | null) => void;
   /** The bottom row's left side: Attach and the model. */
   controls?: React.ReactNode;
+  /** The bottom row's right side, before Dictate (the context meter). */
+  trailing?: React.ReactNode;
+  /** Agent chats: words typed while it runs are sent (to steer it); Stop shows when the box is
+   *  empty. */
+  steer?: boolean;
   onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -103,7 +110,7 @@ export function Composer({
       data-live={live || undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        if (running) onStop();
+        if (running && !(steer && canSend)) onStop();
         else if (canSend) onSend();
       }}
       className="rounded-[24px] bg-card pt-3.5 pr-3 pb-2.5 pl-[18px] text-card-foreground shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)] transition-shadow focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent),0_4px_20px_var(--lift)]"
@@ -131,7 +138,7 @@ export function Composer({
             return;
           e.preventDefault();
           // Enter sends but never stops; one path through the form's submit for both.
-          if (!running && canSend) e.currentTarget.form?.requestSubmit();
+          if ((!running || steer) && canSend) e.currentTarget.form?.requestSubmit();
         }}
         className={cn(
           "block max-h-60 min-h-11 w-full resize-none bg-transparent pr-1.5 text-base leading-6 outline-none [field-sizing:content] placeholder:text-faint",
@@ -141,17 +148,18 @@ export function Composer({
       <div className="mt-1 -ml-[9px] flex items-center gap-0.5 text-sm text-muted-foreground">
         <div className="flex min-w-0 items-center gap-0.5">{controls}</div>
         <span className="flex-1" />
+        {trailing}
         <DictateControls voice={voice} dictation={dictation} />
         <button
           type="submit"
-          aria-label={running ? "Stop" : "Send"}
+          aria-label={running && !(steer && canSend) ? "Stop" : "Send"}
           disabled={!running && !canSend}
           className={cn(
             "ml-1.5 flex size-[34px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
             !running && !canSend && "opacity-25",
           )}
         >
-          {running ? (
+          {running && !(steer && canSend) ? (
             <Square className="size-3 fill-current" />
           ) : (
             <ArrowUp className="size-4" />
