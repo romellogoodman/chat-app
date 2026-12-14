@@ -21,3 +21,4 @@ main thread, so task time alone understates gains; commits are shown to make tha
 | 0 | baseline | 14884 / 3952 / 237 | 11237 / 1757 / 281 | 14551 / 2072 / 530 | — |
 | 1 | Markdown split into top-level blocks, memoized; only the last block re-parses while streaming | 12535 / 120 / 1390 | 11490 / 19 / 741 | 14017 / 61 / 1225 | yes |
 | 2 | memo(MessageView) + store-reading, stable onRetry | 12313 / 122 / 1378 | 9476 / 6 / 1046 | 10713 / 59 / 1460 | yes |
+| 3 | Sidebar memoized; fed a chat list (useChatList) that keeps identity while a reply streams | 6281 / 83 / 1463 | 4953 / 2 / 1094 | 4242 / 0 / 1495 | yes |

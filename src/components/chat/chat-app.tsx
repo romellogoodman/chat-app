@@ -1,5 +1,6 @@
 "use client";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -8,13 +9,16 @@ import {
 } from "react";
 import { ArrowDown, SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat } from "@/lib/client";
-import { actions, getState, uid, useStore } from "@/lib/store";
+import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import { PRESETS, type Chat, type Message } from "@/lib/types";
 import { Composer } from "./composer";
 import { MessageView } from "./message";
 import { ModelPicker } from "./model-picker";
 import { SettingsDialog } from "./settings-dialog";
 import { Sidebar, SidebarToggle } from "./sidebar";
+
+// The sidebar's props stay the same while a reply streams, so it skips those renders.
+const MemoSidebar = memo(Sidebar);
 
 function titleFrom(text: string) {
   const line = text.trim().split("\n")[0];
@@ -25,6 +29,7 @@ function titleFrom(text: string) {
 
 export function ChatApp() {
   const { chats, settings, loaded } = useStore();
+  const chatList = useChatList();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -186,11 +191,17 @@ export function ChatApp() {
 
   const stop = () => abortRef.current?.abort();
 
-  const newChat = () => {
+  const newChat = useCallback(() => {
     setActiveId(null);
     setInput("");
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
-  };
+  }, []);
+  const selectChat = useCallback((id: string) => {
+    setActiveId(id);
+    if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+  }, []);
+  const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+  const openSettings = useCallback(() => setSettingsOpen(true), []);
 
   // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings.
   useEffect(() => {
@@ -209,7 +220,7 @@ export function ChatApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [newChat]);
 
   const composer = (
     <Composer
@@ -237,17 +248,13 @@ export function ChatApp() {
             onClick={() => setSidebarOpen(false)}
           />
           <div className="fixed inset-y-0 left-0 z-40 md:static">
-            <Sidebar
-              chats={chats}
+            <MemoSidebar
+              chats={chatList}
               activeId={activeId}
-              onSelect={(id) => {
-                setActiveId(id);
-                if (window.matchMedia("(max-width: 768px)").matches)
-                  setSidebarOpen(false);
-              }}
+              onSelect={selectChat}
               onNew={newChat}
-              onToggle={() => setSidebarOpen(false)}
-              onSettings={() => setSettingsOpen(true)}
+              onToggle={closeSidebar}
+              onSettings={openSettings}
             />
           </div>
         </>
