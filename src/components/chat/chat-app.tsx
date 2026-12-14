@@ -162,7 +162,7 @@ export function ChatApp() {
     const text = input.trim();
     if (!text || runningId) return false;
     if (needsModel(settings) && !settings.model) {
-      setSendError("Choose a model first, from the menu in the message box.");
+      setSendError("Choose a model first, from the menu under the message box.");
       return false;
     }
     setSendError(null);
@@ -268,7 +268,7 @@ export function ChatApp() {
         onStop={stop}
         status={status}
         placeholder={chat ? "Reply…" : "Write a message"}
-        footer={
+        trayStart={
           <ModelPicker
             settings={settings}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -351,7 +351,7 @@ export function ChatApp() {
               streaming={runningId === chat.id}
               onRetry={retry}
             />
-            <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+            <div className="mx-auto w-full max-w-3xl px-4 pb-3">
               {composer}
             </div>
           </>

@@ -44,7 +44,7 @@ export function ModelPicker({
 
   return (
     <DropdownMenu onOpenChange={(open) => open && refresh()}>
-      <DropdownMenuTrigger className="flex max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+      <DropdownMenuTrigger className="flex h-[30px] max-w-full min-w-0 items-center gap-1 rounded-full px-2.5 text-sm text-muted-foreground outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[popup-open]:bg-foreground/6 data-[popup-open]:text-foreground">
         <span className="truncate">{label}</span>
         <ChevronDown className="size-3.5 shrink-0" />
       </DropdownMenuTrigger>
