@@ -1,6 +1,9 @@
 "use client";
 // A decision the model can't make alone: buttons that send the pick as the reader's next message.
+// Every control is a UI SDK one, so the agent bridge sees it; the model's own pick (source
+// "agent", mid-reply) only marks the card, it doesn't send anything.
 import { useState } from "react";
+import { Button } from "@ui-sdk/react/button";
 import { Toggle } from "@ui-sdk/react/toggle";
 import type { ChoicesInput } from "@/lib/gen-ui/schemas";
 import { cn } from "@/lib/utils";
@@ -11,7 +14,7 @@ const option =
 
 export function Choices({ input, widgetKey }: { input: ChoicesInput; widgetKey: string }) {
   // What was sent, saved so the card shows it after a reload.
-  const { state, setState, send, canSend } = useWidget<string[]>(widgetKey);
+  const { state, setState, send, canSend, streaming } = useWidget<string[]>(widgetKey);
   // Saved state can come from an imported file: read it only if it's the right shape.
   const sent = Array.isArray(state) ? state : undefined;
   const [picked, setPicked] = useState<string[]>([]);
@@ -21,6 +24,9 @@ export function Choices({ input, widgetKey }: { input: ChoicesInput; widgetKey: 
     send(labels.join(", "));
   };
   const detail = (d?: string) => d && <span className="text-xs text-faint">{d}</span>;
+  // While a reply runs the person can't send, but the model may still pick: the buttons only look
+  // and act disabled to the person.
+  const idle = !canSend && "pointer-events-none opacity-50";
   return (
     <div className="not-prose my-4" role="group" aria-label={input.question}>
       <p className="mb-2 text-[15px] font-medium">{input.question}</p>
@@ -33,23 +39,29 @@ export function Choices({ input, widgetKey }: { input: ChoicesInput; widgetKey: 
               onPressedChange={(on) =>
                 setPicked((p) => (on ? [...p, o.label] : p.filter((l) => l !== o.label)))
               }
-              disabled={done || !canSend}
-              className={cn(option, "aria-pressed:border-foreground/25 aria-pressed:bg-foreground/6", done && "opacity-60")}
+              disabled={done || streaming}
+              className={cn(option, "aria-pressed:border-foreground/25 aria-pressed:bg-foreground/6", done ? "opacity-60" : idle)}
             >
               {o.label}
               {detail(o.detail)}
             </Toggle>
           ) : (
-            <button
+            <Button
               key={i}
-              type="button"
-              disabled={done || !canSend}
-              onClick={() => submit([o.label])}
-              className={cn(option, sent?.includes(o.label) && "border-foreground/25 bg-foreground/6", done && !sent?.includes(o.label) && "opacity-50")}
+              disabled={done || streaming}
+              onClick={(_, { source }) => {
+                if (source === "agent") setState([o.label]);
+                else if (canSend) submit([o.label]);
+              }}
+              className={cn(
+                option,
+                sent?.includes(o.label) && "border-foreground/25 bg-foreground/6",
+                done ? !sent?.includes(o.label) && "opacity-50" : idle,
+              )}
             >
               {o.label}
               {detail(o.detail)}
-            </button>
+            </Button>
           ),
         )}
       </div>

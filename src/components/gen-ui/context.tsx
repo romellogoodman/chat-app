@@ -27,5 +27,7 @@ export function useWidget<T>(key: string) {
     setState: (value: T) => host && actions?.setWidgetState(host.messageId, key, value),
     send: actions?.send ?? (() => {}),
     canSend: Boolean(actions?.canSend) && !host?.streaming,
+    /** True while the reply it sits in is still being written. */
+    streaming: Boolean(host?.streaming),
   };
 }
