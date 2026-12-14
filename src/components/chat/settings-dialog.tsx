@@ -47,7 +47,7 @@ export function SettingsDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg" data-agent-hidden>
         {/* Mounted only while open, so each opening starts from the saved settings. */}
         <SettingsForm
           settings={settings}

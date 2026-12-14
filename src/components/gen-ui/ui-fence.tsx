@@ -6,6 +6,7 @@ import { parsePartialJson } from "ai";
 import { fenceKey } from "@/lib/gen-ui/parts";
 import { WIDGET_SCHEMAS, type WidgetType } from "@/lib/gen-ui/schemas";
 import { WIDGETS } from "./registry";
+import { WidgetRoot } from "./context";
 import { WidgetSkeleton } from "./widget-frame";
 
 function tryParse(text: string): unknown {
@@ -39,5 +40,9 @@ export function UiFence({ source, incomplete, fallback }: { source: string; inco
   const parsed = schema?.safeParse(input);
   if (!parsed?.success) return fallback;
   const { Component } = WIDGETS[`show_${type}`];
-  return <Component input={parsed.data as never} widgetKey={fenceKey(source)} />;
+  return (
+    <WidgetRoot type={type!} widgetKey={fenceKey(source)}>
+      <Component input={parsed.data as never} widgetKey={fenceKey(source)} />
+    </WidgetRoot>
+  );
 }

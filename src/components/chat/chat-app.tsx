@@ -20,6 +20,7 @@ import {
 import { toChatMessage, type ChatMessage } from "@/lib/attachments";
 import { exportAllChats } from "@/lib/files";
 import { historyText } from "@/lib/gen-ui/parts";
+import { withWidgetChanges } from "@/lib/gen-ui/bridge";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import { projectContext } from "@/lib/projects";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
@@ -159,13 +160,15 @@ export function ChatApp() {
     const { settings } = getState();
     const current = getState().chats.find((c) => c.id === chatId);
     if (!current) return;
-    const history: ChatMessage[] = current.messages
+    let history: ChatMessage[] = current.messages
       .filter((m) => !m.error || m.content)
       .map((m) => {
         const message = toChatMessage(m);
         if (m.role !== "assistant") return message;
         return { ...message, content: historyText(m, message.content), ...(m.parts && { reply: m }) };
       });
+    // What the person changed in this chat's widgets since the last turn, in a few words.
+    history = withWidgetChanges(history, current.messages);
     // The global system prompt, then the project's instructions.
     // Its files go in as far as the model's context allows (src/lib/context.ts).
     const project = getState().projects.find((p) => p.id === current.projectId);
@@ -549,8 +552,9 @@ export function ChatApp() {
     [chat?.id, chat?.agent, chat?.projectId, project?.folder],
   );
 
+  // The app's own controls stay out of the agent bridge's sight (src/lib/gen-ui/bridge.ts).
   const composer = (
-    <>
+    <div className="contents" data-agent-hidden>
       <Composer
         value={input}
         onChange={(v) => {
@@ -624,7 +628,7 @@ export function ChatApp() {
           {attach.error}
         </p>
       )}
-    </>
+    </div>
   );
 
   return (
@@ -637,7 +641,7 @@ export function ChatApp() {
             className="fixed inset-0 z-30 bg-black/30 md:hidden"
             onClick={() => setSidebarOpen(false)}
           />
-          <div className="fixed inset-y-0 left-0 z-40 md:static">
+          <div className="fixed inset-y-0 left-0 z-40 md:static" data-agent-hidden>
             <MemoSidebar
               chats={chatList}
               projects={projects}

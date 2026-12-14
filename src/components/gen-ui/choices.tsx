@@ -19,9 +19,10 @@ export function Choices({ input, widgetKey }: { input: ChoicesInput; widgetKey: 
   const sent = Array.isArray(state) ? state : undefined;
   const [picked, setPicked] = useState<string[]>([]);
   const done = Boolean(sent?.length);
+  // Send first: sending saves the chat as this render saw it, which would drop a state saved just before.
   const submit = (labels: string[]) => {
-    setState(labels);
     send(labels.join(", "));
+    setState(labels);
   };
   const detail = (d?: string) => d && <span className="text-xs text-faint">{d}</span>;
   // While a reply runs the person can't send, but the model may still pick: the buttons only look
