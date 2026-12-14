@@ -17,6 +17,7 @@ import {
 } from "electron";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { agentsBusy, registerAgents, stopAllAgents, windowClosed } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
 import { captureScreen } from "./lib/screenshot.mjs";
@@ -87,6 +88,7 @@ function createWindow() {
   win.on("focus", () => (lastFocused = win));
   win.on("close", (event) => confirmCloseWhileBusy(win, event));
   win.on("closed", () => {
+    windowClosed(win);
     windows.delete(win);
     if (lastFocused === win) lastFocused = null;
   });
@@ -260,7 +262,7 @@ on("set-theme-source", (_win, source) => {
   for (const win of windows.keys()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#181818" : "#f9f9f9");
 });
 on("subscribe", (win, channel, listening) => {
-  if (!["menu-action", "open-prompt", "screenshot", "find-result"].includes(channel) || !isBool(listening)) return;
+  if (!["menu-action", "open-prompt", "screenshot", "find-result", "agent-event"].includes(channel) || !isBool(listening)) return;
   const { subs } = windows.get(win);
   if (listening) {
     subs.add(channel);
@@ -490,6 +492,9 @@ handle("open-project-folder", async (_win, projectId) => {
   if (error) throw new Error(error);
 });
 
+// 15 · Agent chats (pi), approvals, checkpoints and review: lib/agents-main.mjs.
+registerAgents({ handle, send });
+
 // ── Quit guard ─────────────────────────────────────────────────────────────────────────────────
 
 const askBeforeClosing = () => prefs.get("confirmQuitWhileBusy", true);
@@ -516,7 +521,7 @@ async function confirmBusy(parent, message) {
 
 app.on("before-quit", (event) => {
   if (quitting) return;
-  const busy = [...windows].some(([, state]) => state.busy);
+  const busy = [...windows].some(([, state]) => state.busy) || agentsBusy();
   if (!busy || !askBeforeClosing()) {
     quitting = true;
     return;
@@ -682,5 +687,6 @@ app.on("window-all-closed", () => {
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   stopOwnModelServers();
+  void stopAllAgents();
   stopOwnServer();
 });

@@ -133,7 +133,128 @@ export interface ChatAppDesktop {
   readProjectFile?(projectId: string, relPath: string): Promise<string>;
   /** Shows the folder in Finder. */
   openProjectFolder?(projectId: string): Promise<void>;
+
+  // 15 · Agent chats: pi (`pi --mode rpc`) in the project's folder, one process per chat, with
+  // Chat's chat-gate extension asking before edits, writes and shell commands.
+  /** What an agent chat needs, checked before starting: pi, the folder's git state, the model's
+   *  context length (LM Studio reports it) and loaded models with more room. */
+  agentPreflight?(projectId: string, model: AgentModel): Promise<AgentPreflight>;
+  /** Starts (or restarts) the chat's agent. Rejects with a readable reason (no pi, no folder…). */
+  startAgent?(chatId: string, options: AgentStartOptions): Promise<{ pid: number }>;
+  /** Whether the chat's agent process is up (it may be idle). */
+  agentRunning?(chatId: string): Promise<boolean>;
+  /** A new prompt when idle; a steer while it works. */
+  sendToAgent?(chatId: string, message: string): Promise<{ disposition: string }>;
+  /** Answers an approval card; null cancels it. */
+  answerApproval?(chatId: string, requestId: string, value: AgentAnswer | null): Promise<boolean>;
+  /** Stops the current run (the process stays). */
+  abortAgent?(chatId: string): Promise<boolean>;
+  /** Ends the process: stdin closed, then SIGTERM, then SIGKILL. */
+  stopAgent?(chatId: string): Promise<void>;
+  onAgentEvent?(cb: (e: { chatId: string; event: AgentEvent }) => void): Unsubscribe;
+  /** A git checkpoint of the folder (null if it isn't a git repository). */
+  agentCheckpoint?(chatId: string, projectId: string): Promise<AgentCheckpoint | null>;
+  /** The folder's changes since a checkpoint. */
+  agentChanges?(projectId: string, sha: string): Promise<AgentChanges>;
+  /** Puts the folder back to the checkpoint; with dryRun (the default) only lists what it would do. */
+  agentUndo?(projectId: string, sha: string, dryRun?: boolean): Promise<{ files: { path: string; action: "restore" | "delete" }[] }>;
+  /** Opens a file of the project in its default app, or shows it in Finder with reveal. */
+  openProjectPath?(projectId: string, relPath: string, reveal?: boolean): Promise<void>;
 }
+
+export type AgentAnswer = "Allow once" | "Allow in this chat" | "Deny";
+
+export interface AgentModel {
+  baseUrl: string;
+  apiKey?: string;
+  model: string;
+  contextWindow?: number;
+}
+
+export interface AgentStartOptions {
+  projectId: string;
+  model: AgentModel;
+  /** Appended to pi's system prompt (the global prompt and the project's instructions). */
+  instructions?: string;
+  /** pi's session to resume (from an earlier "session" event). */
+  sessionFile?: string;
+  mode?: "ask" | "edits" | "all";
+  /** Kinds already allowed for the whole chat. */
+  allowed?: ("edits" | "bash")[];
+}
+
+export interface AgentPreflight {
+  /** pi's path, or null when it isn't installed. */
+  pi: string | null;
+  installHint: string;
+  folder: string | null;
+  git:
+    | { repo: false }
+    | { repo: true; top: string; branch: string | null; changed: number; files: number; ignored: number };
+  /** The model's context length as the server reports it, or null. */
+  context: number | null;
+  /** Other loaded models with a bigger context. */
+  larger: { id: string; context: number }[];
+}
+
+export interface AgentCheckpoint {
+  sha: string;
+  at: number;
+}
+
+export interface AgentChanges {
+  files: { path: string; added: number; removed: number; status: "added" | "modified" | "deleted"; binary?: boolean }[];
+  patch: string;
+  truncated: boolean;
+}
+
+/** How a gated tool was let through. */
+export type AgentAllowed = "once" | "chat" | "auto" | "denied" | "cancelled" | "blocked" | "not-gated";
+
+export interface AgentToolResult {
+  text: string;
+  /** edit: a unified diff of the change. */
+  patch?: string;
+  exitCode?: number;
+}
+
+/** What desktop/lib/agent.mjs forwards from pi. */
+export type AgentEvent =
+  | { type: "start"; at: number }
+  | { type: "message-start" }
+  | { type: "text"; index: number; delta: string }
+  | { type: "thinking"; index: number; delta: string }
+  | { type: "tool-call"; id: string; name: string }
+  | {
+      type: "message";
+      message: {
+        content: (
+          | { type: "text"; text: string }
+          | { type: "thinking"; text: string }
+          | { type: "toolCall"; id: string; name: string; args: Record<string, unknown> }
+        )[];
+        stopReason?: string;
+        error?: string;
+        usage?: { input: number; output: number };
+      };
+    }
+  | { type: "tool-start"; id: string; name: string; args: Record<string, unknown> }
+  | { type: "tool-update"; id: string; result?: AgentToolResult }
+  | { type: "tool-end"; id: string; name: string; result?: AgentToolResult; isError: boolean; allowed: AgentAllowed }
+  | {
+      type: "approval";
+      requestId: string;
+      toolCallId?: string;
+      tool?: string;
+      path?: string;
+      command?: string;
+      options: string[];
+    }
+  | { type: "settled"; aborted: boolean; ms: number; tools: number }
+  | { type: "session"; sessionFile: string; sessionId?: string }
+  | { type: "notice"; text: string }
+  | { type: "error"; text: string }
+  | { type: "exit"; code: number | null; signal: string | null; stderr?: string };
 
 export interface ProjectFolderListing {
   folder: string;

@@ -84,4 +84,19 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   listProjectFiles: (projectId) => invoke("list-project-files", String(projectId)),
   readProjectFile: (projectId, relPath) => invoke("read-project-file", String(projectId), String(relPath)),
   openProjectFolder: (projectId) => invoke("open-project-folder", String(projectId)),
+
+  agentPreflight: (projectId, model) => invoke("agent-preflight", String(projectId), model),
+  startAgent: (chatId, options) => invoke("agent-start", String(chatId), options),
+  agentRunning: (chatId) => invoke("agent-running", String(chatId)),
+  sendToAgent: (chatId, message) => invoke("agent-prompt", String(chatId), String(message)),
+  answerApproval: (chatId, requestId, value) =>
+    invoke("agent-answer", String(chatId), String(requestId), value == null ? null : String(value)),
+  abortAgent: (chatId) => invoke("agent-abort", String(chatId)),
+  stopAgent: (chatId) => invoke("agent-stop", String(chatId)),
+  onAgentEvent: (cb) => subscribe("agent-event", cb),
+  agentCheckpoint: (chatId, projectId) => invoke("agent-checkpoint", String(chatId), String(projectId)),
+  agentChanges: (projectId, sha) => invoke("agent-changes", String(projectId), String(sha)),
+  agentUndo: (projectId, sha, dryRun) => invoke("agent-undo", String(projectId), String(sha), dryRun !== false),
+  openProjectPath: (projectId, relPath, reveal) =>
+    invoke("open-project-path", String(projectId), String(relPath), Boolean(reveal)),
 });
