@@ -61,7 +61,8 @@ export type AgentStep =
       id: string;
       name: string;
       args?: Record<string, unknown>;
-      status: "pending" | "running" | "done" | "error";
+      /** "interrupted": it was going when Chat (or its agent) went away, and never finished. */
+      status: "pending" | "running" | "done" | "error" | "interrupted";
       /** Its output (bash), result text, or error. */
       output?: string;
       /** edit: the unified diff. */
@@ -86,6 +87,8 @@ export type AgentRun = {
   changes?: { path: string; added: number; removed: number; status: "added" | "modified" | "deleted" }[];
   /** Undone to the checkpoint. */
   undone?: boolean;
+  /** Chat (or its agent) went away mid-run; found on the next load. */
+  interrupted?: boolean;
 };
 
 export type Chat = {
@@ -111,6 +114,8 @@ export type AgentChat = {
   sessionFile?: string;
   /** "Allow in this chat" answers, kept with the chat so they hold after it's reopened. */
   allowed?: ("edits" | "bash")[];
+  /** Shell commands may reach the network (they run sandboxed without it otherwise). */
+  network?: boolean;
 };
 
 /** A project file: its text lives in IndexedDB (src/lib/project-files.ts), this is the record. */
@@ -143,6 +148,8 @@ export type Project = {
   color?: string;
   /** The approval mode new agent chats in this project start with (default "ask"). */
   approvalMode?: ApprovalMode;
+  /** New agent chats in this project start with network on for shell commands. */
+  agentNetwork?: boolean;
   pinnedAt?: number;
   createdAt: number;
   updatedAt: number;

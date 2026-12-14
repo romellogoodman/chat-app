@@ -6,9 +6,11 @@ import {
   Check,
   ChevronRight,
   Clock,
+  CircleSlash,
   Eye,
   FileText,
   FolderOpen,
+  Globe,
   Hand,
   Pencil,
   ShieldAlert,
@@ -17,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import type { AgentAnswer } from "../../../desktop/bridge";
-import { answerApproval } from "@/lib/agent";
+import { answerApproval, setAgentNetwork } from "@/lib/agent";
 import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Counts, countDiff, Diff } from "./diff";
@@ -33,6 +35,8 @@ export type AgentUI = {
   folder?: string;
   mode: ApprovalMode;
   allowed: ("edits" | "bash")[];
+  /** Shell commands may reach the network. */
+  network: boolean;
   onReview: (messageId: string) => void;
   onUndo: (messageId: string) => void;
 };
@@ -45,8 +49,32 @@ export function duration(ms: number) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-function home(p?: string) {
-  return p?.replace(/^\/Users\/[^/]+/, "~");
+/** /private/tmp → /tmp, macOS's per-user temp folder → $TMPDIR, the home folder → ~. */
+function tidy(p: string) {
+  return p
+    .replace(/^\/private\/(tmp|var|etc)(?=\/|$)/, "/$1")
+    .replace(/^\/var\/folders\/[^/]+\/[^/]+\/T(?=\/|$)/, "$TMPDIR")
+    .replace(/^\/Users\/[^/]+(?=\/|$)/, "~");
+}
+
+/** Keeps the start and the last two parts of a long path. */
+function clipPath(p: string, max = 56) {
+  if (p.length <= max) return p;
+  const parts = p.split("/");
+  const tail = parts.slice(-2).join("/");
+  return tail.length + 4 >= max ? `…/${parts.at(-1)}` : `${parts[0] || "/"}${parts[0] ? "/" : ""}…/${tail}`;
+}
+
+/** A path as people want to read it: relative inside the project's folder, else shortened. */
+export function shortPath(p?: string, folder?: string) {
+  if (!p) return "";
+  const path = tidy(p);
+  if (folder) {
+    const root = tidy(folder).replace(/\/+$/, "");
+    if (path === root) return ".";
+    if (path.startsWith(root + "/")) return path.slice(root.length + 1);
+  }
+  return clipPath(path);
 }
 
 function str(v: unknown) {
@@ -86,7 +114,8 @@ function AllowedTag({ step }: { step: Tool }) {
 
 function ToolLine({ step }: { step: Tool }) {
   // read, ls, grep, find…: one quiet line.
-  const path = str(step.args?.path) || str(step.args?.pattern) || str(step.args?.command);
+  const ui = use(AgentUIContext);
+  const path = str(step.args?.path) ? shortPath(str(step.args?.path), ui?.folder) : str(step.args?.pattern) || str(step.args?.command);
   const lines = step.status === "done" && step.name === "read" ? (step.output?.split("\n").length ?? 0) : 0;
   const [open, setOpen] = useState(false);
   return (
@@ -101,6 +130,7 @@ function ToolLine({ step }: { step: Tool }) {
         {path && <span className="truncate font-mono text-[13px] text-foreground">{path}</span>}
         {lines > 0 && <span className="shrink-0 text-faint">· {lines} lines</span>}
         {step.status === "error" && <span className="shrink-0 text-red-600 dark:text-red-400">· failed</span>}
+        {step.status === "interrupted" && <span className="shrink-0 text-faint">· interrupted</span>}
         {(step.status === "running" || step.status === "pending") && <span className="shrink-0 text-faint">…</span>}
       </button>
       {open && step.output && (
@@ -130,7 +160,9 @@ function BashCard({ step }: { step: Tool }) {
         <span className="shrink-0 text-xs text-faint">
           {running
             ? "running…"
-            : step.exitCode !== undefined || step.status !== "error"
+            : step.status === "interrupted"
+              ? "interrupted"
+              : step.exitCode !== undefined || step.status !== "error"
               ? `exit ${step.exitCode ?? 0}${step.ms ? ` · ${duration(step.ms)}` : ""}`
               : ""}
         </span>
@@ -145,7 +177,8 @@ function BashCard({ step }: { step: Tool }) {
 }
 
 function EditCard({ step }: { step: Tool }) {
-  const path = str(step.args?.path);
+  const ui = use(AgentUIContext);
+  const path = shortPath(str(step.args?.path), ui?.folder);
   // A write has no patch: show the file's new text as added lines.
   const patch =
     step.patch ??
@@ -159,9 +192,21 @@ function EditCard({ step }: { step: Tool }) {
       <div className="flex items-center gap-2.5 px-3 py-2">
         <Pencil className="size-4 shrink-0 text-faint" />
         <span className="shrink-0 text-muted-foreground">
-          {step.status === "running" || step.status === "pending" ? (step.name === "write" ? "Writing" : "Editing") : step.name === "write" ? "Wrote" : "Edited"}
+          {step.status === "running" || step.status === "pending"
+            ? step.name === "write"
+              ? "Writing"
+              : "Editing"
+            : step.status === "interrupted"
+              ? step.name === "write"
+                ? "Didn't finish writing"
+                : "Didn't finish editing"
+              : step.name === "write"
+                ? "Wrote"
+                : "Edited"}
         </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{home(path)}</span>
+        <span title={str(step.args?.path)} className="min-w-0 flex-1 truncate font-mono text-[13px]">
+          {path}
+        </span>
         <AllowedTag step={step} />
         {patch && !failed && <Counts {...counts} />}
       </div>
@@ -193,7 +238,7 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
     void answerApproval(ui.chatId, messageId, step.id, step.approval!.requestId, value);
   };
   const bash = step.name === "bash";
-  const path = str(step.args?.path);
+  const path = shortPath(str(step.args?.path), ui.folder);
   const edits = Array.isArray(step.args?.edits) ? (step.args.edits as { oldText?: string; newText?: string }[]) : [];
   const preview =
     step.name === "edit"
@@ -229,10 +274,14 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
     >
       <div className="flex items-center gap-2.5">
         <Hand className="size-[18px] shrink-0 text-amber-600 dark:text-amber-400" />
-        <span className="flex-1 text-[15px] font-medium">
-          {bash ? "Run a shell command?" : step.name === "write" ? `Write ${home(path)}?` : `Edit ${home(path)}?`}
+        <span title={bash ? undefined : str(step.args?.path)} className="min-w-0 flex-1 truncate text-[15px] font-medium">
+          {bash ? "Run a shell command?" : step.name === "write" ? `Write ${path}?` : `Edit ${path}?`}
         </span>
-        {ui.folder && <span className="text-xs text-faint">in {home(ui.folder)}</span>}
+        {ui.folder && (
+          <span title={ui.folder} className="max-w-[40%] shrink-0 truncate text-xs text-faint">
+            in {shortPath(ui.folder)}
+          </span>
+        )}
       </div>
       {bash ? (
         <pre className="mt-3 overflow-x-auto rounded-lg bg-well px-3 py-2 font-mono text-[13px] whitespace-pre-wrap">
@@ -245,7 +294,23 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
           </div>
         )
       )}
-      {bash && <p className="mt-2 text-xs text-muted-foreground">A command it runs can reach anything your account can.</p>}
+      {bash && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="flex-1 text-xs text-muted-foreground">
+            Runs sandboxed: it can read your files but write only in this folder and temp folders
+            {ui.network ? "." : ", with no network."}
+          </p>
+          <label className="flex cursor-default items-center gap-1.5 text-xs text-muted-foreground has-checked:text-foreground">
+            <input
+              type="checkbox"
+              checked={ui.network}
+              onChange={(e) => setAgentNetwork(ui.chatId, e.target.checked)}
+              className="size-3.5 accent-primary"
+            />
+            <Globe className="size-3.5" /> Allow network
+          </label>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -401,6 +466,11 @@ export function AgentSteps({
         ) : (
           <ToolStep key={s.id} step={s} messageId={message.id} />
         ),
+      )}
+      {!streaming && message.run?.interrupted && (
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <CircleSlash className="size-3.5 text-faint" /> Interrupted: Chat or its agent stopped before this run finished.
+        </p>
       )}
       {!streaming && message.run && <ChangesCard message={message} />}
     </div>
