@@ -33,3 +33,9 @@ in the same session, so round 4 is neutral on streaming. From here on rounds are
 
 Round 5 A/B (load, 2×5 reps each side): LCP 524–556 → 180 ms (empty), 580–600 → 176–180 ms (seeded);
 hydration unchanged (≈490–510 ms); seeded TBT 26–42 → 6–12 ms.
+| 6 | Batch streamed tokens into the store once per animation frame | A/B below | | | yes |
+
+Round 6 A/B (2 rounds × 3 reps each side; machine under load from other work, so absolute numbers
+are higher than earlier rows). Task ms A → B, round 1 / round 2: long-reply 11891 → 8399 / 9061 → 6927;
+long-history 8800 → 6313 / 7659 → 6205; heldout 8045 → 6317 / 6224 → 5146. Commits fall ~45%
+(1453 → 815, 1083 → 611, 1507 → 836). Blocking mixed and small (long-reply 275/101 → 158/125).

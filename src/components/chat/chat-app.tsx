@@ -115,6 +115,22 @@ export function ChatApp() {
         messages: c.messages.map((m) => (m.id === reply.id ? fn(m) : m)),
       }));
 
+    // Tokens arrive faster than the screen redraws; apply them to the store once per frame.
+    const pending = { content: "", reasoning: "" };
+    let frame: number | null = null;
+    const flush = () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      const { content, reasoning } = pending;
+      if (!content && !reasoning) return;
+      pending.content = pending.reasoning = "";
+      edit((m) => ({
+        ...m,
+        content: m.content + content,
+        ...(reasoning && { reasoning: (m.reasoning ?? "") + reasoning }),
+      }));
+    };
+
     const controller = new AbortController();
     abortRef.current = controller;
     setRunningId(chatId);
@@ -127,15 +143,16 @@ export function ChatApp() {
       await streamChat(
         settings,
         history,
-        (text, kind) =>
-          edit((m) =>
-            kind === "content"
-              ? { ...m, content: m.content + text }
-              : { ...m, reasoning: (m.reasoning ?? "") + text },
-          ),
+        (text, kind) => {
+          if (kind === "content") pending.content += text;
+          else pending.reasoning += text;
+          frame ??= requestAnimationFrame(flush);
+        },
         controller.signal,
       );
+      flush();
     } catch (e) {
+      flush();
       if ((e as Error).name !== "AbortError")
         edit((m) => ({ ...m, error: (e as Error).message }));
     } finally {
