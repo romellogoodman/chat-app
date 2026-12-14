@@ -29,6 +29,7 @@ import {
   type Settings,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { ModelServer, ModelServerId } from "../../../desktop/bridge";
 
 export function SettingsDialog({
   open,
@@ -233,6 +234,8 @@ function SettingsForm({
           )}
         </div>
 
+        {info.local && <ModelServers onChange={() => reload()} />}
+
         {(draft.provider === "custom" || (info.local && editUrl)) && (
           <div className="grid gap-2">
             <Label htmlFor="baseUrl">Server URL</Label>
@@ -431,6 +434,82 @@ function SettingsForm({
         <Button onClick={save}>Save</Button>
       </DialogFooter>
     </>
+  );
+}
+
+/** Desktop only: Ollama's and LM Studio's servers on this Mac, with Start and Stop. They act at
+ *  once, apart from Save. */
+function ModelServers({ onChange }: { onChange: () => void }) {
+  const [servers, setServers] = useState<ModelServer[] | null>(null);
+  const [busy, setBusy] = useState<ModelServerId | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () =>
+    (window.chatAppDesktop?.modelServers?.() ?? Promise.resolve(null))
+      .catch(() => null)
+      .then((list) => setServers(list ?? null));
+  useEffect(() => {
+    window.chatAppDesktop
+      ?.modelServers?.()
+      .then(setServers)
+      .catch(() => setServers(null));
+  }, []);
+
+  const act = async (id: ModelServerId, start: boolean) => {
+    const desktop = window.chatAppDesktop;
+    setBusy(id);
+    setError(null);
+    try {
+      await (start ? desktop?.startModelServer?.(id) : desktop?.stopModelServer?.(id));
+      onChange();
+    } catch (e) {
+      // Errors from the app arrive as "Error invoking remote method '…': Error: <message>".
+      setError((e as Error).message.replace(/^.*Error: /, ""));
+    } finally {
+      setBusy(null);
+      await refresh();
+    }
+  };
+
+  if (!servers?.length) return null;
+  return (
+    <div className="grid gap-2">
+      <Label>Model servers</Label>
+      <div className="grid gap-1">
+        {servers.map((s) => {
+          // Ollama stops only when this app started it.
+          const canStop = s.running && (s.id !== "ollama" || s.startedByApp);
+          const canStart = !s.running && s.installed;
+          return (
+            <div key={s.id} className="flex items-center gap-2 text-sm">
+              <span>{s.name}</span>
+              <span className="text-xs text-muted-foreground">
+                {busy === s.id
+                  ? s.running
+                    ? "Stopping…"
+                    : "Starting…"
+                  : !s.installed
+                    ? "Not installed"
+                    : s.running
+                      ? "Running"
+                      : "Stopped"}
+              </span>
+              {(canStart || canStop) && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => act(s.id, canStart)}
+                  className={cn(chip, "ml-auto py-0.5 text-xs")}
+                >
+                  {canStart ? "Start" : "Stop"}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {error && <p className="text-xs break-words text-destructive">{error}</p>}
+    </div>
   );
 }
 
