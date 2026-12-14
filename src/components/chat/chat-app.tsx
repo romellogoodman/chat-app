@@ -87,6 +87,10 @@ export function ChatApp() {
 
     // Tokens arrive faster than the screen redraws; apply them to the store once per frame.
     const pending = { content: "", reasoning: "" };
+    // Thinking time: from the first reasoning token until the answer starts (or reasoning stops).
+    let thinkStart: number | null = null;
+    let thinkEnd = 0;
+    let thinkMs: number | undefined;
     let frame: number | null = null;
     const flush = () => {
       if (frame !== null) cancelAnimationFrame(frame);
@@ -94,11 +98,19 @@ export function ChatApp() {
       const { content, reasoning } = pending;
       if (!content && !reasoning) return;
       pending.content = pending.reasoning = "";
+      const ended = thinkMs === undefined && thinkStart !== null && content;
+      if (ended) thinkMs = thinkEnd - thinkStart!;
       edit((m) => ({
         ...m,
         content: m.content + content,
         ...(reasoning && { reasoning: (m.reasoning ?? "") + reasoning }),
+        ...(ended && { reasoningMs: thinkMs }),
       }));
+    };
+    const finishThinking = () => {
+      if (thinkMs !== undefined || thinkStart === null) return;
+      thinkMs = thinkEnd - thinkStart;
+      edit((m) => ({ ...m, reasoningMs: thinkMs }));
     };
 
     const controller = new AbortController();
@@ -113,15 +125,22 @@ export function ChatApp() {
         settings,
         history,
         (text, kind) => {
-          if (kind === "content") pending.content += text;
-          else pending.reasoning += text;
+          if (kind === "content") {
+            pending.content += text;
+          } else {
+            pending.reasoning += text;
+            thinkEnd = Date.now();
+            thinkStart ??= thinkEnd;
+          }
           frame ??= requestAnimationFrame(flush);
         },
         controller.signal,
       );
       flush();
+      finishThinking();
     } catch (e) {
       flush();
+      finishThinking();
       if ((e as Error).name !== "AbortError")
         edit((m) => ({ ...m, error: (e as Error).message }));
     } finally {

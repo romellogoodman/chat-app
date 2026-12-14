@@ -8,6 +8,9 @@ export type Message = {
   error?: string;
   /** Thinking text some models stream separately (reasoning_content). */
   reasoning?: string;
+  /** How long the model thought, from its first reasoning token to its answer (or its last
+   *  reasoning token). Missing on messages saved before this was recorded. */
+  reasoningMs?: number;
   model?: string;
   createdAt: number;
 };

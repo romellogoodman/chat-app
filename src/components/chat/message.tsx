@@ -2,7 +2,6 @@
 import { lazy, memo, Suspense, useState } from "react";
 import {
   Check,
-  ChevronRight,
   Copy,
   RotateCcw,
   TriangleAlert,
@@ -12,8 +11,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import type { Message } from "@/lib/types";
+import { Reasoning } from "./reasoning";
 
 // The markdown renderer (react-markdown, remark-gfm, highlight.js) is the largest part of the page's
 // JavaScript and the first screen doesn't need it, so it loads on its own; ChatApp preloads it once
@@ -63,7 +62,6 @@ export const MessageView = memo(function MessageView({
   onRetry?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [showThinking, setShowThinking] = useState(false);
   const copy = () => {
     navigator.clipboard.writeText(message.content);
     setCopied(true);
@@ -93,23 +91,11 @@ export const MessageView = memo(function MessageView({
   return (
     <div className="group flex flex-col gap-1">
       {message.reasoning && (
-        <button
-          onClick={() => setShowThinking((s) => !s)}
-          className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ChevronRight
-            className={cn(
-              "size-4 transition-transform",
-              showThinking && "rotate-90",
-            )}
-          />
-          {streaming && !message.content ? "Thinking…" : "Reasoning"}
-        </button>
-      )}
-      {message.reasoning && showThinking && (
-        <div className="whitespace-pre-wrap border-l-2 pl-3 text-sm leading-relaxed text-muted-foreground">
-          {message.reasoning}
-        </div>
+        <Reasoning
+          text={message.reasoning}
+          thinking={streaming && message.reasoningMs === undefined}
+          ms={message.reasoningMs}
+        />
       )}
       {waiting && (
         <div
