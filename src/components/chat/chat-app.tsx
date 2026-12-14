@@ -324,10 +324,10 @@ export function ChatApp() {
             server hint waits for stored settings. */}
         {!chat ? (
           <div className="flex flex-1 flex-col items-center justify-center px-4 pb-[12vh]">
-            <h1 className="mb-8 text-center text-[28px] font-medium tracking-tight">
-              New chat
-            </h1>
-            <div className="w-full max-w-3xl">{composer}</div>
+            <div className="w-full max-w-3xl">
+              <h1 className="mb-3 px-1 text-base font-medium">New chat</h1>
+              {composer}
+            </div>
             {loaded && !settings.model && (
               <p className="mt-3 text-center text-sm text-muted-foreground">
                 No model selected on {settings.baseUrl}. Choose one below, or{" "}

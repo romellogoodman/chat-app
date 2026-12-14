@@ -1,51 +1,72 @@
 "use client";
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { Check, Copy } from "lucide-react";
 import remend from "remend";
 import { openFenceLine, splitBlocks } from "@/lib/markdown-blocks";
+import { cn } from "@/lib/utils";
+
+type HastNode = { type: string; value?: string; children?: HastNode[] };
+
+/** The code's own text, read from the syntax tree, so copying never picks up anything the page
+ *  draws around it. */
+function textOf(node: HastNode | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  return node.children?.map(textOf).join("") ?? "";
+}
 
 function CodeBlock({
   children,
   className,
+  code,
   incomplete,
 }: {
   children?: React.ReactNode;
   className?: string;
+  /** The source text, for copying. */
+  code: string;
   /** The fence hasn't closed yet: no highlighting and no copy until it does. */
   incomplete?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const lang = /language-([\w-]+)/.exec(className || "")?.[1];
-  const copy = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const pre = e.currentTarget.closest("[data-code]")?.querySelector("pre");
-    navigator.clipboard.writeText(pre?.innerText ?? "");
+  const copy = () => {
+    void navigator.clipboard.writeText(code.replace(/\n$/, ""));
     setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1500);
   };
   return (
     <div
       data-code
       data-incomplete={incomplete || undefined}
       aria-busy={incomplete || undefined}
-      className="not-prose my-4 overflow-hidden rounded-xl border bg-muted/40"
+      // Finished blocks skip layout and paint while they're off screen.
+      className={cn(
+        "not-prose my-4 overflow-hidden rounded-xl border bg-muted/40",
+        !incomplete &&
+          "[contain-intrinsic-size:auto_200px] [content-visibility:auto]",
+      )}
     >
       <div className="flex h-8 items-center justify-between border-b px-3 text-xs text-muted-foreground">
         <span>{lang}</span>
         {!incomplete && (
-        <button
-          onClick={copy}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
-        >
-          {copied ? (
-            <Check className="size-3.5" />
-          ) : (
-            <Copy className="size-3.5" />
-          )}
-          {copied ? "Copied" : "Copy"}
-        </button>
+          <button
+            onClick={copy}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          >
+            {copied ? (
+              <Check className="size-3.5" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
+            <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+          </button>
         )}
       </div>
       <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
@@ -73,6 +94,7 @@ function makeComponents(openLine: number): Components {
         return (
           <CodeBlock
             className={className}
+            code={textOf(node as HastNode | undefined)}
             incomplete={
               openLine >= 0 && node?.position?.start.line === openLine + 1
             }

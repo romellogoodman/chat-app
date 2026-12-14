@@ -39,7 +39,7 @@ function IconAction({
           <button
             onClick={onClick}
             aria-label={label}
-            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           />
         }
       >
@@ -71,10 +71,10 @@ export const MessageView = memo(function MessageView({
   if (message.role === "user") {
     return (
       <div className="group flex flex-col items-end gap-1">
-        <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 leading-relaxed">
+        <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 leading-relaxed">
           {message.content}
         </div>
-        <div className="opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
           <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
             {copied ? (
               <Check className="size-4" />
@@ -89,7 +89,7 @@ export const MessageView = memo(function MessageView({
 
   const waiting = streaming && !message.content && !message.reasoning;
   return (
-    <div className="group flex flex-col gap-1">
+    <div className="group flex flex-col gap-1" aria-busy={streaming || undefined}>
       {message.reasoning && (
         <Reasoning
           text={message.reasoning}
@@ -120,7 +120,7 @@ export const MessageView = memo(function MessageView({
         </div>
       )}
       {!streaming && (
-        <div className="-ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-last:opacity-100">
+        <div className="-ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
           {message.content && (
             <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
               {copied ? (

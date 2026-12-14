@@ -81,6 +81,11 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --code-comment: var(--muted-foreground);
+  --code-keyword: oklch(0.45 0.13 300);
+  --code-string: oklch(0.47 0.09 160);
+  --code-number: oklch(0.48 0.11 250);
+  --code-title: oklch(0.47 0.1 55);
 }
 
 .dark {
@@ -115,6 +120,10 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --code-keyword: oklch(0.78 0.1 300);
+  --code-string: oklch(0.8 0.08 160);
+  --code-number: oklch(0.79 0.08 250);
+  --code-title: oklch(0.82 0.08 70);
 }
 
 @layer base {
@@ -154,16 +163,11 @@ html[data-desktop] .desktop-inset { padding-left: 80px; }
 .prose-chat th { background: var(--muted); font-weight: 600; }
 .prose-chat pre code { font-family: var(--font-geist-mono), ui-monospace, monospace; }
 
-/* Code highlighting (highlight.js classes), light then dark. */
-.hljs-comment, .hljs-quote { color: #6a737d; font-style: italic; }
-.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type { color: #cf222e; }
-.hljs-string, .hljs-regexp, .hljs-addition { color: #0a3069; }
-.hljs-number, .hljs-built_in, .hljs-attr, .hljs-variable, .hljs-template-variable { color: #0550ae; }
-.hljs-title, .hljs-section, .hljs-function .hljs-title { color: #8250df; }
-.hljs-deletion { color: #82071e; }
-.dark .hljs-comment, .dark .hljs-quote { color: #8b949e; }
-.dark .hljs-keyword, .dark .hljs-selector-tag, .dark .hljs-literal, .dark .hljs-type { color: #ff7b72; }
-.dark .hljs-string, .dark .hljs-regexp, .dark .hljs-addition { color: #a5d6ff; }
-.dark .hljs-number, .dark .hljs-built_in, .dark .hljs-attr, .dark .hljs-variable, .dark .hljs-template-variable { color: #79c0ff; }
-.dark .hljs-title, .dark .hljs-section, .dark .hljs-function .hljs-title { color: #d2a8ff; }
-.dark .hljs-deletion { color: #ffa198; }
+/* Code highlighting (highlight.js classes), from the --code-* tokens above: quiet, low-chroma
+   hues at the text's own lightness, so code reads as text with a hint of structure. */
+.hljs-comment, .hljs-quote { color: var(--code-comment); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type, .hljs-meta { color: var(--code-keyword); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol { color: var(--code-string); }
+.hljs-number, .hljs-built_in, .hljs-attr, .hljs-variable, .hljs-template-variable, .hljs-attribute { color: var(--code-number); }
+.hljs-title, .hljs-section, .hljs-function .hljs-title, .hljs-name { color: var(--code-title); }
+.hljs-deletion { color: var(--destructive); }
