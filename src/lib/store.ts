@@ -3,6 +3,7 @@
 // way with no database. The desktop app always serves on the same port, so its origin (and so its
 // storage) stays put between launches.
 import { useSyncExternalStore } from "react";
+import { PROMPT_PRESETS } from "./prompts";
 import { DEFAULT_SETTINGS, inferProvider, type Chat, type Settings } from "./types";
 
 const CHATS_KEY = "chat-app:chats";
@@ -28,10 +29,20 @@ function load() {
   state = { chats, settings, loaded: true };
 }
 
-/** Fills in fields added since the settings were saved. */
+/** Fills in fields added since the settings were saved, and refreshes a preset's text. */
 function migrate(saved: Partial<Settings>): Settings {
   const settings = { ...DEFAULT_SETTINGS, ...saved };
   if (!saved.provider) settings.provider = inferProvider(settings.baseUrl);
+  if (!saved.promptId) {
+    // Before the picker the prompt was free text: keep it as Custom (empty means none).
+    const text = saved.systemPrompt ?? "";
+    const preset = PROMPT_PRESETS.find((p) => p.text === text);
+    settings.promptId = preset?.id ?? "custom";
+    settings.systemPrompt = text;
+    if (!preset) settings.customPrompt = text;
+  }
+  const preset = PROMPT_PRESETS.find((p) => p.id === settings.promptId);
+  if (preset) settings.systemPrompt = preset.text;
   return settings;
 }
 

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { listModels } from "@/lib/client";
+import { PROMPT_PRESETS } from "@/lib/prompts";
 import type { ModelInfo } from "@/lib/openai";
 import { actions } from "@/lib/store";
 import {
@@ -136,6 +137,15 @@ function SettingsForm({
     setModels(null);
     setEditUrl(false);
     reload(next);
+  };
+
+  const preset = PROMPT_PRESETS.find((p) => p.id === draft.promptId);
+  const choosePrompt = (id: string) => {
+    const picked = PROMPT_PRESETS.find((p) => p.id === id);
+    if (picked) return patch({ promptId: id, systemPrompt: picked.text });
+    // Custom starts from what it held before, or from the preset you were on.
+    const text = draft.customPrompt || preset?.text || draft.systemPrompt;
+    patch({ promptId: "custom", systemPrompt: text, customPrompt: text });
   };
 
   const save = () => {
@@ -300,14 +310,47 @@ function SettingsForm({
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="system">System prompt</Label>
-          <Textarea
-            id="system"
-            value={draft.systemPrompt}
-            onChange={(e) => patch({ systemPrompt: e.target.value })}
-            placeholder="Optional"
-            rows={3}
-          />
+          <Label id="prompt-label">System prompt</Label>
+          <div
+            role="radiogroup"
+            aria-label="System prompt"
+            className="flex flex-wrap gap-1.5"
+          >
+            {[...PROMPT_PRESETS, { id: "custom", name: "Custom" }].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={draft.promptId === p.id}
+                onClick={() => choosePrompt(p.id)}
+                className={cn(chip, draft.promptId === p.id && chipOn)}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+          {preset ? (
+            <p className="text-xs text-muted-foreground">{preset.about}</p>
+          ) : (
+            <>
+              <Textarea
+                id="system"
+                aria-labelledby="prompt-label"
+                value={draft.systemPrompt}
+                onChange={(e) =>
+                  patch({
+                    systemPrompt: e.target.value,
+                    customPrompt: e.target.value,
+                  })
+                }
+                placeholder="Leave empty for no system prompt"
+                rows={5}
+              />
+              <p className="text-xs text-muted-foreground">
+                {"{{date}}"} and {"{{model}}"} are filled in when you send.
+              </p>
+            </>
+          )}
         </div>
 
         <div className="grid gap-2">

@@ -1,3 +1,5 @@
+import { PROMPT_PRESETS } from "./prompts";
+
 export type Role = "system" | "user" | "assistant";
 
 export type Message = {
@@ -90,7 +92,12 @@ export type Settings = {
   apiKey: string;
   /** Empty means "the loaded model" on providers where the model is optional. */
   model: string;
+  /** A PROMPT_PRESETS id, or "custom". */
+  promptId: string;
+  /** The chosen preset's text, or the custom text; sent as the system message. */
   systemPrompt: string;
+  /** What the Custom choice holds, kept while a preset is picked. */
+  customPrompt: string;
   connection: Connection;
   /** Address, key and model last used with each provider, restored when switching back. */
   providers: Partial<Record<Provider, { baseUrl: string; apiKey: string; model: string }>>;
@@ -101,7 +108,9 @@ export const DEFAULT_SETTINGS: Settings = {
   baseUrl: "http://localhost:11434/v1",
   apiKey: "",
   model: "",
-  systemPrompt: "",
+  promptId: PROMPT_PRESETS[0].id,
+  systemPrompt: PROMPT_PRESETS[0].text,
+  customPrompt: "",
   connection: "auto",
   providers: {},
 };

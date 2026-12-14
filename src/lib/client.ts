@@ -2,6 +2,7 @@
 // Talks to the model, either through this app's /api routes or straight from the browser.
 import { anthropicChat, anthropicModels } from "./anthropic";
 import { authHeaders, errorText, joinUrl, parseModels, readChatStream, type ModelInfo } from "./openai";
+import { fillPrompt } from "./prompts";
 import type { Settings } from "./types";
 
 let proxyAvailable: Promise<boolean> | undefined;
@@ -44,6 +45,8 @@ export async function streamChat(
   onDelta: (text: string, kind: "content" | "reasoning") => void,
   signal: AbortSignal,
 ) {
+  // Fill {{date}} and {{model}} in the system prompt at send time.
+  messages = messages.map((m) => (m.role === "system" ? { ...m, content: fillPrompt(m.content, settings.model) } : m));
   if (settings.provider === "anthropic") {
     return anthropicChat(settings.apiKey, settings.model, messages, onDelta, signal, await viaServer(settings));
   }
