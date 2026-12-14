@@ -1,12 +1,18 @@
 "use client";
-// A project's home: its name and description, a composer for a new chat in it, its chats, and its
-// instructions, files and (on desktop) folder beside them.
-import { Bot, FileText, Folder, FolderOpen, GitBranch, MessageSquare, Pencil, Pin, Plus, Upload } from "lucide-react";
+// A project's page (?project=<id>, option A): its mark, name and description, a composer for a new
+// chat in it, its chats on the left, and a rail on the right with what every chat gets: its
+// instructions, files (pin, add, remove) and, on desktop, its folder.
+import { useRef, useState } from "react";
+import { Bot, ExternalLink, FileText, FolderOpen, GitBranch, MessageSquare, Pencil, Pin, Plus, X } from "lucide-react";
 import type { AgentPreflight } from "../../../desktop/bridge";
+import { ACCEPT } from "@/lib/attachments";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { addFilesTo, removeFileFrom, toggleFilePin, toggleFolderPin } from "./project-form";
+import { ProjectMark } from "./project-mark";
 
-function when(t: number) {
+/** "12 min ago", "Yesterday", "Tue", "Dec 6". Reads the clock: only for pages drawn after load. */
+export function when(t: number) {
   const now = Date.now();
   const min = Math.round((now - t) / 60_000);
   if (min < 1) return "Just now";
@@ -53,11 +59,18 @@ export function ProjectHome({
   const folderPins = project.folderPins ?? [];
   const desktop = typeof window !== "undefined" && Boolean(window.chatAppDesktop?.pickProjectFolder);
   const git = preflight?.git;
+  const upload = useRef<HTMLInputElement>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [allFiles, setAllFiles] = useState(false);
+  const FILES_SHOWN = 8;
+  const fileCount = project.files.length + folderPins.length;
+  const pinButton = "flex size-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring/50";
+  const removeButton = cn(pinButton, "text-faint opacity-0 group-hover/file:opacity-100 focus-visible:opacity-100 hover:text-foreground");
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[948px] px-6 pt-6 pb-10">
         <h1 className="flex items-center gap-3 text-[28px] font-semibold tracking-tight">
-          {project.folder ? <FolderOpen className="size-6 shrink-0" /> : <Folder className="size-6 shrink-0" />}
+          <ProjectMark project={project} size="lg" />
           <span className="truncate">{project.name}</span>
         </h1>
         {project.description && <p className="mt-2 text-[15px] text-muted-foreground">{project.description}</p>}
@@ -115,35 +128,78 @@ export function ProjectHome({
             <section className={panel} aria-label="Files">
               <div className={panelHead}>
                 Files
-                <button type="button" onClick={onEdit} className={panelAction}>
-                  {project.folder ? <Plus /> : <Upload />} {project.folder ? "Pin a file" : "Add"}
-                </button>
+                <span className="flex items-center gap-1">
+                  {project.folder && (
+                    <button type="button" onClick={onEdit} className={panelAction} title="Pin files from the folder">
+                      <Pin /> From folder
+                    </button>
+                  )}
+                  <button type="button" onClick={() => upload.current?.click()} className={panelAction}>
+                    <Plus /> Add
+                  </button>
+                </span>
+                <input
+                  ref={upload}
+                  type="file"
+                  multiple
+                  accept={ACCEPT}
+                  className="hidden"
+                  data-testid="rail-file-input"
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])];
+                    e.target.value = "";
+                    void addFilesTo(project.id, files).then(setNotice);
+                  }}
+                />
               </div>
-              {project.files.length === 0 && folderPins.length === 0 ? (
+              {fileCount === 0 ? (
                 <p className="text-[13px] text-faint">No files yet.</p>
               ) : (
-                <ul className="flex flex-col gap-1">
-                  {project.files.slice(0, 6).map((f) => (
-                    <li key={f.id} className="flex items-center gap-2 text-[13px]">
-                      <FileText className="size-3.5 shrink-0 text-faint" />
-                      <span className={cn("min-w-0 flex-1 truncate", !f.pinned && "text-muted-foreground")}>{f.name}</span>
-                      <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>
-                      <Pin className={cn("size-3 shrink-0", f.pinned ? "text-muted-foreground" : "text-faint/40")} />
-                    </li>
-                  ))}
-                  {folderPins.slice(0, 6).map((p) => (
-                    <li key={p} className="flex items-center gap-2 text-[13px]">
-                      <FileText className="size-3.5 shrink-0 text-faint" />
-                      <span className="min-w-0 flex-1 truncate">{p}</span>
-                      <Pin className="size-3 shrink-0 text-muted-foreground" />
-                    </li>
-                  ))}
+                <ul className="-mx-1 flex flex-col">
+                  {[
+                    ...folderPins.map((p) => ({ key: `folder:${p}`, name: p, size: undefined as number | undefined, pinned: true, folder: true, id: p })),
+                    ...project.files.map((f) => ({ key: f.id, name: f.name, size: f.size as number | undefined, pinned: f.pinned, folder: false, id: f.id })),
+                  ]
+                    .slice(0, allFiles ? undefined : FILES_SHOWN)
+                    .map((f) => (
+                      <li key={f.key} className="group/file flex h-7 items-center gap-2 rounded-md pl-1 text-[13px] hover:bg-foreground/4">
+                        <FileText className="size-3.5 shrink-0 text-faint" />
+                        <span className={cn("min-w-0 flex-1 truncate", !f.pinned && "text-muted-foreground")} title={f.name}>
+                          {f.name}
+                        </span>
+                        {f.size !== undefined && <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>}
+                        <button
+                          type="button"
+                          onClick={() => (f.folder ? toggleFolderPin(project.id, f.id) : toggleFilePin(project.id, f.id))}
+                          aria-label={f.pinned ? `Don't always send ${f.name}` : `Always send ${f.name}`}
+                          aria-pressed={f.pinned}
+                          title={f.pinned ? "Goes with every chat" : "Listed by name only"}
+                          className={cn(pinButton, f.pinned ? "text-muted-foreground" : "text-faint/50 hover:text-muted-foreground")}
+                        >
+                          <Pin className={cn("size-3", f.pinned && "fill-current")} />
+                        </button>
+                        {!f.folder && (
+                          <button type="button" onClick={() => removeFileFrom(project.id, f.id)} aria-label={`Remove ${f.name}`} className={removeButton}>
+                            <X className="size-3" />
+                          </button>
+                        )}
+                      </li>
+                    ))}
                 </ul>
               )}
-              <p className="mt-2 text-xs text-faint">
-                {pinned.length + folderPins.length} pinned
-                {project.files.length - pinned.length > 0 ? ` · ${project.files.length - pinned.length} by name only` : ""}
-                {project.folder ? "" : desktop ? " · copies kept in the app" : " · kept in this browser"}
+              {fileCount > FILES_SHOWN && (
+                <button type="button" onClick={() => setAllFiles((a) => !a)} className="mt-1 text-xs text-faint hover:text-foreground">
+                  {allFiles ? "Show fewer" : `Show all ${fileCount}`}
+                </button>
+              )}
+              <p role={notice ? "alert" : undefined} className={cn("mt-2 text-xs text-faint", notice && "text-destructive")}>
+                {notice ?? (
+                  <>
+                    {pinned.length + folderPins.length} pinned go with every chat
+                    {project.files.length - pinned.length > 0 ? ` · ${project.files.length - pinned.length} by name only` : ""}
+                    {project.folder ? "" : desktop ? " · copies kept in the app" : " · kept in this browser"}
+                  </>
+                )}
               </p>
             </section>
 
@@ -153,7 +209,7 @@ export function ProjectHome({
                   Folder
                   {project.folder ? (
                     <button type="button" onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)} className={panelAction}>
-                      Open in Finder
+                      <ExternalLink /> Open in Finder
                     </button>
                   ) : (
                     <span className="text-xs font-normal text-faint">optional</span>

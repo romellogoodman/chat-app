@@ -1,259 +1,481 @@
 "use client";
-// A project's settings: its name, instructions and files (and, on desktop, its folder).
-// Mounted only while open, so each opening starts from the saved project. Files are stored as soon
-// as they're added (IndexedDB); the name and instructions on Save.
+// New project (?projects=new) and a project's settings (?project=<id>&edit): one page, one column.
+// Name, look (icon and color), description and instructions, then where its files come from: a
+// folder on this Mac (desktop) or uploaded copies. Uploaded files are stored as soon as they're
+// added to an existing project (IndexedDB); for a new one, when it's made. The rest on Save.
 import { useEffect, useRef, useState } from "react";
-import { FileText, Folder, Pin, PinOff, Trash2, Upload } from "lucide-react";
+import { Check, FileText, FolderOpen, Pin, PinOff, Trash2, Upload, X } from "lucide-react";
 import type { AgentPreflight, ProjectFolderListing } from "../../../desktop/bridge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ACCEPT } from "@/lib/attachments";
 import { addProjectFiles, removeProjectFile, removeProjectFiles } from "@/lib/project-files";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
+import { PROJECT_COLORS, PROJECT_ICONS, initials } from "@/lib/project-theme";
 import { actions, uid } from "@/lib/store";
 import type { ApprovalMode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ProjectMark } from "./project-mark";
 
-export function ProjectDialog({
+const desktopError = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+
+// ── File actions, shared with the project page's rail ───────────────────────────────────────────
+
+/** Stores uploaded files for a project and lists them on it. Returns a notice for refused ones. */
+export async function addFilesTo(projectId: string, files: File[]): Promise<string | null> {
+  if (!files.length) return null;
+  try {
+    const { added, refused } = await addProjectFiles(projectId, files);
+    if (added.length) actions.updateProject(projectId, (p) => ({ ...p, files: [...p.files, ...added] }));
+    return refused.length ? `Not added: ${refused.join("; ")}.` : null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+export function removeFileFrom(projectId: string, fileId: string) {
+  actions.updateProject(projectId, (p) => ({ ...p, files: p.files.filter((f) => f.id !== fileId) }));
+  void removeProjectFile(fileId).catch(() => {});
+}
+export function toggleFilePin(projectId: string, fileId: string) {
+  actions.updateProject(projectId, (p) => ({
+    ...p,
+    files: p.files.map((f) => (f.id === fileId ? { ...f, pinned: !f.pinned } : f)),
+  }));
+}
+export function toggleFolderPin(projectId: string, rel: string) {
+  actions.updateProject(projectId, (p) => {
+    const next = new Set(p.folderPins ?? []);
+    if (next.has(rel)) next.delete(rel);
+    else next.add(rel);
+    return { ...p, folderPins: [...next] };
+  });
+}
+
+// ── The page ────────────────────────────────────────────────────────────────────────────────────
+
+const fieldLabel = "flex items-baseline gap-2";
+const meta = "text-xs font-normal text-faint";
+
+export function ProjectForm({
   project,
-  open,
-  onOpenChange,
-  onCreated,
+  onDone,
+  onCancel,
   onDeleted,
 }: {
   /** null: a new project. */
   project: Project | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreated?: (project: Project) => void;
-  onDeleted?: (id: string) => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
-        <ProjectForm
-          key={project?.id ?? "new"}
-          project={project}
-          onDone={() => onOpenChange(false)}
-          onCreated={onCreated}
-          onDeleted={onDeleted}
-        />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ProjectForm({
-  project,
-  onDone,
-  onCreated,
-  onDeleted,
-}: {
-  project: Project | null;
-  onDone: () => void;
-  onCreated?: (project: Project) => void;
-  onDeleted?: (id: string) => void;
+  /** Saved or made: the project's page opens. */
+  onDone: (id: string) => void;
+  onCancel: () => void;
+  onDeleted: (id: string) => void;
 }) {
   const [name, setName] = useState(project?.name ?? "");
   const [instructions, setInstructions] = useState(project?.instructions ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
+  const [icon, setIcon] = useState(project?.icon);
+  const [color, setColor] = useState(project?.color);
+  const [lookOpen, setLookOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // A new project on desktop: its id is made now, so a folder can be picked for it before it's saved.
+  // A new project: its id is made now, so a folder can be picked for it before it's saved.
   const [newId] = useState(() => project?.id ?? uid());
   const [folder, setFolder] = useState<string | null>(null);
   const [folderInfo, setFolderInfo] = useState<AgentPreflight["git"] | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  // New project: where its files come from, and uploads waiting for it to be made.
+  const [source, setSource] = useState<"folder" | "upload" | null>(null);
+  const [pending, setPending] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<ApprovalMode>(project?.approvalMode ?? "ask");
+  const upload = useRef<HTMLInputElement>(null);
   const desktop = typeof window === "undefined" ? undefined : window.chatAppDesktop;
+  const canFolder = Boolean(desktop?.pickProjectFolder);
 
   const pickFolder = async () => {
     try {
       const picked = await desktop?.pickProjectFolder?.(newId);
       if (!picked) return;
       setFolder(picked);
+      setSource("folder");
       setFolderError(null);
       if (!name.trim()) setName(picked.split("/").pop() ?? "");
       const pre = await desktop?.agentPreflight?.(newId, { baseUrl: "", model: "" }).catch(() => null);
       setFolderInfo(pre?.git ?? null);
     } catch (e) {
-      setFolderError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      setFolderError(desktopError(e));
     }
   };
 
-  const save = () => {
+  const save = async () => {
     const trimmed = name.trim() || "Untitled project";
+    const look = { icon: icon || undefined, color: color || undefined };
     if (project) {
-      actions.updateProject(project.id, (p) => ({ ...p, name: trimmed, instructions, description: description.trim() || undefined }));
-      onDone();
-    } else {
-      // The parent keeps the dialog open on the new project, so files can be added next.
-      onCreated?.(
-        actions.createProject({
-          id: newId,
-          name: trimmed,
-          instructions,
-          description: description.trim() || undefined,
-          ...(folder && { folder, folderPins: [] }),
-          ...(desktop?.startAgent && { approvalMode: mode }),
-        }),
-      );
+      actions.updateProject(project.id, (p) => ({
+        ...p,
+        ...look,
+        name: trimmed,
+        instructions,
+        description: description.trim() || undefined,
+      }));
+      onDone(project.id);
+      return;
     }
+    const useFolder = source === "folder" && folder;
+    const created = actions.createProject({
+      id: newId,
+      name: trimmed,
+      instructions,
+      description: description.trim() || undefined,
+      ...look,
+      ...(useFolder && { folder, folderPins: [] }),
+      ...(desktop?.startAgent && { approvalMode: mode }),
+    });
+    // A folder picked and then given up for uploads: the app forgets it.
+    if (folder && !useFolder) void desktop?.forgetProjectFolder?.(newId).catch(() => {});
+    if (source === "upload" && pending.length) {
+      setBusy(true);
+      // Files it can't take (too big, not text) are left out; the project page lists what went in.
+      await addFilesTo(created.id, pending);
+      setBusy(false);
+    }
+    onDone(created.id);
   };
+
+  const remove = () => {
+    if (!project) return;
+    void removeProjectFiles(project.id).catch(() => {});
+    void window.chatAppDesktop?.forgetProjectFolder?.(project.id).catch(() => {});
+    actions.deleteProject(project.id);
+    onDeleted(project.id);
+  };
+
+  const sourceCard = (on: boolean) =>
+    cn(
+      "flex min-w-0 flex-1 items-start gap-3 rounded-xl border bg-background px-3.5 py-3 text-left outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/50",
+      on ? "border-foreground/80 ring-1 ring-foreground/80" : "border-foreground/12",
+    );
 
   return (
-    <form
-      className="grid gap-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>{project ? "Project" : "New project"}</DialogTitle>
-        <DialogDescription>
-          Chats in a project share its instructions and files.
-        </DialogDescription>
-      </DialogHeader>
-      {!project && desktop?.pickProjectFolder && (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <form
+        className="mx-auto grid w-full max-w-[600px] gap-5 px-6 pt-4 pb-16"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <div>
+          <h1 className="text-[26px] font-semibold tracking-tight">{project ? "Edit project" : "New project"}</h1>
+          <p className="mt-1.5 text-[15px] text-muted-foreground">
+            Every chat started in a project gets its instructions and pinned files.
+          </p>
+        </div>
+
         <div className="grid gap-2">
-          <Label>
-            Folder <span className="font-normal text-faint">optional</span>
-          </Label>
-          {folder ? (
-            <div className="flex items-center gap-3 rounded-xl bg-well px-3.5 py-3">
-              <Folder className="size-5 shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-[13px]">{folder.replace(/^\/Users\/[^/]+/, "~")}</p>
-                {folderInfo && (
-                  <p className="text-xs text-faint">
-                    {folderInfo.repo
-                      ? `git · ${folderInfo.branch ?? "detached"} · ${folderInfo.files} files${folderInfo.ignored ? `, ${folderInfo.ignored} ignored by .gitignore` : ""}`
-                      : "Not a git repository: agent changes can't be undone"}
-                  </p>
-                )}
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={() => void pickFolder()}>
-                Change…
-              </Button>
-            </div>
-          ) : (
+          <Label htmlFor="project-name">Name</Label>
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => void pickFolder()}
-              className="flex items-center gap-3 rounded-xl bg-well px-3.5 py-3 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              onClick={() => setLookOpen((o) => !o)}
+              aria-expanded={lookOpen}
+              aria-controls="project-look"
+              aria-label="Icon and color"
+              title="Icon and color"
+              className="rounded-[11px] outline-none ring-offset-2 ring-offset-background hover:ring-2 hover:ring-foreground/15 focus-visible:ring-2 focus-visible:ring-ring/60"
             >
-              <Folder className="size-5 shrink-0" /> Choose a folder to read files from and run agent chats in…
+              <ProjectMark project={{ name: name || "?", icon, color }} size="lg" />
             </button>
-          )}
-          {folderError && <p className="text-xs text-destructive">{folderError}</p>}
-        </div>
-      )}
-      <div className="grid gap-2">
-        <Label htmlFor="project-name">Name</Label>
-        <Input
-          id="project-name"
-          autoFocus={!project}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Untitled project"
-        />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="project-description">Description</Label>
-        <Input
-          id="project-description"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="One line about it, for you"
-        />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="project-instructions">Instructions</Label>
-        <Textarea
-          id="project-instructions"
-          value={instructions}
-          onChange={(e) => setInstructions(e.target.value)}
-          placeholder="How the model should work in this project: who it's for, what to assume, the style to answer in."
-          className="min-h-32"
-        />
-        <p className="text-xs text-muted-foreground">
-          Sent after your system prompt in every chat of this project.
-        </p>
-      </div>
-      {desktop?.startAgent && (project?.folder || folder) && (
-        <div className="grid gap-2">
-          <Label id="agent-mode-label">Agent chats</Label>
-          <div role="radiogroup" aria-labelledby="agent-mode-label" className="flex flex-wrap gap-1.5">
-            {(Object.keys(MODE_LABELS) as ApprovalMode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => {
-                  setMode(m);
-                  if (project) actions.updateProject(project.id, (p) => ({ ...p, approvalMode: m }));
-                }}
-                className={cn("rounded-lg border px-3 py-1 text-sm hover:bg-foreground/5", mode === m && "border-foreground/30 bg-foreground/6")}
-              >
-                {MODE_LABELS[m]}
-              </button>
-            ))}
+            <Input
+              id="project-name"
+              autoFocus={!project}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Untitled project"
+              className="h-10 text-[15px] md:text-[15px]"
+            />
           </div>
-          <p className="text-xs text-muted-foreground">{MODE_ABOUT[mode]}.</p>
+          {lookOpen && (
+            <LookPicker id="project-look" name={name} icon={icon} color={color} onIcon={setIcon} onColor={setColor} />
+          )}
         </div>
-      )}
-      {project ? (
-        <>
-          <ProjectFiles project={project} />
-          <ProjectFolder project={project} />
-        </>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {folder ? "Pin files from the folder after it's made." : "You can add files once the project is made."}
-        </p>
-      )}
-      <DialogFooter className="items-center sm:justify-between">
+
+        <div className="grid gap-2">
+          <Label htmlFor="project-description" className={fieldLabel}>
+            Description <span className={meta}>optional</span>
+          </Label>
+          <Input
+            id="project-description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="One line about it, for you"
+            className="h-10"
+          />
+        </div>
+
+        <div className="grid gap-2">
+          <Label htmlFor="project-instructions" className={fieldLabel}>
+            Instructions <span className={meta}>added after your system prompt</span>
+          </Label>
+          <Textarea
+            id="project-instructions"
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            placeholder="How the model should work in this project: who it's for, what to assume, the style to answer in."
+            className="min-h-28"
+          />
+        </div>
+
         {project ? (
-          confirmDelete ? (
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-muted-foreground">Its chats stay.</span>
+          <>
+            <ProjectFiles project={project} />
+            <ProjectFolder project={project} />
+          </>
+        ) : (
+          <div className="grid gap-2">
+            <Label className={fieldLabel}>
+              Files <span className={meta}>pin the ones every chat needs after it&apos;s made</span>
+            </Label>
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              {canFolder && (
+                <button
+                  type="button"
+                  aria-pressed={source === "folder"}
+                  onClick={() => (folder ? setSource(source === "folder" ? null : "folder") : void pickFolder())}
+                  className={sourceCard(source === "folder")}
+                >
+                  <FolderOpen className="mt-0.5 size-[18px] shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">Link a folder</span>
+                    {folder ? (
+                      <>
+                        <span className="block truncate font-mono text-xs text-muted-foreground">
+                          {folder.replace(/^\/Users\/[^/]+/, "~")}
+                        </span>
+                        {folderInfo && (
+                          <span className="block truncate text-xs text-faint">
+                            {folderInfo.repo
+                              ? `git · ${folderInfo.branch ?? "detached"} · ${folderInfo.files} files`
+                              : "Not a git repository: agent changes can't be undone"}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="block text-xs text-faint">Read live from disk. Agents can work in it.</span>
+                    )}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                aria-pressed={source === "upload"}
+                onClick={() => {
+                  setSource("upload");
+                  upload.current?.click();
+                }}
+                className={sourceCard(source === "upload")}
+              >
+                <Upload className="mt-0.5 size-[18px] shrink-0 text-muted-foreground" />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Upload files</span>
+                  <span className="block text-xs text-faint">
+                    {pending.length
+                      ? `${pending.length} ${pending.length === 1 ? "file" : "files"} to add`
+                      : `Copies kept ${canFolder ? "in the app" : "in this browser"}. Text, code, CSV.`}
+                  </span>
+                </span>
+              </button>
+              <input
+                ref={upload}
+                type="file"
+                multiple
+                accept={ACCEPT}
+                className="hidden"
+                data-testid="new-project-file-input"
+                onChange={(e) => {
+                  const files = [...(e.target.files ?? [])];
+                  e.target.value = "";
+                  if (files.length) setPending((p) => [...p, ...files]);
+                  else if (!pending.length) setSource(folder ? "folder" : null);
+                }}
+              />
+            </div>
+            {canFolder && folder && source === "folder" && (
+              <button
+                type="button"
+                onClick={() => void pickFolder()}
+                className="justify-self-start text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              >
+                Choose a different folder…
+              </button>
+            )}
+            {source === "upload" && pending.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5">
+                {pending.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex h-7 items-center gap-1.5 rounded-lg bg-foreground/5 pr-1 pl-2.5 text-[13px]">
+                    <FileText className="size-3.5 text-faint" />
+                    <span className="max-w-48 truncate">{f.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Don't add ${f.name}`}
+                      onClick={() => setPending((p) => p.filter((_, j) => j !== i))}
+                      className="flex size-5 items-center justify-center rounded text-faint hover:text-foreground"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {folderError && <p className="text-xs text-destructive">{folderError}</p>}
+          </div>
+        )}
+
+        {desktop?.startAgent && (project?.folder || (source === "folder" && folder)) && (
+          <div className="grid gap-2">
+            <Label id="agent-mode-label">Agent chats</Label>
+            <div role="radiogroup" aria-labelledby="agent-mode-label" className="flex flex-wrap gap-1.5">
+              {(Object.keys(MODE_LABELS) as ApprovalMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  onClick={() => {
+                    setMode(m);
+                    if (project) actions.updateProject(project.id, (p) => ({ ...p, approvalMode: m }));
+                  }}
+                  className={cn("rounded-lg border px-3 py-1 text-sm hover:bg-foreground/5", mode === m && "border-foreground/30 bg-foreground/6")}
+                >
+                  {MODE_LABELS[m]}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">{MODE_ABOUT[mode]}.</p>
+          </div>
+        )}
+
+        <div className="mt-1 flex items-center gap-2">
+          <p className="flex-1 text-xs text-faint">
+            {project ? "" : canFolder ? "Agent chats can run in a linked folder." : "Folders and agent chats are in the Mac app."}
+          </p>
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy} className="rounded-full px-4">
+            {project ? "Save" : busy ? "Adding files…" : "Create project"}
+          </Button>
+        </div>
+
+        {project && (
+          <div className="mt-6 flex items-center justify-between gap-4 border-t border-foreground/8 pt-5">
+            <div>
+              <p className="text-sm font-medium">Delete project</p>
+              <p className="text-xs text-muted-foreground">Its chats stay, as chats outside any project.</p>
+            </div>
+            {confirmDelete ? (
+              <div className="flex items-center gap-1.5">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+                  Keep it
+                </Button>
+                <Button type="button" variant="destructive" size="sm" onClick={remove}>
+                  Delete {project.name}
+                </Button>
+              </div>
+            ) : (
               <Button
                 type="button"
-                variant="destructive"
+                variant="outline"
                 size="sm"
-                onClick={() => {
-                  void removeProjectFiles(project.id).catch(() => {});
-                  void window.chatAppDesktop?.forgetProjectFolder?.(project.id).catch(() => {});
-                  actions.deleteProject(project.id);
-                  onDeleted?.(project.id);
-                  onDone();
-                }}
+                onClick={() => setConfirmDelete(true)}
               >
-                Delete project
+                Delete…
               </Button>
-            </div>
-          ) : (
-            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
-              Delete…
-            </Button>
-          )
-        ) : (
-          <span />
+            )}
+          </div>
         )}
-        <Button type="submit">{project ? "Save" : "Create project"}</Button>
-      </DialogFooter>
-    </form>
+      </form>
+    </div>
+  );
+}
+
+/** Color swatches (or none), then icons (or the initials). */
+function LookPicker({
+  id,
+  name,
+  icon,
+  color,
+  onIcon,
+  onColor,
+}: {
+  id: string;
+  name: string;
+  icon?: string;
+  color?: string;
+  onIcon: (id: string | undefined) => void;
+  onColor: (id: string | undefined) => void;
+}) {
+  const choice =
+    "flex size-8 items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60";
+  return (
+    <div id={id} className="grid gap-3 rounded-xl bg-well p-3.5 shadow-[inset_0_0_0_1px_var(--well-line)]">
+      <div role="radiogroup" aria-label="Color" className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!color}
+          aria-label="No color"
+          title="No color"
+          onClick={() => onColor(undefined)}
+          className={cn(choice, "aria-checked:ring-2 aria-checked:ring-foreground/60")}
+        >
+          <span className="size-5 rounded-full border border-foreground/20 bg-[linear-gradient(135deg,transparent_45%,var(--faint)_45%,var(--faint)_55%,transparent_55%)]" />
+        </button>
+        {PROJECT_COLORS.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            aria-checked={color === c.id}
+            aria-label={c.name}
+            title={c.name}
+            onClick={() => onColor(c.id)}
+            className={cn(choice, "aria-checked:ring-2 aria-checked:ring-foreground/60")}
+          >
+            <span className="flex size-5 items-center justify-center rounded-full" style={{ background: c.swatch }}>
+              {color === c.id && <Check className="size-3 text-white" strokeWidth={3} />}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div role="radiogroup" aria-label="Icon" className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!icon}
+          aria-label="Initials"
+          title="Initials"
+          onClick={() => onIcon(undefined)}
+          className={cn(choice, "text-xs font-semibold text-muted-foreground hover:bg-foreground/6 aria-checked:bg-foreground/10 aria-checked:text-foreground")}
+        >
+          {initials(name || "?")}
+        </button>
+        {PROJECT_ICONS.map(({ id: iconId, name: label, Icon }) => (
+          <button
+            key={iconId}
+            type="button"
+            role="radio"
+            aria-checked={icon === iconId}
+            aria-label={label}
+            title={label}
+            onClick={() => onIcon(iconId)}
+            className={cn(choice, "text-muted-foreground hover:bg-foreground/6 aria-checked:bg-foreground/10 aria-checked:text-foreground")}
+          >
+            <Icon className="size-4" />
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -274,26 +496,7 @@ function ProjectFiles({ project }: { project: Project }) {
   const input = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-
-  const add = async (files: File[]) => {
-    if (!files.length) return;
-    try {
-      const { added, refused } = await addProjectFiles(project.id, files);
-      if (added.length) actions.updateProject(project.id, (p) => ({ ...p, files: [...p.files, ...added] }));
-      setNotice(refused.length ? `Not added: ${refused.join("; ")}.` : null);
-    } catch (e) {
-      setNotice((e as Error).message);
-    }
-  };
-  const remove = (id: string) => {
-    actions.updateProject(project.id, (p) => ({ ...p, files: p.files.filter((f) => f.id !== id) }));
-    void removeProjectFile(id).catch(() => {});
-  };
-  const togglePin = (id: string) =>
-    actions.updateProject(project.id, (p) => ({
-      ...p,
-      files: p.files.map((f) => (f.id === id ? { ...f, pinned: !f.pinned } : f)),
-    }));
+  const add = async (files: File[]) => setNotice(await addFilesTo(project.id, files));
 
   return (
     <div
@@ -313,7 +516,9 @@ function ProjectFiles({ project }: { project: Project }) {
       }}
     >
       <div className="flex items-center justify-between">
-        <Label>Files</Label>
+        <Label className={fieldLabel}>
+          Files <span className={meta}>uploaded copies</span>
+        </Label>
         <button
           type="button"
           onClick={() => input.current?.click()}
@@ -346,7 +551,7 @@ function ProjectFiles({ project }: { project: Project }) {
                 <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>
                 <button
                   type="button"
-                  onClick={() => togglePin(f.id)}
+                  onClick={() => toggleFilePin(project.id, f.id)}
                   aria-label={f.pinned ? `Don't always send ${f.name}` : `Always send ${f.name}`}
                   aria-pressed={f.pinned}
                   title={f.pinned ? "Always sent" : "Listed by name only"}
@@ -354,7 +559,7 @@ function ProjectFiles({ project }: { project: Project }) {
                 >
                   {f.pinned ? <Pin className="size-3.5" /> : <PinOff className="size-3.5" />}
                 </button>
-                <button type="button" onClick={() => remove(f.id)} aria-label={`Remove ${f.name}`} className={iconButton}>
+                <button type="button" onClick={() => removeFileFrom(project.id, f.id)} aria-label={`Remove ${f.name}`} className={iconButton}>
                   <Trash2 className="size-3.5" />
                 </button>
               </li>
@@ -363,8 +568,7 @@ function ProjectFiles({ project }: { project: Project }) {
         )}
       </div>
       <p role={notice ? "alert" : undefined} className={cn("text-xs text-muted-foreground", notice && "text-destructive")}>
-        {notice ??
-          "Pinned files go with every message, as far as the model's context allows; the rest are listed by name."}
+        {notice ?? "Pinned files go with every message, as far as the model's context allows; the rest are listed by name."}
       </p>
     </div>
   );
@@ -387,7 +591,7 @@ function ProjectFolder({ project }: { project: Project }) {
         setListing(l);
         setError(null);
       },
-      (e) => live && setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")),
+      (e) => live && setError(desktopError(e)),
     );
     return () => {
       live = false;
@@ -401,7 +605,7 @@ function ProjectFolder({ project }: { project: Project }) {
       const picked = await desktop.pickProjectFolder!(project.id);
       if (picked) actions.updateProject(project.id, (p) => ({ ...p, folder: picked, folderPins: [] }));
     } catch (e) {
-      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+      setError(desktopError(e));
     }
   };
   const remove = async () => {
@@ -410,13 +614,6 @@ function ProjectFolder({ project }: { project: Project }) {
     actions.updateProject(project.id, (p) => ({ ...p, folder: undefined, folderPins: undefined }));
   };
   const pins = new Set(project.folderPins ?? []);
-  const togglePin = (rel: string) =>
-    actions.updateProject(project.id, (p) => {
-      const next = new Set(p.folderPins ?? []);
-      if (next.has(rel)) next.delete(rel);
-      else next.add(rel);
-      return { ...p, folderPins: [...next] };
-    });
   const q = filter.trim().toLowerCase();
   const files = (listing?.files ?? [])
     .filter((f) => !q || f.path.toLowerCase().includes(q))
@@ -424,7 +621,7 @@ function ProjectFolder({ project }: { project: Project }) {
     .slice(0, 200);
 
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-2" id="project-folder">
       <div className="flex items-center justify-between">
         <Label>Folder</Label>
         <div className="flex items-center gap-1">
@@ -442,7 +639,7 @@ function ProjectFolder({ project }: { project: Project }) {
             onClick={() => void choose()}
             className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
           >
-            <Folder className="size-3.5" /> {folder ? "Change…" : "Choose folder…"}
+            <FolderOpen className="size-3.5" /> {folder ? "Change…" : "Choose folder…"}
           </button>
           {folder && (
             <button
@@ -458,7 +655,7 @@ function ProjectFolder({ project }: { project: Project }) {
       {folder ? (
         <div className="rounded-lg border p-1">
           <div className="flex items-center gap-2 px-2.5 py-1.5 text-sm">
-            <Folder className="size-4 shrink-0 text-faint" />
+            <FolderOpen className="size-4 shrink-0 text-faint" />
             <span className="min-w-0 flex-1 truncate" title={folder}>
               {folder}
             </span>
@@ -480,13 +677,11 @@ function ProjectFolder({ project }: { project: Project }) {
               <ul className="max-h-48 overflow-y-auto">
                 {files.map((f) => (
                   <li key={f.path} className="flex items-center gap-2 rounded-md py-0.5 pr-1 pl-2.5 text-sm hover:bg-foreground/4">
-                    <span className={cn("min-w-0 flex-1 truncate", !pins.has(f.path) && "text-muted-foreground")}>
-                      {f.path}
-                    </span>
+                    <span className={cn("min-w-0 flex-1 truncate", !pins.has(f.path) && "text-muted-foreground")}>{f.path}</span>
                     <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>
                     <button
                       type="button"
-                      onClick={() => togglePin(f.path)}
+                      onClick={() => toggleFolderPin(project.id, f.path)}
                       aria-label={pins.has(f.path) ? `Don't always send ${f.path}` : `Always send ${f.path}`}
                       aria-pressed={pins.has(f.path)}
                       className={iconButton}
