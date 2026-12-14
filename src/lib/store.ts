@@ -3,8 +3,9 @@
 // way with no database. The desktop app always serves on the same port, so its origin (and so its
 // storage) stays put between launches.
 import { useSyncExternalStore } from "react";
+import type {} from "../../desktop/bridge";
 import { PROMPT_PRESETS } from "./prompts";
-import { DEFAULT_SETTINGS, inferProvider, type Chat, type Project, type Settings } from "./types";
+import { DEFAULT_SETTINGS, inferProvider, type Chat, type Project, type Provider, type Settings } from "./types";
 
 const CHATS_KEY = "chat-app:chats";
 const SETTINGS_KEY = "chat-app:settings";
@@ -42,6 +43,86 @@ function load() {
     if (saved) settings = migrate(JSON.parse(saved));
   } catch {}
   state = { chats, projects, settings, loaded: true, agentStatus: {} };
+  if (keychain()) void loadKeys();
+}
+
+// ── API keys in the desktop app ─────────────────────────────────────────────────────────────────
+// There they're kept encrypted by the app (a key in the macOS Keychain) instead of in localStorage.
+// Keys saved in localStorage before move over once. If the app can't encrypt, they stay in
+// localStorage, as on the website.
+
+const KEYS_SECRET = "api-keys";
+type Keys = { apiKey: string; providers: Partial<Record<Provider, string>> };
+
+const keychain = () => {
+  const d = typeof window === "undefined" ? undefined : window.chatAppDesktop;
+  return d?.getSecret && d.setSecret ? d : null;
+};
+/** "loading" until the stored keys are read; "off" on the website or if the app can't encrypt. */
+let keysAt: "off" | "loading" | "keychain" = "off";
+/** What the app holds now, so unchanged keys aren't written again. */
+let savedKeys: string | null = null;
+
+function keysOf(s: Settings): Keys {
+  const providers: Keys["providers"] = {};
+  for (const [id, p] of Object.entries(s.providers)) if (p?.apiKey) providers[id as Provider] = p.apiKey;
+  return { apiKey: s.apiKey, providers };
+}
+
+function withKeys(s: Settings, keys: Keys): Settings {
+  const providers = { ...s.providers };
+  for (const [id, p] of Object.entries(providers)) {
+    if (p) providers[id as Provider] = { ...p, apiKey: keys.providers[id as Provider] ?? "" };
+  }
+  return { ...s, apiKey: keys.apiKey, providers };
+}
+
+const noKeys: Keys = { apiKey: "", providers: {} };
+
+async function loadKeys() {
+  keysAt = "loading";
+  let stored: Keys = noKeys;
+  try {
+    const raw = await keychain()!.getSecret!(KEYS_SECRET);
+    if (raw) {
+      stored = { ...noKeys, ...JSON.parse(raw) };
+      savedKeys = raw;
+    }
+  } catch {
+    keysAt = "off";
+    persist(); // anything changed while loading
+    return;
+  }
+  keysAt = "keychain";
+  // A key here (from localStorage before the move, or typed while loading) wins over the stored one.
+  const here = keysOf(state.settings);
+  const merged: Keys = {
+    apiKey: here.apiKey || stored.apiKey,
+    providers: { ...stored.providers, ...here.providers },
+  };
+  // Saving moves any key out of localStorage.
+  set({ settings: withKeys(state.settings, merged) });
+}
+
+/** Writes changed keys to the app; if that fails, they go back into localStorage. */
+function saveKeys() {
+  if (keysAt !== "keychain") return;
+  const keys = keysOf(state.settings);
+  const empty = !keys.apiKey && !Object.keys(keys.providers).length;
+  const text = empty ? null : JSON.stringify(keys);
+  if (text === savedKeys) return;
+  savedKeys = text;
+  keychain()!.setSecret!(KEYS_SECRET, text).catch((e) => {
+    console.warn("Couldn't save API keys in the Keychain; keeping them in this app's storage", e);
+    keysAt = "off";
+    savedKeys = null;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  });
+}
+
+/** Where API keys are saved: true in the desktop app (encrypted with a Keychain key). */
+export function keysInKeychain() {
+  return keysAt !== "off";
 }
 
 /** Fills in fields added since the settings were saved, and refreshes a preset's text. */
@@ -66,8 +147,11 @@ function persist() {
   // Streaming updates arrive many times a second; write at most every 300ms.
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
     localStorage.setItem(PROJECTS_KEY, JSON.stringify(state.projects));
+    // While the app's keys are loading, what's in localStorage stays as it was.
+    const settings = keysAt === "off" ? state.settings : withKeys(state.settings, noKeys);
+    if (keysAt !== "loading") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    saveKeys();
     try {
       localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats));
     } catch (e) {

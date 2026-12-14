@@ -17,8 +17,9 @@ import { historyText } from "@/lib/gen-ui/parts";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import { projectContext } from "@/lib/projects";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
-import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
+import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
+import { FindBar } from "./find-bar";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
 import { ProjectDialog } from "./project-dialog";
@@ -71,6 +72,8 @@ export function ChatApp() {
   const dictation = pickDictation(settings, localVoice);
   // A file dragged over the conversation: the panel shows where it will land.
   const [dragging, setDragging] = useState(false);
+  // Desktop: Edit › Find… (⌘F). The count changes each time, to focus the bar again.
+  const [findKey, setFindKey] = useState(0);
 
   const chat = chats.find((c) => c.id === activeId) ?? null;
   const projectId = chat ? (chat.projectId ?? null) : draftProjectId;
@@ -101,6 +104,34 @@ export function ChatApp() {
     if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
     else setTimeout(preloadMarkdown, 1000);
   }, []);
+
+  // Desktop: replies that finished while no window of ours was focused, shown on the Dock icon.
+  // The app clears the badge itself when a window comes forward; the count restarts then too.
+  const unseen = useRef(0);
+  const noteFinished = useCallback(() => {
+    const setBadge = window.chatAppDesktop?.setBadge;
+    if (!setBadge || document.hasFocus()) return;
+    unseen.current += 1;
+    setBadge(String(unseen.current));
+  }, []);
+  useEffect(() => {
+    if (!window.chatAppDesktop?.setBadge) return;
+    const seen = () => {
+      if (!unseen.current) return;
+      unseen.current = 0;
+      window.chatAppDesktop?.setBadge?.(null);
+    };
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
+  }, []);
+  // Desktop: the page always follows the system's light or dark, so native menus and dialogs do too.
+  useEffect(() => {
+    window.chatAppDesktop?.setThemeSource?.("system");
+  }, []);
+  // Desktop: while a reply streams, ⌘Q or closing the window asks first.
+  useEffect(() => {
+    window.chatAppDesktop?.setBusy?.(runningId !== null);
+  }, [runningId]);
 
   /** Streams an assistant reply onto the end of `chatId`'s messages. */
   const respond = useCallback(async (chatId: string) => {
@@ -172,6 +203,7 @@ export function ChatApp() {
       edit((m) => ({ ...m, reasoningMs: thinkMs }));
     };
 
+    let stopped = false;
     const controller = new AbortController();
     abortRef.current = controller;
     setRunningId(chatId);
@@ -199,13 +231,14 @@ export function ChatApp() {
     } catch (e) {
       flush();
       finishThinking();
-      if ((e as Error).name !== "AbortError")
-        edit((m) => ({ ...m, error: (e as Error).message }));
+      if ((e as Error).name === "AbortError") stopped = true;
+      else edit((m) => ({ ...m, error: (e as Error).message }));
     } finally {
       abortRef.current = null;
       setRunningId(null);
+      if (!stopped) noteFinished();
     }
-  }, []);
+  }, [noteFinished]);
 
   /** Adds a user message to the open chat (or a new one) and asks for a reply. */
   const submit = (text: string, attachments: Message["attachments"] = []) => {
@@ -377,6 +410,7 @@ export function ChatApp() {
       if (action === "new-chat") newChat();
       else if (action === "settings") setSettingsOpen(true);
       else if (action === "toggle-sidebar") setSidebarOpen((o) => !o);
+      else if (action === "find") setFindKey((k) => k + 1);
       else if (action === "open-chat-window")
         window.chatAppDesktop?.openWindow?.(activeRef.current ?? undefined);
       else if (action === "export-chats")
@@ -387,6 +421,30 @@ export function ChatApp() {
       }
     });
   }, [newChat]);
+
+  // Desktop: a prompt link (chat://new?prompt=…&model=…) fills a new chat's draft and picks its
+  // model. It's never sent for you.
+  useEffect(() => {
+    return window.chatAppDesktop?.onOpenPrompt?.(({ prompt, model }) => {
+      newChat();
+      setInput(prompt);
+      setSendError(null);
+      if (model) actions.setSettings({ model });
+    });
+  }, [newChat]);
+
+  // Desktop: a screenshot taken with the app's ⌘⇧2 lands in the draft.
+  const { addScreenshot } = attach;
+  useEffect(() => {
+    return window.chatAppDesktop?.onScreenshot?.((dataUrl) => void addScreenshot(dataUrl));
+  }, [addScreenshot]);
+
+  // Desktop: a window opened for one chat (Open Chat in New Window) comes with ?chat=<id>.
+  useEffect(() => {
+    if (!window.chatAppDesktop) return;
+    const id = new URLSearchParams(window.location.search).get("chat");
+    if (id && getState().chats.some((c) => c.id === id)) setActiveId(id);
+  }, []);
 
   const last = chat?.messages.at(-1);
   const status: ComposerStatus = agentState
@@ -474,6 +532,7 @@ export function ChatApp() {
           ) : (
             <>
               <AttachButton onFiles={attach.addFiles} onPickDesktop={attach.pickDesktop} />
+              <ScreenshotButton onShot={attach.addScreenshot} />
               <ModelPicker settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
               {!chat && canAgent && <ChatAgentSwitch agent={false} onChange={setDraftAgent} />}
             </>
@@ -626,6 +685,15 @@ export function ChatApp() {
           )}
         </header>
 
+        {findKey > 0 && (
+          <FindBar
+            focusKey={findKey}
+            onClose={() => {
+              setFindKey(0);
+              document.querySelector<HTMLTextAreaElement>("main textarea")?.focus();
+            }}
+          />
+        )}
         {dragging && (
           <div className="pointer-events-none absolute inset-3 top-[52px] z-20 flex items-center justify-center rounded-2xl border border-dashed border-foreground/20 bg-background/85 text-sm text-muted-foreground">
             Drop to attach

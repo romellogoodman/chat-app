@@ -17,7 +17,7 @@ import { listModels } from "@/lib/client";
 import { exportAllChats, importChatsFile } from "@/lib/files";
 import { PROMPT_PRESETS } from "@/lib/prompts";
 import type { ModelInfo } from "@/lib/openai";
-import { actions, useChatList } from "@/lib/store";
+import { actions, keysInKeychain, useChatList } from "@/lib/store";
 import {
   ANTHROPIC_DEFAULT_MODEL,
   PROVIDERS,
@@ -29,6 +29,7 @@ import {
   type Settings,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import type { ModelServer, ModelServerId } from "../../../desktop/bridge";
 
 export function SettingsDialog({
   open,
@@ -181,10 +182,13 @@ function SettingsForm({
           : "The model shows widgets by calling tools. Needs a model that calls tools well, like Qwen or Gemma 4."
         : "The model writes each widget as a block of JSON in its text. Works with models that call tools poorly.";
 
+  const savedWhere = keysInKeychain()
+    ? "Saved encrypted, with a key in your Mac's Keychain."
+    : "Saved in this browser.";
   const keyHint =
     draft.provider === "anthropic" && proxy
-      ? "Saved in this browser. Leave it empty to use this computer's ANTHROPIC_API_KEY or ant auth login."
-      : "Saved in this browser.";
+      ? `${savedWhere} Leave it empty to use this computer's ANTHROPIC_API_KEY or ant auth login.`
+      : savedWhere;
 
   return (
     <>
@@ -229,6 +233,8 @@ function SettingsForm({
             </p>
           )}
         </div>
+
+        {info.local && <ModelServers onChange={() => reload()} />}
 
         {(draft.provider === "custom" || (info.local && editUrl)) && (
           <div className="grid gap-2">
@@ -422,12 +428,136 @@ function SettingsForm({
           </p>
         </div>
         <ChatsSection startImport={startImport} />
+        <UpdatesSection />
       </div>
 
       <DialogFooter>
         <Button onClick={save}>Save</Button>
       </DialogFooter>
     </>
+  );
+}
+
+/** Desktop only: Ollama's and LM Studio's servers on this Mac, with Start and Stop. They act at
+ *  once, apart from Save. */
+function ModelServers({ onChange }: { onChange: () => void }) {
+  const [servers, setServers] = useState<ModelServer[] | null>(null);
+  const [busy, setBusy] = useState<ModelServerId | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () =>
+    (window.chatAppDesktop?.modelServers?.() ?? Promise.resolve(null))
+      .catch(() => null)
+      .then((list) => setServers(list ?? null));
+  useEffect(() => {
+    window.chatAppDesktop
+      ?.modelServers?.()
+      .then(setServers)
+      .catch(() => setServers(null));
+  }, []);
+
+  const act = async (id: ModelServerId, start: boolean) => {
+    const desktop = window.chatAppDesktop;
+    setBusy(id);
+    setError(null);
+    try {
+      await (start ? desktop?.startModelServer?.(id) : desktop?.stopModelServer?.(id));
+      onChange();
+    } catch (e) {
+      // Errors from the app arrive as "Error invoking remote method '…': Error: <message>".
+      setError((e as Error).message.replace(/^.*Error: /, ""));
+    } finally {
+      setBusy(null);
+      await refresh();
+    }
+  };
+
+  if (!servers?.length) return null;
+  return (
+    <div className="grid gap-2">
+      <Label>Model servers</Label>
+      <div className="grid gap-1">
+        {servers.map((s) => {
+          // Ollama stops only when this app started it.
+          const canStop = s.running && (s.id !== "ollama" || s.startedByApp);
+          const canStart = !s.running && s.installed;
+          return (
+            <div key={s.id} className="flex items-center gap-2 text-sm">
+              <span>{s.name}</span>
+              <span className="text-xs text-muted-foreground">
+                {busy === s.id
+                  ? s.running
+                    ? "Stopping…"
+                    : "Starting…"
+                  : !s.installed
+                    ? "Not installed"
+                    : s.running
+                      ? "Running"
+                      : "Stopped"}
+              </span>
+              {(canStart || canStop) && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => act(s.id, canStart)}
+                  className={cn(chip, "ml-auto py-0.5 text-xs")}
+                >
+                  {canStart ? "Start" : "Stop"}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {error && <p className="text-xs break-words text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/** Desktop only: the app's version and Check for Updates. */
+function UpdatesSection() {
+  const [desktop] = useState(() => window.chatAppDesktop);
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+  const [checking, setChecking] = useState(false);
+  if (!desktop?.checkForUpdates) return null;
+
+  const check = async () => {
+    setChecking(true);
+    setStatus(null);
+    try {
+      const r = await desktop.checkForUpdates!();
+      setStatus(
+        r.state === "up-to-date"
+          ? { text: `Up to date (${r.version ?? desktop.version}).` }
+          : r.state === "available"
+            ? { text: `Version ${r.version} is available: choose Check for Updates… in the app menu to install it.` }
+            : { text: r.message ?? "Couldn't check for updates.", error: r.state === "error" },
+      );
+    } catch (e) {
+      setStatus({ text: (e as Error).message, error: true });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div className="grid gap-2">
+      <Label>App</Label>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="pr-1.5 text-sm">Version {desktop.version}</span>
+        <button type="button" onClick={check} disabled={checking} className={chip}>
+          {checking ? "Checking…" : "Check for updates"}
+        </button>
+      </div>
+      {status && (
+        <p
+          role={status.error ? "alert" : "status"}
+          className={cn("text-xs leading-relaxed break-words text-muted-foreground", status.error && "text-destructive")}
+        >
+          {status.text}
+        </p>
+      )}
+    </div>
   );
 }
 
