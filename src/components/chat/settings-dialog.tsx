@@ -17,7 +17,7 @@ import { listModels } from "@/lib/client";
 import { exportAllChats, importChatsFile } from "@/lib/files";
 import { PROMPT_PRESETS } from "@/lib/prompts";
 import type { ModelInfo } from "@/lib/openai";
-import { actions, useChatList } from "@/lib/store";
+import { actions, keysInKeychain, useChatList } from "@/lib/store";
 import {
   ANTHROPIC_DEFAULT_MODEL,
   PROVIDERS,
@@ -181,10 +181,13 @@ function SettingsForm({
           : "The model shows widgets by calling tools. Needs a model that calls tools well, like Qwen or Gemma 4."
         : "The model writes each widget as a block of JSON in its text. Works with models that call tools poorly.";
 
+  const savedWhere = keysInKeychain()
+    ? "Saved encrypted, with a key in your Mac's Keychain."
+    : "Saved in this browser.";
   const keyHint =
     draft.provider === "anthropic" && proxy
-      ? "Saved in this browser. Leave it empty to use this computer's ANTHROPIC_API_KEY or ant auth login."
-      : "Saved in this browser.";
+      ? `${savedWhere} Leave it empty to use this computer's ANTHROPIC_API_KEY or ant auth login.`
+      : savedWhere;
 
   return (
     <>
