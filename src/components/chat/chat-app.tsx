@@ -1,6 +1,6 @@
 "use client";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChevronRight, Folder, FolderOpen, GitBranch, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
+import { Bot, ChevronRight, Folder, FolderOpen, GitBranch, Pin, SlidersHorizontal, SquarePen } from "lucide-react";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
@@ -655,7 +655,7 @@ export function ChatApp() {
                 aria-pressed={Boolean(project.pinnedAt)}
                 className="no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:text-foreground"
               >
-                {project.pinnedAt ? <PinOff className="size-[17px]" /> : <Pin className="size-[17px]" />}
+                <Pin className={cn("size-[17px]", project.pinnedAt && "fill-current")} />
               </button>
               <button
                 onClick={() => setEditingProject(project.id)}
