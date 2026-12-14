@@ -16,7 +16,7 @@ import { exportAllChats } from "@/lib/files";
 import { historyText } from "@/lib/gen-ui/parts";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
-import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
+import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
 import { FindBar } from "./find-bar";
 import { preloadMarkdown } from "./message";
@@ -360,6 +360,12 @@ export function ChatApp() {
     });
   }, [newChat]);
 
+  // Desktop: a screenshot taken with the app's ⌘⇧2 lands in the draft.
+  const { addScreenshot } = attach;
+  useEffect(() => {
+    return window.chatAppDesktop?.onScreenshot?.((dataUrl) => void addScreenshot(dataUrl));
+  }, [addScreenshot]);
+
   // Desktop: a window opened for one chat (Open Chat in New Window) comes with ?chat=<id>.
   useEffect(() => {
     if (!window.chatAppDesktop) return;
@@ -409,6 +415,7 @@ export function ChatApp() {
             onFiles={attach.addFiles}
             onPickDesktop={attach.pickDesktop}
           />
+          <ScreenshotButton onShot={attach.addScreenshot} />
           <ModelPicker
             settings={settings}
             onOpenSettings={() => setSettingsOpen(true)}

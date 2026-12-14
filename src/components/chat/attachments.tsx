@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {} from "../../../desktop/bridge";
-import { FileText, Folder, Paperclip, X } from "lucide-react";
+import { Camera, FileText, Folder, Paperclip, X } from "lucide-react";
 import {
   ACCEPT,
   folderAttachment,
@@ -21,6 +21,13 @@ function useDesktopPicker() {
   return useSyncExternalStore(
     never,
     () => typeof window.chatAppDesktop?.pickAttachments === "function",
+    () => false,
+  );
+}
+function useDesktopScreenshot() {
+  return useSyncExternalStore(
+    never,
+    () => typeof window.chatAppDesktop?.captureScreen === "function",
     () => false,
   );
 }
@@ -96,6 +103,16 @@ export function useAttachments() {
     add([...folders, ...added], why || null);
   }, [add]);
 
+  /** A screenshot from the desktop app (a PNG data URL), attached like a pasted picture. */
+  const addScreenshot = useCallback(
+    async (dataUrl: string) => {
+      const blob = await (await fetch(dataUrl)).blob();
+      const time = new Date().toTimeString().slice(0, 8).replaceAll(":", ".");
+      await addFiles([new File([blob], `Screenshot ${time}.png`, { type: "image/png" })]);
+    },
+    [addFiles],
+  );
+
   const remove = useCallback((id: string) => {
     setItems((list) => list.filter((a) => a.id !== id));
     setError(null);
@@ -105,7 +122,7 @@ export function useAttachments() {
     setError(null);
   }, []);
 
-  return { items, error, setError, addFiles, addDrop, pickDesktop, remove, clear };
+  return { items, error, setError, addFiles, addDrop, pickDesktop, addScreenshot, remove, clear };
 }
 
 // The desktop dialog's files have no type; pictures need theirs to be read as pictures.
@@ -151,6 +168,27 @@ export function AttachButton({
         }}
       />
     </>
+  );
+}
+
+/** Desktop only: drag out an area of the screen (or Space for a window) to attach it. The app's
+ *  ⌘⇧2 does the same from anywhere. */
+export function ScreenshotButton({ onShot }: { onShot: (dataUrl: string) => void }) {
+  const available = useDesktopScreenshot();
+  if (!available) return null;
+  return (
+    <button
+      type="button"
+      title="Attach a screenshot: drag over an area, or press Space to pick a window (⌘⇧2 from anywhere)"
+      onClick={async () => {
+        const shot = await window.chatAppDesktop?.captureScreen?.().catch(() => null);
+        if (shot) onShot(shot);
+      }}
+      className={trayButton}
+    >
+      <Camera />
+      Screenshot
+    </button>
   );
 }
 
