@@ -64,9 +64,26 @@ export function findPi(loginPath) {
   return null;
 }
 
-/** Writes <agentDir>/models.json with one provider, "chat", for the chat's server and model. */
-export function writeModelsConfig(agentDir, { baseUrl, apiKey, model, contextWindow }) {
+/**
+ * Writes pi's model config into <agentDir> and returns the provider to start pi with.
+ * - OpenAI-compatible servers: models.json with one provider, "chat", for the chat's server and model.
+ * - Anthropic: pi's built-in "anthropic" provider (it knows the models, and takes ids it doesn't
+ *   know as custom ones); the key goes in auth.json (0600), never on the command line or in logs.
+ *   A non-default address goes in models.json as the provider's baseUrl.
+ * The agent's shell commands can't read <agentDir> (chat-gate's sandbox), so the keys stay out of
+ * their reach.
+ */
+export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiKey, model, contextWindow }) {
   fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+  const file = path.join(agentDir, "models.json");
+  if (provider === "anthropic") {
+    if (!apiKey) throw new Error("Add your Anthropic API key in Settings first.");
+    const custom = baseUrl && !/^https:\/\/api\.anthropic\.com\/?$/.test(baseUrl);
+    const config = { providers: custom ? { anthropic: { baseUrl: baseUrl.replace(/\/+$/, "") } } : {} };
+    fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
+    writeAuth(agentDir, { anthropic: { type: "api_key", key: apiKey } });
+    return { provider: "anthropic", model };
+  }
   const config = {
     providers: {
       chat: {
@@ -88,10 +105,43 @@ export function writeModelsConfig(agentDir, { baseUrl, apiKey, model, contextWin
       },
     },
   };
-  const file = path.join(agentDir, "models.json");
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
-  return file;
+  return { provider: "chat", model };
 }
+
+/** Merges entries into <agentDir>/auth.json (0600). Other chats' pi may still be reading the file,
+ *  so an entry is replaced, never removed. */
+function writeAuth(agentDir, entries) {
+  const file = path.join(agentDir, "auth.json");
+  let auth = {};
+  try {
+    auth = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!auth || typeof auth !== "object" || Array.isArray(auth)) auth = {};
+  } catch {
+    // none yet
+  }
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ ...auth, ...entries }, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  fs.chmodSync(file, 0o600);
+}
+
+/** Where a chat's "Allow network" lives: a file chat-gate reads before each shell command. */
+export function networkFile(agentDir, chatId) {
+  return path.join(agentDir, "network", `${chatId}`);
+}
+
+/** Turns network for a chat's shell commands on or off (takes effect on its next command). */
+export function setNetwork(agentDir, chatId, allowed) {
+  const file = networkFile(agentDir, chatId);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  if (allowed) fs.writeFileSync(file, "1\n", { mode: 0o600 });
+  else fs.rmSync(file, { force: true });
+}
+
+/** Said to the model, so a failed download or write outside the folder makes sense to it. */
+const SANDBOX_NOTE =
+  "Shell commands run in a macOS sandbox: they can read files, but write only inside the project folder and temp folders, and reach the network only while the person allows it in Chat. If a command fails with \"Operation not permitted\" or can't connect, that's why: say so instead of working around it.";
 
 /** Splits a byte stream into LF-terminated records (an optional CR before the LF is dropped). */
 export function lineSplitter(onLine) {
@@ -262,25 +312,27 @@ export class AgentRunner {
    * @param {string} chatId
    * @param {{ folder: string, model: { baseUrl: string, apiKey?: string, model: string, contextWindow?: number },
    *   instructions?: string, sessionFile?: string, mode?: "ask" | "edits" | "all",
-   *   allowed?: ("edits" | "bash")[] }} options
+   *   allowed?: ("edits" | "bash")[], network?: boolean, sandbox?: boolean }} options
    */
-  start(chatId, { folder, model, instructions, sessionFile, mode = "ask", allowed = [] }) {
+  start(chatId, { folder, model, instructions, sessionFile, mode = "ask", allowed = [], network = false, sandbox = process.platform === "darwin" }) {
     if (this.agents.has(chatId)) this.stop(chatId);
     fs.mkdirSync(this.sessionDir, { recursive: true, mode: 0o700 });
-    writeModelsConfig(this.agentDir, model);
+    const use = writeModelsConfig(this.agentDir, model);
+    setNetwork(this.agentDir, chatId, network);
     const args = ["--mode", "rpc", "--no-extensions", "--no-approve", "--no-skills", "--no-prompt-templates", "--no-mcp", "--offline"];
     if (this.gateSource) {
       const gate = path.join(this.agentDir, "chat-gate.ts");
       fs.writeFileSync(gate, this.gateSource);
       args.push("--extension", gate);
     }
-    args.push("--provider", "chat", "--model", model.model, "--session-dir", this.sessionDir);
+    args.push("--provider", use.provider, "--model", use.model, "--session-dir", this.sessionDir);
     if (sessionFile && isInside(this.sessionDir, sessionFile) && fs.existsSync(sessionFile)) args.push("--session", sessionFile);
-    if (instructions?.trim()) {
+    const told = [instructions?.trim(), this.gateSource && sandbox ? SANDBOX_NOTE : ""].filter(Boolean).join("\n\n");
+    if (told) {
       const dir = path.join(this.agentDir, "instructions");
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `${chatId}.md`);
-      fs.writeFileSync(file, instructions);
+      fs.writeFileSync(file, told);
       args.push("--append-system-prompt", file);
     }
 
@@ -298,6 +350,9 @@ export class AgentRunner {
         CHAT_GATE_ROOT: folder,
         CHAT_GATE_MODE: mode,
         CHAT_GATE_ALLOWED: allowed.filter((k) => k === "edits" || k === "bash").join(","),
+        CHAT_GATE_SANDBOX: sandbox ? "1" : "0",
+        CHAT_GATE_NET_FILE: networkFile(this.agentDir, chatId),
+        CHAT_GATE_PRIVATE: this.agentDir,
         ELECTRON_RUN_AS_NODE: "",
       },
     });
