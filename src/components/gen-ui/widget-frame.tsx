@@ -8,7 +8,7 @@ export function WidgetSkeleton({ label }: { label: string }) {
           <span key={i} className="h-3.5 animate-pulse rounded bg-muted" style={{ width: w }} />
         ))}
       </div>
-      <div className="h-28 animate-pulse rounded-[10px] bg-muted/60" />
+      <div className="h-28 animate-pulse rounded-xl bg-well shadow-[inset_0_0_0_1px_var(--well-line)]" />
       <span className="h-3 w-2/3 animate-pulse rounded bg-muted" />
     </div>
   );
@@ -22,7 +22,7 @@ export function RawWidget({ name, value }: { name: string; value: unknown }) {
   return (
     <details className="my-2 text-sm text-muted-foreground">
       <summary className="cursor-pointer select-none">{name}</summary>
-      <pre className="mt-2 overflow-x-auto rounded-lg bg-muted/40 p-3 text-xs">{JSON.stringify(value, null, 2)}</pre>
+      <pre className="mt-2 overflow-x-auto rounded-xl bg-well p-3 text-xs shadow-[inset_0_0_0_1px_var(--well-line)]">{JSON.stringify(value, null, 2)}</pre>
     </details>
   );
 }
