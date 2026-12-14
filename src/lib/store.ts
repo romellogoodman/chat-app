@@ -221,6 +221,10 @@ export const actions = {
     if (patch.baseUrl && !patch.provider) patch = { ...patch, provider: inferProvider(patch.baseUrl) };
     set({ settings: { ...getState().settings, ...patch } });
   },
+  /** Puts back settings as they were (Settings' Undo), fields missing then included. */
+  restoreSettings(settings: Settings) {
+    set({ settings });
+  },
   upsertChat(chat: Chat) {
     const chats = getState().chats.filter((c) => c.id !== chat.id);
     set({ chats: [chat, ...chats].sort((a, b) => b.updatedAt - a.updatedAt) });
