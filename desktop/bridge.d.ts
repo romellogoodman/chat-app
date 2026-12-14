@@ -19,6 +19,12 @@ export interface ModelServer {
   baseUrl: string;
 }
 
+/** One pick from the attach dialog. */
+export type PickedAttachment =
+  | { kind: "file"; name: string; size: number; bytes: Uint8Array }
+  | { kind: "folder"; name: string; path: string; entries: string[]; more: number }
+  | { kind: "refused"; name: string; reason: string };
+
 export interface UpdateCheck {
   state: "none-configured" | "up-to-date" | "available" | "error";
   /** The feed's version when "available"; the running version when "up-to-date". */
@@ -43,6 +49,10 @@ export interface ChatAppDesktop {
   // 2 · Files
   /** The real path of a dropped or picked File ("" if it has none, e.g. made in the page). */
   getPathForFile?(file: File): string;
+  /** macOS's open dialog for files and folders together; [] when cancelled. Files (up to 20 MB)
+   *  come back with their bytes, folders with their path and top-level names (up to 200; dirs end
+   *  in "/"). */
+  pickAttachments?(): Promise<PickedAttachment[]>;
 
   // 4 · Secrets, encrypted with a key in the macOS Keychain. Names: [A-Za-z0-9._:-]{1,128}.
   getSecret?(name: string): Promise<string | null>;

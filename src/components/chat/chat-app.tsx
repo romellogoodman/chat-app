@@ -11,6 +11,8 @@ import {
   type Chat,
   type Message,
 } from "@/lib/types";
+import { toChatMessage, type ChatMessage } from "@/lib/attachments";
+import { AttachButton, DraftAttachments, useAttachments } from "./attachments";
 import { Composer, type ComposerStatus } from "./composer";
 import { preloadMarkdown } from "./message";
 import { ModelPicker } from "./model-picker";
@@ -40,6 +42,9 @@ export function ChatApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [proxy, setProxy] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  const attach = useAttachments();
+  // A file dragged over the conversation: the panel shows where it will land.
+  const [dragging, setDragging] = useState(false);
 
   const chat = chats.find((c) => c.id === activeId) ?? null;
 
@@ -67,9 +72,9 @@ export function ChatApp() {
     const { settings } = getState();
     const current = getState().chats.find((c) => c.id === chatId);
     if (!current) return;
-    const history = current.messages
+    const history: ChatMessage[] = current.messages
       .filter((m) => !m.error || m.content)
-      .map((m) => ({ role: m.role, content: m.content }));
+      .map(toChatMessage);
     if (settings.systemPrompt.trim())
       history.unshift({
         role: "system",
@@ -160,7 +165,8 @@ export function ChatApp() {
 
   const send = () => {
     const text = input.trim();
-    if (!text || runningId) return false;
+    const attachments = attach.items;
+    if ((!text && !attachments.length) || runningId) return false;
     if (needsModel(settings) && !settings.model) {
       setSendError("Choose a model first, from the menu under the message box.");
       return false;
@@ -171,13 +177,14 @@ export function ChatApp() {
       id: uid(),
       role: "user",
       content: text,
+      ...(attachments.length && { attachments }),
       createdAt: now,
     };
     let id = activeId;
     if (!chat) {
       const created: Chat = {
         id: uid(),
-        title: titleFrom(text),
+        title: titleFrom(text || attachments.map((a) => a.name).join(", ")),
         messages: [message],
         createdAt: now,
         updatedAt: now,
@@ -193,6 +200,7 @@ export function ChatApp() {
       });
     }
     setInput("");
+    attach.clear();
     respond(id!);
     return true;
   };
@@ -268,17 +276,38 @@ export function ChatApp() {
         onStop={stop}
         status={status}
         placeholder={chat ? "Reply…" : "Write a message"}
+        attachments={
+          <DraftAttachments items={attach.items} onRemove={attach.remove} />
+        }
+        hasAttachments={attach.items.length > 0}
+        onPaste={(e) => {
+          const files = [...e.clipboardData.files];
+          if (!files.length) return;
+          e.preventDefault();
+          void attach.addFiles(files);
+        }}
         trayStart={
+          <>
+          <AttachButton
+            onFiles={attach.addFiles}
+            onPickDesktop={attach.pickDesktop}
+          />
           <ModelPicker
             settings={settings}
             onOpenSettings={() => setSettingsOpen(true)}
           />
+          </>
         }
       />
       {/* The start screen already says this under the box. */}
       {sendError && chat && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">
           {sendError}
+        </p>
+      )}
+      {attach.error && (
+        <p role="alert" className="mt-2 px-1 text-sm text-destructive">
+          {attach.error}
         </p>
       )}
     </>
@@ -320,7 +349,30 @@ export function ChatApp() {
           </>
         )}
 
-        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border bg-background">
+        <main
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] border bg-background"
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            if (!dragging) setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setDragging(false);
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setDragging(false);
+            void attach.addDrop(e.dataTransfer);
+          }}
+        >
+          {dragging && (
+            <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-lg border border-dashed border-foreground/20 bg-muted/80 text-sm text-muted-foreground">
+              Drop to attach
+            </div>
+          )}
         {/* No chat is open on first render, so the server can paint the start screen; only the
             server hint waits for stored settings. */}
         {!chat ? (

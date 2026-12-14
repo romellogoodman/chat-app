@@ -3,9 +3,9 @@
 // onDelta(text, kind) calls it gets from OpenAI-compatible servers.
 import Anthropic from "@anthropic-ai/sdk";
 import { BetaMessageStream } from "@anthropic-ai/sdk/lib/BetaMessageStream";
+import { splitDataUrl, type ChatMessage } from "./attachments";
 import type { ModelInfo } from "./openai";
 
-type ChatMessage = { role: string; content: string };
 type StreamParams = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
 
 /** Models that take server-side refusal fallbacks: on a policy decline the API re-runs the turn on
@@ -39,8 +39,8 @@ export function chatParams(model: string, messages: ChatMessage[]): StreamParams
     max_tokens: 64000,
     stream: true,
     messages: messages
-      .filter((m) => (m.role === "user" || m.role === "assistant") && m.content.trim())
-      .map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+      .filter((m) => (m.role === "user" || m.role === "assistant") && (m.content.trim() || m.images?.length))
+      .map((m) => ({ role: m.role as "user" | "assistant", content: anthropicContent(m) })),
   };
   if (system) params.system = system;
   if (adaptiveThinking(model)) params.thinking = { type: "adaptive", display: "summarized" };
@@ -49,6 +49,22 @@ export function chatParams(model: string, messages: ChatMessage[]): StreamParams
     params.fallbacks = "default";
   }
   return params;
+}
+
+type ImageType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/** Text alone, or image blocks (base64, from the attachments' data URLs) and then the text. */
+function anthropicContent(m: ChatMessage): string | Anthropic.Beta.BetaContentBlockParam[] {
+  const images = (m.images ?? []).map(splitDataUrl).filter((d) => d && IMAGE_TYPES.includes(d.mime));
+  if (!images.length) return m.content;
+  return [
+    ...images.map((d) => ({
+      type: "image" as const,
+      source: { type: "base64" as const, media_type: d!.mime as ImageType, data: d!.data },
+    })),
+    ...(m.content.trim() ? [{ type: "text" as const, text: m.content }] : []),
+  ];
 }
 
 export function anthropicClient(apiKey: string | undefined, browser: boolean) {

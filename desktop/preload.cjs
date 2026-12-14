@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   setBadge: (text) => send("set-badge", text == null ? null : String(text)),
 
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  pickAttachments: () => invoke("pick-attachments"),
 
   getSecret: (name) => invoke("get-secret", String(name)),
   setSecret: (name, value) => invoke("set-secret", String(name), value == null ? null : String(value)),

@@ -51,8 +51,14 @@ function persist() {
   // Streaming updates arrive many times a second; write at most every 300ms.
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats));
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    try {
+      localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats));
+    } catch (e) {
+      // Pictures fill localStorage fastest (about 5 MB per site): keep the chats in this tab and
+      // say so, rather than lose the settings write too.
+      console.warn("Couldn't save chats (storage full?)", e);
+    }
   }, 300);
 }
 
