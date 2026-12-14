@@ -6,7 +6,8 @@
 
 @theme inline {
   --color-background: var(--background);
-  --color-tray: var(--tray);
+  --color-faint: var(--faint);
+  --color-well: var(--well);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
@@ -50,41 +51,50 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  /* The window behind the panels (sidebar, thread): a touch darker than they are. */
-  --tray: oklch(0.96 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  /* "A · Claude, in ChatGPT grey": three surfaces, told apart by fill alone. The sidebar is one
+     step below the page (the thread), and the composer, the user's bubble and popovers are one
+     step above it. */
+  --background: #ffffff;
+  --foreground: #0d0d0d;
+  --card: #ffffff;
+  --card-foreground: #0d0d0d;
+  --popover: #ffffff;
+  --popover-foreground: #0d0d0d;
+  --primary: #0d0d0d;
+  --primary-foreground: #ffffff;
+  --secondary: #f3f3f3;
+  --secondary-foreground: #0d0d0d;
+  --muted: #f3f3f3;
+  --muted-foreground: #5d5d5d;
+  /* Tertiary text: placeholders, group labels, metadata, quiet icons. */
+  --faint: #8f8f8f;
+  --accent: #ececec;
+  --accent-foreground: #0d0d0d;
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: #e5e5e5;
+  --input: #dedede;
+  --ring: #b4b4b4;
+  /* The raised card's edge and lift (light: a white card needs a ring; dark: the fill does it). */
+  --raise-line: rgb(0 0 0 / 0.08);
+  --lift: rgb(0 0 0 / 0.05);
+  /* Code blocks and widget wells: the sidebar's step, with a faint inset line. */
+  --well: #f9f9f9;
+  --well-line: rgb(0 0 0 / 0.05);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --code-comment: var(--muted-foreground);
+  --sidebar: #f9f9f9;
+  --sidebar-foreground: #0d0d0d;
+  --sidebar-primary: #0d0d0d;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ececec;
+  --sidebar-accent-foreground: #0d0d0d;
+  --sidebar-border: #e5e5e5;
+  --sidebar-ring: #b4b4b4;
+  --code-comment: var(--faint);
   --code-keyword: oklch(0.45 0.13 300);
   --code-string: oklch(0.47 0.09 160);
   --code-number: oklch(0.48 0.11 250);
@@ -92,38 +102,43 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --tray: oklch(0.105 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: #212121;
+  --foreground: #ececec;
+  --card: #303030;
+  --card-foreground: #ececec;
+  --popover: #303030;
+  --popover-foreground: #ececec;
+  --primary: #ececec;
+  --primary-foreground: #0d0d0d;
+  --secondary: #303030;
+  --secondary-foreground: #ececec;
+  --muted: #303030;
+  --muted-foreground: #afafaf;
+  --faint: #8f8f8f;
+  /* Hover inside popovers, which sit on the raised step. */
+  --accent: #3c3c3c;
+  --accent-foreground: #ececec;
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: rgb(255 255 255 / 0.1);
+  --input: rgb(255 255 255 / 0.14);
+  --ring: #6b6b6b;
+  --raise-line: rgb(255 255 255 / 0.05);
+  --lift: rgb(0 0 0 / 0.25);
+  --well: #181818;
+  --well-line: rgb(255 255 255 / 0.06);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.922 0 0);
-  --sidebar-primary-foreground: oklch(0.205 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: #181818;
+  --sidebar-foreground: #ececec;
+  --sidebar-primary: #ececec;
+  --sidebar-primary-foreground: #0d0d0d;
+  --sidebar-accent: #2a2a2a;
+  --sidebar-accent-foreground: #ececec;
+  --sidebar-border: rgb(255 255 255 / 0.1);
+  --sidebar-ring: #6b6b6b;
   --code-keyword: oklch(0.78 0.1 300);
   --code-string: oklch(0.8 0.08 160);
   --code-number: oklch(0.79 0.08 250);
@@ -135,25 +150,26 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-tray text-foreground;
+    @apply bg-background text-foreground;
   }
   html {
     @apply font-sans;
   }
 }
-/* Desktop app: the page is the title bar. */
+/* Desktop app: the page is the title bar. The traffic lights sit at the left of the 52px top row
+   (the sidebar's, or the title row's while the sidebar is closed), so that row leaves them room. */
 .drag { -webkit-app-region: drag; }
 .drag button, .drag a, .drag input, .no-drag { -webkit-app-region: no-drag; }
-html[data-desktop] .desktop-inset { padding-left: 80px; }
+html[data-desktop] .desktop-inset { padding-left: 84px; }
 
 /* Assistant replies. */
-.prose-chat { line-height: 1.75; overflow-wrap: anywhere; }
+.prose-chat { font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; }
 .prose-chat > :first-child { margin-top: 0; }
 .prose-chat > :last-child { margin-bottom: 0; }
 .prose-chat p, .prose-chat ul, .prose-chat ol, .prose-chat blockquote, .prose-chat table { margin: 0.75em 0; }
-.prose-chat ul { list-style: disc; padding-left: 1.5em; }
-.prose-chat ol { list-style: decimal; padding-left: 1.5em; }
-.prose-chat li { margin: 0.25em 0; }
+.prose-chat ul { list-style: disc; padding-left: 1.3em; }
+.prose-chat ol { list-style: decimal; padding-left: 1.3em; }
+.prose-chat li { margin: 0.2em 0; }
 .prose-chat li > p { margin: 0; }
 .prose-chat h1, .prose-chat h2, .prose-chat h3, .prose-chat h4 { font-weight: 600; line-height: 1.3; margin: 1.4em 0 0.5em; }
 .prose-chat h1 { font-size: 1.5em; }
