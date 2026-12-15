@@ -30,7 +30,7 @@ import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from
 import { Composer, type ComposerStatus } from "./composer";
 import { FindBar } from "./find-bar";
 import { preloadMarkdown } from "./message";
-import { ModelPicker } from "./model-picker";
+import { defaultModel, ModelPicker } from "./model-picker";
 import { ProjectForm } from "./project-form";
 import { ProjectMark } from "./project-mark";
 import { ProjectsPage } from "./projects-page";
@@ -132,6 +132,22 @@ export function ChatApp() {
     if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
     else setTimeout(preloadMarkdown, 1000);
   }, []);
+
+  // No model chosen on a server that needs a name (Ollama): use the one it has loaded.
+  const unchosen = loaded && needsModel(settings) && !settings.model && providerInfo(settings.provider).local;
+  useEffect(() => {
+    if (!unchosen) return;
+    let live = true;
+    const asked = getState().settings;
+    void defaultModel(asked).then((model) => {
+      const now = getState().settings;
+      if (live && model && !now.model && now.provider === asked.provider && now.baseUrl === asked.baseUrl)
+        actions.setSettings({ model });
+    });
+    return () => {
+      live = false;
+    };
+  }, [unchosen, settings.provider, settings.baseUrl]);
 
   // Desktop: replies that finished while no window of ours was focused, shown on the Dock icon.
   // The app clears the badge itself when a window comes forward; the count restarts then too.

@@ -38,6 +38,18 @@ function recentModels(chats: Chat[], count: number) {
   return out;
 }
 
+/** The model to use when none is chosen and the server needs a name (Ollama): one already in
+ *  memory, the most recently used of them if several; with none loaded, the last one used that
+ *  the server still has. Null when the server can't be asked or has nothing to offer. */
+export async function defaultModel(settings: Settings): Promise<string | null> {
+  const models = chatModels(await listModels(settings).catch(() => []));
+  if (!models.length) return null;
+  const recent = recentModels(getState().chats, 20);
+  const loaded = models.filter((m) => m.loaded).map((m) => m.id);
+  const ids = loaded.length ? loaded : models.map((m) => m.id);
+  return recent.find((id) => ids.includes(id)) ?? (loaded.length ? loaded[0] : null);
+}
+
 /**
  * The composer's model menu: a search field over the server's chat models (embedding models left
  * out), the ones used lately first. Type to filter, arrows and Return to pick.
@@ -78,18 +90,24 @@ export function ModelPicker({
     if (!models) return [];
     const options = models.map((m) => ({ value: m.id, label: m.name ?? m.id }));
     const byId = new Map(options.map((o) => [o.value, o]));
+    // In the server's memory now, so they answer without a wait.
+    const loaded = models.filter((m) => m.loaded).map((m) => byId.get(m.id)!);
     const recents = recent
       .map((id) => byId.get(id))
-      .filter((o): o is Option => !!o)
+      .filter((o): o is Option => !!o && !loaded.includes(o))
       .slice(0, RECENT_COUNT);
     // Only worth a group when the list is long enough to search.
     const showRecent = recents.length > 0 && options.length > RECENT_COUNT + 2;
-    const rest = showRecent ? options.filter((o) => !recents.includes(o)) : options;
-    const all = optional ? [LOADED, ...rest] : rest;
+    const grouped = loaded.length > 0 || showRecent;
+    const rest = options.filter((o) => !loaded.includes(o) && !(showRecent && recents.includes(o)));
+    // "Loaded model" (whichever the server has) sits with the loaded ones when they're known.
+    const auto = optional ? [LOADED] : [];
+    const all = loaded.length ? rest : [...auto, ...rest];
     const provider = providerInfo(settings.provider).name;
     return [
+      ...(loaded.length ? [{ label: "Loaded", items: [...auto, ...loaded] }] : []),
       ...(showRecent ? [{ label: "Recent", items: recents }] : []),
-      ...(all.length ? [{ label: showRecent ? "All models" : provider, items: all }] : []),
+      ...(all.length ? [{ label: grouped ? "All models" : provider, items: all }] : []),
     ];
   }, [models, recent, optional, settings.provider]);
 

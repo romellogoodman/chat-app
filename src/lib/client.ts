@@ -3,7 +3,7 @@
 import { anthropicChat, anthropicModels } from "./anthropic";
 import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type UIMessage } from "ai";
 import { genUITools, JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
-import { authHeaders, errorText, joinUrl, parseModels, type ModelInfo } from "./openai";
+import { authHeaders, errorText, joinUrl, parseModels, withLoaded, type ModelInfo } from "./openai";
 import type { ChatMessage } from "./attachments";
 import { chatModel, modelMessages } from "./model";
 import { isToolPart } from "./gen-ui/parts";
@@ -34,7 +34,7 @@ export async function listModels(settings: Settings): Promise<ModelInfo[]> {
     const res = await fetch("/api/models", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseUrl: settings.baseUrl, apiKey: settings.apiKey }),
+      body: JSON.stringify({ baseUrl: settings.baseUrl, apiKey: settings.apiKey, provider: settings.provider }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error || res.statusText);
@@ -42,7 +42,7 @@ export async function listModels(settings: Settings): Promise<ModelInfo[]> {
   }
   const res = await fetch(joinUrl(settings.baseUrl, "/models"), { headers: authHeaders(settings.apiKey) });
   if (!res.ok) throw new Error(await errorText(res));
-  return parseModels(await res.json());
+  return withLoaded(parseModels(await res.json()), settings.provider, settings.baseUrl);
 }
 
 /** What a reply holds so far: its whole text and thinking, not just the newest piece, and its parts
