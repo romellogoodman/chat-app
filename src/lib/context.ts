@@ -89,6 +89,9 @@ export type ContextItem = {
   status: "sent" | "listed" | "left";
   /** Tokens its text took (sent) or would take (estimated from its size otherwise). */
   tokens: number;
+  /** A pinned file whose text couldn't be read now (moved, deleted, no longer text): left out for
+   *  that reason, not for want of room. */
+  unreadable?: true;
 };
 
 export type ContextPlan = {
@@ -139,12 +142,14 @@ export async function planContext({
 
   const sent: string[] = [];
   const left: string[] = [];
+  const unreadable = new Set<string>();
   const pinned = sources.filter((s) => s.pinned).sort((a, b) => a.size - b.size);
   const blocks: string[] = [];
   for (const source of pinned) {
     const text = await source.load();
     if (text === null) {
       left.push(source.name);
+      unreadable.add(source.name);
       continue;
     }
     const cut = text.length > FILE_CAP_CHARS;
@@ -196,6 +201,7 @@ export async function planContext({
     pinned: s.pinned,
     status: sentTokens.has(s.name) ? "sent" : listedNames.has(s.name) ? "listed" : "left",
     tokens: sentTokens.get(s.name) ?? Math.ceil(s.size / 4),
+    ...(unreadable.has(s.name) && { unreadable: true as const }),
   }));
   return {
     items,
