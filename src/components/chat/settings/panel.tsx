@@ -551,13 +551,16 @@ function modelRows({
     {
       id: "context",
       label: "Context length",
-      hint: `For ${modelName}: how much of a chat and its project's files go with each message. Match what the model was loaded with.`,
-      keywords: "tokens window size trim",
+      hint: `For ${modelName}: how much fits in one message to the model. Chat reads it from the server when the server says; choose one here to override. A chat that outgrows it has its oldest messages summarized.`,
+      keywords: "tokens window size trim compact summarize",
       control: (
         <Select
           label="Context length"
           value={String(contextLength(settings))}
-          choices={CONTEXT_CHOICES.map((n) => ({ value: String(n), label: `${shortTokens(n)} tokens` }))}
+          // The server's own figure may be none of the round choices (200,000, say): list it too.
+          choices={[...new Set([...CONTEXT_CHOICES, contextLength(settings)])]
+            .sort((a, b) => a - b)
+            .map((n) => ({ value: String(n), label: `${shortTokens(n)} tokens` }))}
           onChange={(v) =>
             change(
               { contextLengths: { ...settings.contextLengths, [settings.model || "*"]: Number(v) } },
