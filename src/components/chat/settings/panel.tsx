@@ -441,7 +441,7 @@ function modelRows({
       id: "provider",
       label: "Provider",
       hint: "Where replies come from. Each keeps its own address, key and model.",
-      keywords: "ollama lm studio llama.cpp openai anthropic claude custom server",
+      keywords: "ollama lm studio llama.cpp openai openrouter anthropic claude custom server",
       control: (
         <Select<Provider>
           label="Provider"
@@ -449,7 +449,13 @@ function modelRows({
           choices={PROVIDERS.map((p) => ({
             value: p.id,
             label: p.name,
-            detail: p.local ? "On this computer" : p.id === "custom" ? "Any OpenAI-compatible server" : undefined,
+            detail: p.local
+              ? "On this computer"
+              : p.id === "openrouter"
+                ? "Many companies' models, one key"
+                : p.id === "custom"
+                  ? "Any OpenAI-compatible server"
+                  : undefined,
           }))}
           onChange={chooseProvider}
         />
@@ -495,7 +501,7 @@ function modelRows({
           type="password"
           value={settings.apiKey}
           onChange={(e) => change({ apiKey: e.target.value }, "API key changed")}
-          placeholder={settings.provider === "anthropic" ? "sk-ant-…" : settings.provider === "openai" ? "sk-…" : "Optional"}
+          placeholder={settings.provider === "anthropic" ? "sk-ant-…" : settings.provider === "openai" ? "sk-…" : settings.provider === "openrouter" ? "sk-or-…" : "Optional"}
           autoComplete="off"
           className={cn(field, "w-64 max-w-full")}
         />

@@ -161,9 +161,9 @@ export type Project = {
  *  "browser": the page calls the model server directly (the hosted site, which can't reach your machine). */
 export type Connection = "auto" | "server" | "browser";
 
-/** Which kind of server the app talks to. Local ones and OpenAI speak the OpenAI API at a known
- *  address; Anthropic goes through its own SDK; Custom is any other OpenAI-compatible URL. */
-export type Provider = "ollama" | "lmstudio" | "llamacpp" | "openai" | "anthropic" | "custom";
+/** Which kind of server the app talks to. Local ones, OpenAI and OpenRouter (one key, many
+ *  companies' models) speak the OpenAI API at a known address; Anthropic goes through its own SDK; Custom is any other OpenAI-compatible URL. */
+export type Provider = "ollama" | "lmstudio" | "llamacpp" | "openai" | "openrouter" | "anthropic" | "custom";
 
 export type ProviderInfo = {
   id: Provider;
@@ -182,6 +182,7 @@ export const PROVIDERS: ProviderInfo[] = [
   { id: "lmstudio", name: "LM Studio", baseUrl: "http://localhost:1234/v1", local: true, apiKey: false, model: "optional" },
   { id: "llamacpp", name: "llama.cpp", baseUrl: "http://localhost:8080/v1", local: true, apiKey: false, model: "optional" },
   { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", local: false, apiKey: true, model: "required" },
+  { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", local: false, apiKey: true, model: "required" },
   { id: "anthropic", name: "Anthropic", baseUrl: "https://api.anthropic.com", local: false, apiKey: true, model: "required" },
   { id: "custom", name: "Custom", baseUrl: "", local: false, apiKey: true, model: "required" },
 ];
@@ -204,6 +205,7 @@ export function inferProvider(baseUrl: string): Provider {
     return "custom";
   }
   if (url.hostname === "api.openai.com") return "openai";
+  if (url.hostname === "openrouter.ai") return "openrouter";
   if (url.hostname === "api.anthropic.com") return "anthropic";
   if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
     const local = PROVIDERS.find((p) => p.local && new URL(p.baseUrl).port === url.port);
