@@ -251,10 +251,14 @@ function on(channel, handler) {
   });
 }
 
+// A request the app won't take (from a window it doesn't know, or not in the form it expects).
+// It can reach the screen, so it is a sentence a person can act on.
+const NOT_ALLOWED = "Chat couldn't do that: the request wasn't in a form it accepts. Reload the window and try again.";
+
 function handle(channel, handler) {
   ipcMain.handle(`chat:${channel}`, (event, ...args) => {
     const win = senderWindow(event);
-    if (!win) throw new Error("Not allowed.");
+    if (!win) throw new Error(NOT_ALLOWED);
     return handler(win, ...args);
   });
 }
@@ -400,7 +404,7 @@ handle("pick-attachments", async (win) => {
 // name and the text; where it goes is whatever the person picks in the dialog.
 const CHATS_FILE_MAX_BYTES = 200 * 1024 * 1024;
 handle("save-file", async (win, name, text) => {
-  if (typeof name !== "string" || typeof text !== "string") throw new Error("Not allowed.");
+  if (typeof name !== "string" || typeof text !== "string") throw new Error(NOT_ALLOWED);
   const base = path.basename(name).slice(-200);
   const ext = path.extname(base).toLowerCase();
   if (ext !== ".json" && ext !== ".md") throw new Error("Only .json and .md files.");
@@ -474,7 +478,7 @@ handle("quick-entry-shortcut", () => quickEntryShortcut());
 // text as a chat:// prompt link), and files dropped on the Dock icon or opened with Chat.
 handle("finder-services", () => servicesInstalled(APP_ID));
 handle("set-finder-services", async (_win, on) => {
-  if (!isBool(on)) throw new Error("Not allowed.");
+  if (!isBool(on)) throw new Error(NOT_ALLOWED);
   await (on ? installServices(APP_ID) : removeServices(APP_ID));
   return servicesInstalled(APP_ID);
 });
@@ -558,11 +562,11 @@ async function checkForUpdatesFromMenu() {
 // 14 · Project folders: picked in the open dialog, remembered in userData/projects.json (the page
 // names a project, never a path), and read only inside the folder.
 function projectFolder(projectId) {
-  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error("Not allowed.");
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error(NOT_ALLOWED);
   return folderFor(projectId);
 }
 handle("pick-project-folder", async (win, projectId) => {
-  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error("Not allowed.");
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error(NOT_ALLOWED);
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     title: "Choose the project's folder",
     buttonLabel: "Choose",
