@@ -402,19 +402,14 @@ function modelRows({
     );
   };
 
-  const browser = !proxy || settings.connection === "browser";
   const corsAdvice =
     settings.provider === "ollama"
       ? " Ollama answers this page only when started with OLLAMA_ORIGINS set to this site."
       : info.local
         ? ` Turn on CORS in ${info.name}'s server settings.`
         : "";
-  const modelError = models.error && (
-    <>
-      {models.error}
-      {browser && corsAdvice}
-    </>
-  );
+  // Already in plain words, with what to allow when the browser was refused (src/lib/messages.ts).
+  const modelError = models.error;
 
   const ids = models.list?.map((m) => m.id) ?? [];
   const choices = [

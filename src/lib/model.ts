@@ -6,6 +6,8 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { AssistantModelMessage, ModelMessage } from "ai";
 import type { ChatMessage } from "./attachments";
 import { isToolPart, pageToolText, shownText, toolName } from "./gen-ui/parts";
+import { APP_SERVER_DOWN, cantReach, serverError } from "./messages";
+import { errorText } from "./openai";
 import type { Message, Settings } from "./types";
 
 /** A fetch for the provider: drops an empty model id (LM Studio and llama.cpp then answer with the
@@ -23,20 +25,27 @@ function modelFetch(settings: Settings, server: boolean): typeof fetch {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ baseUrl: settings.baseUrl, apiKey: settings.apiKey, body }),
         signal: init?.signal,
+      }).catch((e) => {
+        if ((e as Error).name === "AbortError") throw e;
+        throw new Error(APP_SERVER_DOWN);
       });
       if (res.ok) return res;
-      // The proxy answers { error: "…" }; the provider reads errors as { error: { message } }.
+      // The proxy answers { error: "…" }, already in plain words; the provider reads errors as
+      // { error: { message } }.
       const json = await res.json().catch(() => ({}));
-      return Response.json({ error: { message: json.error || res.statusText } }, { status: res.status });
+      const message = json.error || serverError(res.status, "", "Chat's own server");
+      return Response.json({ error: { message } }, { status: res.status });
     }
+    let res: Response;
     try {
-      return await fetch(input, { ...init, body: body ? JSON.stringify(body) : init?.body });
+      res = await fetch(input, { ...init, body: body ? JSON.stringify(body) : init?.body });
     } catch (e) {
       if ((e as Error).name === "AbortError") throw e;
-      throw new Error(
-        `Couldn't reach ${settings.baseUrl} from the browser. If it's a local server, allow this site's origin (Ollama: OLLAMA_ORIGINS; LM Studio: enable CORS).`,
-      );
+      throw new Error(cantReach(settings.baseUrl, "browser", settings.provider));
     }
+    if (res.ok) return res;
+    // The same plain words the proxy would give (src/lib/openai.ts).
+    return Response.json({ error: { message: await errorText(res) } }, { status: res.status });
   };
 }
 

@@ -151,7 +151,11 @@ export function ModelPicker({
               />
             </div>
             {models === null && <div className="px-3.5 py-2 text-sm text-muted-foreground">Loading…</div>}
-            {error && <div className="px-3.5 py-2 text-sm break-words text-destructive">{error}</div>}
+            {error && (
+              <div role="alert" className="px-3.5 py-2 text-sm break-words text-destructive">
+                {error}
+              </div>
+            )}
             {models?.length === 0 && !error && (
               <div className="px-3.5 py-2 text-sm text-muted-foreground">No chat models found on this server.</div>
             )}
