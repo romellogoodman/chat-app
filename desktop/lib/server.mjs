@@ -44,6 +44,16 @@ async function portTaken() {
 
 let own = null;
 
+// The Node to run the server with. Run as Node, the app's main binary still lives in the app bundle,
+// so macOS counts it as a second app and gives it a Dock icon ("exec"). The bundled helper app is
+// marked LSUIElement, so the same Electron run as Node there stays out of the Dock.
+function nodeBinary() {
+  if (process.platform !== "darwin") return process.execPath;
+  const name = path.basename(process.execPath);
+  const helper = path.join(path.dirname(process.execPath), "..", "Frameworks", `${name} Helper.app`, "Contents", "MacOS", `${name} Helper`);
+  return fs.existsSync(helper) ? helper : process.execPath;
+}
+
 export async function ensureServer() {
   if (await probe()) return { started: false };
   if (await portTaken()) throw new Error(`Something other than chat-app is using port ${PORT}.`);
@@ -53,7 +63,7 @@ export async function ensureServer() {
   const next = createRequire(path.join(ROOT, "package.json")).resolve("next/dist/bin/next");
   fs.mkdirSync(path.dirname(LOG), { recursive: true });
   const log = fs.openSync(LOG, "w");
-  own = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", String(PORT)], {
+  own = spawn(nodeBinary(), [next, "start", "-H", "127.0.0.1", "-p", String(PORT)], {
     cwd: ROOT,
     detached: true, // its own process group, so quitting stops it and its children together
     stdio: ["ignore", log, log],
