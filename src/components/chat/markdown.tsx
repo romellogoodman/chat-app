@@ -3,10 +3,10 @@ import { memo, use, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, X } from "lucide-react";
 import remend from "remend";
 import { LONG_BLOCK_LINES, openFenceLine, splitBlocks } from "@/lib/markdown-blocks";
-import { cn } from "@/lib/utils";
+import { cn, copyText } from "@/lib/utils";
 import { UiFence } from "@/components/gen-ui/ui-fence";
 import { WidgetHostContext } from "@/components/gen-ui/context";
 import { BlockChip } from "./text-panel";
@@ -34,7 +34,8 @@ function CodeBlock({
   /** The fence hasn't closed yet: no highlighting and no copy until it does. */
   incomplete?: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
+  // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const lang = /language-([\w-]+)/.exec(className || "")?.[1];
@@ -42,10 +43,11 @@ function CodeBlock({
   const inReply = use(WidgetHostContext);
   const long = Boolean(inReply) && code.split("\n").length > LONG_BLOCK_LINES;
   const copy = () => {
-    void navigator.clipboard.writeText(code.replace(/\n$/, ""));
-    setCopied(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 1500);
+    void copyText(code.replace(/\n$/, "")).then((ok) => {
+      setCopied(ok ? "yes" : "no");
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(null), ok ? 1500 : 2500);
+    });
   };
   if (long) return <BlockChip code={code} lang={lang} incomplete={incomplete} />;
   return (
@@ -65,15 +67,20 @@ function CodeBlock({
         {!incomplete && (
           <button
             onClick={copy}
-            aria-label={copied ? "Copied" : "Copy code"}
+            aria-label={copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy code"}
+            title={copied === "no" ? "Couldn't copy" : undefined}
             className="flex size-6 items-center justify-center rounded-md outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            {copied ? (
+            {copied === "yes" ? (
               <Check className="size-3.5" />
+            ) : copied === "no" ? (
+              <X className="size-3.5" />
             ) : (
               <Copy className="size-3.5" />
             )}
-            <span className="sr-only" aria-live="polite">{copied ? "Copied" : ""}</span>
+            <span className="sr-only" aria-live="polite">
+              {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : ""}
+            </span>
           </button>
         )}
       </div>
