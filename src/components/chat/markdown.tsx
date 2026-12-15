@@ -1,13 +1,15 @@
 "use client";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, use, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { Check, Copy } from "lucide-react";
 import remend from "remend";
-import { openFenceLine, splitBlocks } from "@/lib/markdown-blocks";
+import { LONG_BLOCK_LINES, openFenceLine, splitBlocks } from "@/lib/markdown-blocks";
 import { cn } from "@/lib/utils";
 import { UiFence } from "@/components/gen-ui/ui-fence";
+import { WidgetHostContext } from "@/components/gen-ui/context";
+import { BlockChip } from "./text-panel";
 
 type HastNode = { type: string; value?: string; children?: HastNode[] };
 
@@ -36,12 +38,16 @@ function CodeBlock({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const lang = /language-([\w-]+)/.exec(className || "")?.[1];
+  // In a reply, a long block is a chip that opens beside the chat (text-panel.tsx).
+  const inReply = use(WidgetHostContext);
+  const long = Boolean(inReply) && code.split("\n").length > LONG_BLOCK_LINES;
   const copy = () => {
     void navigator.clipboard.writeText(code.replace(/\n$/, ""));
     setCopied(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 1500);
   };
+  if (long) return <BlockChip code={code} lang={lang} incomplete={incomplete} />;
   return (
     <div
       data-code

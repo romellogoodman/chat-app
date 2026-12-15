@@ -64,3 +64,36 @@ export function openFenceLine(block: string): number {
   }
   return fence ? start : -1;
 }
+
+/** A fenced code block's text and where it sits in the markdown (`start`..`end` are the body's
+ *  character offsets, its last newline left out). `open`: the fence hasn't closed yet. */
+export type CodeFence = { lang: string; body: string; start: number; end: number; open: boolean };
+
+/** The fenced code blocks of `text`, in order, the last one perhaps still being written. */
+export function codeFences(text: string): CodeFence[] {
+  const out: CodeFence[] = [];
+  let fence: string | null = null;
+  let lang = "";
+  let start = 0;
+  let at = 0;
+  for (const line of text.split("\n")) {
+    const f = FENCE.exec(line);
+    if (!fence) {
+      if (f) {
+        fence = f[1];
+        lang = line.slice(f[0].length).trim().split(/\s+/)[0] ?? "";
+        start = at + line.length + 1;
+      }
+    } else if (f && f[1][0] === fence[0] && f[1].length >= fence.length && line.trim() === f[1]) {
+      const end = Math.max(start, at - 1);
+      out.push({ lang, body: text.slice(start, end), start, end, open: false });
+      fence = null;
+    }
+    at += line.length + 1;
+  }
+  if (fence && start <= text.length) out.push({ lang, body: text.slice(start), start, end: text.length, open: true });
+  return out;
+}
+
+/** Blocks longer than this leave the chat for the side panel (src/components/chat/text-panel.tsx). */
+export const LONG_BLOCK_LINES = 15;

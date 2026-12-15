@@ -40,6 +40,7 @@ import { AgentUIContext, type AgentUI } from "./agent-reply";
 import { ChatAgentSwitch, FolderChip, ModeMenu, PreflightLine, usePreflight } from "./agent-controls";
 import { ProjectHome } from "./project-home";
 import { ReviewPane, UndoDialog } from "./review-pane";
+import { closeBlock, TextPanel, useOpenBlock } from "./text-panel";
 import { agentsAvailable, listenForAgents, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun } from "@/lib/agent";
 import { SettingsPanel, isSection, type SectionId } from "./settings/panel";
 import { Sidebar, SidebarToggle } from "./sidebar";
@@ -638,6 +639,18 @@ export function ChatApp() {
           : "ready";
 
   const reviewMessage = reviewId ? chat?.messages.find((m) => m.id === reviewId) : undefined;
+  // The right side holds one thing: a long block's text, or an agent run's changes.
+  const openBlock = useOpenBlock();
+  const blockMessage = openBlock ? chat?.messages.find((m) => m.id === openBlock.messageId) : undefined;
+  const review = (id: string | null) => {
+    if (id) closeBlock();
+    setReviewId(id);
+  };
+  const reviewRef = useRef(review);
+  useEffect(() => {
+    reviewRef.current = review;
+  });
+  useEffect(() => closeBlock, [chat?.id]);
   const agentUI = useMemo<AgentUI | null>(
     () =>
       chat?.agent
@@ -648,7 +661,7 @@ export function ChatApp() {
             mode: chat.agent.mode,
             allowed: chat.agent.allowed ?? [],
             network: chat.agent.network === true,
-            onReview: setReviewId,
+            onReview: (id: string) => reviewRef.current(id),
             onUndo: setUndoId,
           }
         : null,
@@ -1007,7 +1020,17 @@ export function ChatApp() {
         )}
       </main>
 
-      {chat && project && reviewMessage && (
+      {chat && openBlock && blockMessage && (
+        <TextPanel
+          key={`${blockMessage.id}:${openBlock.key.slice(0, 40)}`}
+          chatId={chat.id}
+          message={blockMessage}
+          blockKey={openBlock.key}
+          streaming={status === "streaming" && blockMessage.id === chat.messages.at(-1)?.id}
+          onClose={closeBlock}
+        />
+      )}
+      {chat && project && reviewMessage && !(openBlock && blockMessage) && (
         <ReviewPane
           projectId={project.id}
           message={reviewMessage}
