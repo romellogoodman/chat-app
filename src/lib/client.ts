@@ -5,6 +5,7 @@ import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type U
 import { genUITools, JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
 import { authHeaders, errorText, joinUrl, parseModels, withLoaded, type ModelInfo } from "./openai";
 import type { ChatMessage } from "./attachments";
+import { noteModelLimits } from "./context";
 import { chatModel, modelMessages } from "./model";
 import { isToolPart } from "./gen-ui/parts";
 import { actPrompt, hasWidgets, widgetTools } from "./gen-ui/bridge";
@@ -28,7 +29,15 @@ export async function viaServer(settings: Settings) {
   return hasProxy();
 }
 
+/** The server's models. Each reading also records the context lengths the server reports
+ *  (src/lib/context.ts), which stand in where the person has set none. */
 export async function listModels(settings: Settings): Promise<ModelInfo[]> {
+  const models = await readModels(settings);
+  noteModelLimits(settings, models);
+  return models;
+}
+
+async function readModels(settings: Settings): Promise<ModelInfo[]> {
   if (settings.provider === "anthropic") return anthropicModels(settings.apiKey, await viaServer(settings));
   if (await viaServer(settings)) {
     const res = await fetch("/api/models", {

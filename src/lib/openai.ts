@@ -9,8 +9,14 @@ export function authHeaders(apiKey: string): Record<string, string> {
 }
 
 /** `name` is a display name, when the server gives one (Anthropic does). `loaded`: in the server's
- *  memory now, where the server can say (LM Studio, Ollama). */
-export type ModelInfo = { id: string; name?: string; loaded?: boolean };
+ *  memory now, where the server can say (LM Studio, Ollama). `context`: the model's context
+ *  length in tokens, where the server reports one. */
+export type ModelInfo = { id: string; name?: string; loaded?: boolean; context?: number };
+
+/** A token count a server reported, or undefined if it isn't one. */
+function tokens(n: unknown): number | undefined {
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+}
 
 /** Where a local server says which models are in memory, or null if this kind doesn't. These are
  *  the servers' own APIs, beside the OpenAI one: LM Studio's /api/v0/models, Ollama's /api/ps. */
@@ -24,23 +30,37 @@ export function loadedUrl(provider: string, baseUrl: string): string | null {
   }
 }
 
-/** The ids in memory, from either server's answer. */
-export function parseLoaded(json: unknown): string[] {
-  const j = json as { data?: { id?: string; state?: string }[]; models?: { name?: string; model?: string }[] };
-  if (Array.isArray(j?.data)) return j.data.filter((m) => m.state === "loaded" && m.id).map((m) => m.id!);
-  if (Array.isArray(j?.models)) return j.models.map((m) => m.model ?? m.name ?? "").filter(Boolean);
+/** The models in memory, from either server's answer, each with the context length it was loaded
+ *  with (LM Studio's `loaded_context_length`, Ollama's `context_length`) when the server says. */
+export function parseLoaded(json: unknown): { id: string; context?: number }[] {
+  const j = json as {
+    data?: { id?: string; state?: string; loaded_context_length?: unknown }[];
+    models?: { name?: string; model?: string; context_length?: unknown }[];
+  };
+  if (Array.isArray(j?.data))
+    return j.data
+      .filter((m) => m.state === "loaded" && m.id)
+      .map((m) => ({ id: m.id!, context: tokens(m.loaded_context_length) }));
+  if (Array.isArray(j?.models))
+    return j.models
+      .map((m) => ({ id: m.model ?? m.name ?? "", context: tokens(m.context_length) }))
+      .filter((m) => m.id);
   return [];
 }
 
-/** Marks the loaded ones. Best effort: a server that doesn't answer leaves the list as it was. */
+/** Marks the loaded ones, with the context length each was loaded with. Best effort: a server that doesn't answer leaves the list as it was. */
 export async function withLoaded(models: ModelInfo[], provider: string, baseUrl: string): Promise<ModelInfo[]> {
   const url = loadedUrl(provider, baseUrl);
   if (!url) return models;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return models;
-    const loaded = new Set(parseLoaded(await res.json()));
-    return models.map((m) => (loaded.has(m.id) ? { ...m, loaded: true } : m));
+    const loaded = new Map(parseLoaded(await res.json()).map((m) => [m.id, m.context]));
+    return models.map((m) => {
+      if (!loaded.has(m.id)) return m;
+      const context = loaded.get(m.id) ?? m.context;
+      return { ...m, loaded: true, ...(context && { context }) };
+    });
   } catch {
     return models;
   }
@@ -55,7 +75,13 @@ export function parseModels(json: unknown): ModelInfo[] {
   const data = (json as { data?: unknown; models?: unknown })?.data ?? (json as { models?: unknown })?.models;
   if (!Array.isArray(data)) return [];
   return data
-    .map((m) => ({ id: String((m as { id?: string; name?: string }).id ?? (m as { name?: string }).name ?? "") }))
+    .map((m): ModelInfo => {
+      // The limit, under the names servers use: OpenRouter `context_length`, oMLX and vLLM
+      // `max_model_len`, Groq `context_window`.
+      const o = m as { id?: string; name?: string; context_length?: unknown; max_model_len?: unknown; context_window?: unknown };
+      const context = tokens(o.context_length) ?? tokens(o.max_model_len) ?? tokens(o.context_window);
+      return { id: String(o.id ?? o.name ?? ""), ...(context && { context }) };
+    })
     .filter((m) => m.id)
     .sort((a, b) => a.id.localeCompare(b.id));
 }

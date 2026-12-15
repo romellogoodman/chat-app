@@ -107,7 +107,18 @@ export type Chat = {
    *  sidebar, Search and exports; dropped when the person leaves it (src/lib/store.ts). */
   private?: boolean;
   /** Imported from another app's data export (its id is then "chatgpt-…" / "claude-…"). */
-  source?: "chatgpt" | "claude";
+  source?: "chatgpt" | "claude";  /** Plain chats that outgrew the model's context (src/lib/compact.ts). */
+  summary?: ChatSummary;
+};
+
+/** What the model gets in place of a chat's oldest messages once they no longer fit. The messages
+ *  themselves stay in the chat and on screen. */
+export type ChatSummary = {
+  /** The summary, written by the model the chat was using. */
+  text: string;
+  /** The id of the last message it covers; the messages after it are sent in full. */
+  upTo: string;
+  at: number;
 };
 
 /** How an agent chat asks before acting (chat-gate in desktop/agent/chat-gate.ts). */
