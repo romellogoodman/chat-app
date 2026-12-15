@@ -4,6 +4,7 @@ import { ArrowDown } from "lucide-react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { Chat } from "@/lib/types";
 import { MessageView } from "./message";
+import { ReplyGuard } from "./reply-guard";
 
 const note = "text-center text-xs text-faint";
 
@@ -93,15 +94,17 @@ export function Thread({
                   Making room: summarizing earlier messages…
                 </p>
               )}
-              <MessageView
-                message={m}
-                streaming={streaming && i === messages.length - 1}
-                onRetry={
-                  i === messages.length - 1 && m.role === "assistant"
-                    ? onRetry
-                    : undefined
-                }
-              />
+              <ReplyGuard>
+                <MessageView
+                  message={m}
+                  streaming={streaming && i === messages.length - 1}
+                  onRetry={
+                    i === messages.length - 1 && m.role === "assistant"
+                      ? onRetry
+                      : undefined
+                  }
+                />
+              </ReplyGuard>
               {chat.summary?.upTo === m.id && <SummaryLine text={chat.summary.text} />}
             </Fragment>
           ))}

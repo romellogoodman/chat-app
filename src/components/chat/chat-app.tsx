@@ -11,6 +11,7 @@ import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client"
 import { chatModels } from "@/lib/openai";
 import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
 import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
+import { isLocalAddress } from "@/lib/notices";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
   inferProvider,
@@ -42,6 +43,7 @@ import { AgentUIContext, type AgentUI } from "./agent-reply";
 import { ChatAgentSwitch, FolderChip, ModeMenu, PreflightLine, usePreflight } from "./agent-controls";
 import { ProjectHome } from "./project-home";
 import { ReviewPane, UndoDialog } from "./review-pane";
+import { NoticeBars, Notes } from "./notices";
 import { closeBlock, TextPanel, useOpenBlock } from "./text-panel";
 import { agentsAvailable, listenForAgents, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun } from "@/lib/agent";
 import { SettingsPanel, isSection, type SectionId } from "./settings/panel";
@@ -576,6 +578,12 @@ export function ChatApp() {
 
   // The desktop app's menu. Listening means the app sends every menu command here (rather than
   // the shortcuts above), so this handles them all.
+  // The provider's name when its server is out on the internet: what "You're offline" names.
+  const remoteName = isLocalAddress(settings.baseUrl)
+    ? null
+    : settings.provider === "custom"
+      ? "The model server"
+      : providerInfo(settings.provider).name;
   const activeRef = useRef(activeId);
   useEffect(() => {
     activeRef.current = activeId;
@@ -1025,6 +1033,8 @@ export function ChatApp() {
             </>
           )}
         </header>
+        <NoticeBars remote={remoteName} />
+        <Notes />
 
         {findKey > 0 && (
           <FindBar

@@ -41,7 +41,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { copyMarkdown, downloadMarkdown, exportChat } from "@/lib/files";
-import { actions, type AgentStatus } from "@/lib/store";
+import { note } from "@/lib/notices";
+import { actions, getState, type AgentStatus } from "@/lib/store";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "./project-mark";
@@ -56,6 +57,17 @@ export function SidebarToggle({ onClick }: { onClick: () => void }) {
       <PanelLeft className="size-[17px]" />
     </button>
   );
+}
+
+/** Deletes a chat and offers it back for a few seconds. Reads the stored chat by id: the list's
+ *  copy may hold stale messages. */
+function deleteChat(id: string) {
+  const chats = getState().chats;
+  const index = chats.findIndex((c) => c.id === id);
+  if (index < 0) return;
+  const chat = chats[index];
+  actions.deleteChat(id);
+  note(`Deleted “${chat.title}”`, { label: "Undo", run: () => actions.restoreChat(chat, index) });
 }
 
 const rowBase = "group relative flex h-[34px] items-center rounded-lg text-sm hover:bg-sidebar-accent";
@@ -196,7 +208,7 @@ function ChatRow({
               <FileText className="size-4" /> Download .md
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={() => actions.deleteChat(chat.id)}>
+            <DropdownMenuItem variant="destructive" onClick={() => deleteChat(chat.id)}>
               <Trash2 className="size-4" /> Delete
             </DropdownMenuItem>
           </DropdownMenuContent>

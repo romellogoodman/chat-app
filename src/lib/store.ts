@@ -4,6 +4,7 @@
 // storage) stays put between launches.
 import { useSyncExternalStore } from "react";
 import type {} from "../../desktop/bridge";
+import { setStanding } from "./notices";
 import { PROMPT_PRESETS } from "./prompts";
 import { DEFAULT_SETTINGS, inferProvider, type Chat, type Project, type Provider, type Settings } from "./types";
 
@@ -162,10 +163,12 @@ function persist() {
     try {
       // Incognito chats are never written.
       localStorage.setItem(CHATS_KEY, JSON.stringify(savedChats()));
+      setStanding("storage", false);
     } catch (e) {
       // Pictures fill localStorage fastest (about 5 MB per site): keep the chats in this tab and
-      // say so, rather than lose the settings write too.
+      // say so across the top of the chat, rather than lose the settings write too.
       console.warn("Couldn't save chats (storage full?)", e);
+      setStanding("storage", true);
     }
   }, 300);
 }
@@ -267,6 +270,12 @@ export const actions = {
   },
   deleteChat(id: string) {
     set({ chats: getState().chats.filter((c) => c.id !== id) });
+  },
+  /** Puts a deleted chat back where it was in the list (Undo). */
+  restoreChat(chat: Chat, index: number) {
+    const chats = getState().chats;
+    if (chats.some((c) => c.id === chat.id)) return;
+    set({ chats: [...chats.slice(0, index), chat, ...chats.slice(index)] });
   },
   setAgentStatus(chatId: string, status: AgentStatus | null) {
     const current = getState().agentStatus;
