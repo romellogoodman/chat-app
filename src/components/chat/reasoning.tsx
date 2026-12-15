@@ -1,5 +1,5 @@
 "use client";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ChevronRight } from "lucide-react";
 
@@ -12,8 +12,8 @@ function duration(ms: number) {
 }
 
 /**
- * The model's thinking text, drawn as markdown like the reply. Opens while the model thinks, closes once about a second after the
- * answer starts (unless the reader has toggled it), then says how long the thinking took.
+ * The model's thinking text, drawn as markdown like the reply. Folded unless the reader opens it:
+ * the label says "Thinking…" while it thinks, then how long the thinking took.
  */
 export function Reasoning({
   text,
@@ -26,28 +26,7 @@ export function Reasoning({
   /** How long it thought, saved on the message; missing on older messages. */
   ms?: number;
 }) {
-  const [open, setOpen] = useState(thinking);
-  // Once the reader opens or closes it, it stays the way they left it.
-  const [touched, setTouched] = useState(false);
-
-  // Thinking started (or restarted on retry): show it.
-  const [wasThinking, setWasThinking] = useState(thinking);
-  if (wasThinking !== thinking) {
-    setWasThinking(thinking);
-    if (thinking && !touched) setOpen(true);
-  }
-
-  // Thinking ended: fold it away once, a moment after the answer begins.
-  const thought = useRef(false);
-  useEffect(() => {
-    if (thinking) {
-      thought.current = true;
-      return;
-    }
-    if (!thought.current || touched) return;
-    const t = setTimeout(() => setOpen(false), 1000);
-    return () => clearTimeout(t);
-  }, [thinking, touched]);
+  const [open, setOpen] = useState(false);
 
   const label = thinking
     ? "Thinking…"
@@ -59,10 +38,7 @@ export function Reasoning({
     <Collapsible.Root
       className="mb-3"
       open={open}
-      onOpenChange={(next) => {
-        setTouched(true);
-        setOpen(next);
-      }}
+      onOpenChange={setOpen}
     >
       <Collapsible.Trigger className="flex w-fit items-center gap-1 rounded-md text-sm text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-[panel-open]:[&>svg]:rotate-90">
         <ChevronRight className="size-4 transition-transform" />
