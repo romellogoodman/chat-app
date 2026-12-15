@@ -17,7 +17,6 @@ import {
   RefreshCw,
   RotateCw,
   Search,
-  Server,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -50,7 +49,6 @@ const SECTIONS = [
   { id: "replies", name: "Replies", icon: LayoutGrid, group: 0 },
   { id: "chats", name: "Chats", icon: Archive, group: 1 },
   { id: "appearance", name: "Appearance", icon: Palette, group: 1 },
-  { id: "servers", name: "Model servers", icon: Server, group: 2 },
   { id: "agents", name: "Agent chats", icon: SquareTerminal, group: 2 },
   { id: "shortcuts", name: "Shortcuts", icon: Keyboard, group: 2 },
   { id: "updates", name: "Updates", icon: RefreshCw, group: 2 },
@@ -141,13 +139,16 @@ function Body({
   const info = providerInfo(settings.provider);
   const models = useModels(settings);
   const servers = useServers(desktop, models.reload);
+  // The Mac app's local servers sit in Model, after the provider's own rows and before Advanced.
+  const modelOnly = modelRows({ settings, info, models, change, proxy, desktop: Boolean(desktop) });
+  const advancedAt = modelOnly.findIndex((r) => r.sub === "Advanced");
+  const split = advancedAt < 0 ? modelOnly.length : advancedAt;
   const rows: Record<SectionId, RowSpec[]> = {
-    model: modelRows({ settings, info, models, change, proxy, desktop: Boolean(desktop) }),
+    model: [...modelOnly.slice(0, split), ...servers.rows, ...modelOnly.slice(split)],
     prompts: promptRows(settings, change),
     replies: replyRows(settings, change),
     chats: useChatRows(startImport),
     appearance: appearanceRows(settings, change),
-    servers: servers.rows,
     agents: desktop
       ? [
           {
@@ -850,7 +851,7 @@ function useServers(desktop: Desktop, onChange: () => void): { rows: RowSpec[] }
   };
 
   return {
-    rows: servers.map((s) => {
+    rows: servers.map((s, i) => {
       const host = s.baseUrl.replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
       const canStop = s.running && (s.id !== "ollama" || s.startedByApp);
       // llama.cpp needs a model to start with, so it's only watched.
@@ -868,9 +869,10 @@ function useServers(desktop: Desktop, onChange: () => void): { rows: RowSpec[] }
                 : `Stopped · ${host}`;
       return {
         id: `server-${s.id}`,
+        ...(i === 0 && { sub: "Model servers on this Mac" }),
         label: s.name,
         hint: state,
-        keywords: "start stop local",
+        keywords: "model servers start stop local mac app",
         note: errors[s.id] && `${s.name} didn't ${canStop ? "stop" : "start"}. ${errors[s.id]}`,
         noteTone: "error" as const,
         control:
