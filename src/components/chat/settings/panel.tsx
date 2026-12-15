@@ -995,7 +995,7 @@ function useUpdateRows(desktop: Desktop): RowSpec[] {
       : available
         ? `Version ${check.version} is ready to install. Chat restarts to finish.`
         : check
-          ? check.message ?? "Couldn't check for updates."
+          ? check.message ?? "Chat couldn't check for updates. Try again in a moment."
           : undefined);
   return [
     {
@@ -1004,7 +1004,8 @@ function useUpdateRows(desktop: Desktop): RowSpec[] {
       hint: "Updates come from this app's release feed.",
       keywords: "update version release install restart",
       note,
-      noteTone: error || check?.state === "error" ? "error" : "ok",
+      // Not being able to check ("none-configured") is a failure too, not good news.
+      noteTone: error || (check && check.state !== "up-to-date" && check.state !== "available") ? "error" : "ok",
       control: (
         <>
           {available && desktop.installUpdate && (
