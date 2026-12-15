@@ -47,6 +47,7 @@ export function Thread({
   streaming,
   summarizing = false,
   onRetry,
+  onSettings,
 }: {
   chat: Chat;
   streaming: boolean;
@@ -54,6 +55,8 @@ export function Thread({
   summarizing?: boolean;
   /** Missing for agent chats (a run can't be retried in place). */
   onRetry?: () => void;
+  /** Opens Settings, from a failed reply whose fix is there. */
+  onSettings?: () => void;
 }) {
   const { scrollRef, contentRef, isAtBottom, scrollToBottom } =
     useStickToBottom({ initial: "instant" });
@@ -103,6 +106,7 @@ export function Thread({
                       ? onRetry
                       : undefined
                   }
+                  onSettings={onSettings}
                 />
               </ReplyGuard>
               {chat.summary?.upTo === m.id && <SummaryLine text={chat.summary.text} />}

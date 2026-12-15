@@ -1140,6 +1140,7 @@ export function ChatApp() {
                   streaming={runningId === chat.id || Boolean(agentState)}
                   summarizing={summarizingId === chat.id}
                   onRetry={chat.agent ? undefined : retry}
+                  onSettings={openSettings}
                 />
               </AgentUIContext>
             </GenUIContext>

@@ -57,16 +57,64 @@ function IconAction({
   );
 }
 
+const actionButton =
+  "h-7 rounded-lg bg-background px-2.5 text-[13px] font-medium ring-1 ring-foreground/10 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50";
+
+/**
+ * Why a reply failed: the plain sentence, the buttons that fix it, and the server's or tool's own
+ * words folded under Details. The words come as one string (src/lib/messages.ts): the plain part,
+ * then "The server said: …" or a "Details: …" line.
+ */
+function ReplyError({ error, onRetry, onSettings }: { error: string; onRetry?: () => void; onSettings?: () => void }) {
+  const cut = error.search(/\s(?:The server said|Details): /);
+  const plain = cut < 0 ? error : error.slice(0, cut);
+  const details = cut < 0 ? "" : error.slice(cut).replace(/^\s(?:The server said|Details): /, "");
+  // A sentence that points at Settings gets the button that goes there.
+  const settings = onSettings && plain.includes("Settings ›");
+  return (
+    <div role="alert" className="mt-1 flex items-start gap-2 rounded-xl bg-destructive/8 px-3.5 py-2.5 text-sm">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+      <div className="min-w-0 flex-1">
+        <p className="break-words whitespace-pre-wrap">{plain}</p>
+        {(settings || onRetry) && (
+          <div className="mt-2 flex gap-2">
+            {settings && (
+              <button className={actionButton} onClick={() => onSettings()}>
+                Open Settings
+              </button>
+            )}
+            {onRetry && (
+              <button className={actionButton} onClick={onRetry}>
+                Try again
+              </button>
+            )}
+          </div>
+        )}
+        {details && (
+          <details className="mt-2 text-[13px] text-muted-foreground">
+            <summary className="w-fit cursor-pointer rounded outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+              Details
+            </summary>
+            <p className="mt-1 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{details}</p>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // Memoized: while a reply streams, only that message's props change, so the rest of the thread
 // skips rendering.
 export const MessageView = memo(function MessageView({
   message,
   streaming,
   onRetry,
+  onSettings,
 }: {
   message: Message;
   streaming: boolean;
   onRetry?: () => void;
+  onSettings?: () => void;
 }) {
   // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
@@ -172,11 +220,7 @@ export const MessageView = memo(function MessageView({
       )}
       {empty && <p className="text-sm text-faint">No reply: it was stopped, or the model sent nothing back.</p>}
       {message.error && (
-        <div role="alert" className="mt-1 flex items-start gap-2 rounded-xl bg-destructive/8 px-3.5 py-2.5 text-sm text-destructive">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          {/* pre-wrap: a tool's raw text comes on its own "Details:" line. */}
-          <span className="min-w-0 break-words whitespace-pre-wrap">{message.error}</span>
-        </div>
+        <ReplyError error={message.error} onRetry={onRetry} onSettings={onSettings} />
       )}
       {!streaming && (
         <div className="mt-1 -ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
