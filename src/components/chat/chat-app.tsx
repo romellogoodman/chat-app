@@ -483,7 +483,7 @@ export function ChatApp() {
   }, []);
   const toggleSidebar = useCallback(() => setSidebarOpen((o) => !o), []);
 
-  // ⌘⇧O starts a new chat; ⌘B toggles the sidebar; ⌘, opens settings; ⌘K searches chats.
+  // ⌘⇧O starts a new chat (⌘N too in the desktop app, from its menu); ⌘B toggles the sidebar; ⌘, opens settings; ⌘K searches chats.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;

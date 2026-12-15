@@ -324,8 +324,13 @@ export function Sidebar({
         <SidebarToggle onClick={onToggle} />
       </div>
       <div className="px-2.5 pt-1 pb-1">
-        <button onClick={onNewChat} className={actionRow}>
+        <button onClick={onNewChat} className={cn(actionRow, "group")} aria-keyshortcuts="Meta+Shift+O">
           <Plus /> New chat
+          {/* ⌘N is the browser's own on the website; the desktop app's menu has it. */}
+          <kbd className="ml-auto font-sans text-xs text-faint opacity-0 group-hover:opacity-100">
+            <span className="desktop-only">⌘N</span>
+            <span className="web-only">⌘⇧O</span>
+          </kbd>
         </button>
         <button onClick={onSearch} className={cn(actionRow, "group")} aria-keyshortcuts="Meta+K">
           <Search /> Search

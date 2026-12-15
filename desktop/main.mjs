@@ -679,7 +679,8 @@ function buildMenu() {
       {
         label: "File",
         submenu: [
-          { label: "New Chat", accelerator: "CmdOrCtrl+Shift+O", click: () => menuAction("new-chat") },
+          // ⌘⇧O still works: the page handles it (chat-app.tsx), as it does on the website, where ⌘N is the browser's.
+          { label: "New Chat", accelerator: "CmdOrCtrl+N", click: () => menuAction("new-chat") },
           { label: "New Window", accelerator: "CmdOrCtrl+Shift+N", click: () => openWindow() },
           { label: "Open Chat in New Window", click: () => menuAction("open-chat-window") },
           { type: "separator" },

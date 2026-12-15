@@ -192,6 +192,8 @@
 .drag { -webkit-app-region: drag; }
 .drag button, .drag a, .drag input, .no-drag { -webkit-app-region: no-drag; }
 html[data-desktop] .desktop-inset { padding-left: 84px; }
+/* A hint that differs between the desktop app and the website (a shortcut, say). */
+html[data-desktop] .web-only, html:not([data-desktop]) .desktop-only { display: none; }
 
 /* Assistant replies. */
 .prose-chat { font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; }

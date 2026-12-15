@@ -918,7 +918,7 @@ function useShortcutRows(desktop: Desktop): RowSpec[] {
       control: quick ? <Kbd>{quick}</Kbd> : undefined,
     });
   rows.push(
-    keys("New chat", "⌘⇧O"),
+    keys("New chat", "⌘N", "⌘⇧O"),
     keys("Search chats", "⌘K", "find"),
     keys("Show or hide the sidebar", "⌘B"),
     keys("Settings", "⌘,"),
