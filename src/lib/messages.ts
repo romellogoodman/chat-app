@@ -81,3 +81,10 @@ export function serverError(status: number, said = "", who = "The model server")
   else plain = `${who} refused the request.`;
   return withSaid(plain, said);
 }
+
+/** A project's folder that won't open in Finder. */
+export const CANT_OPEN_FOLDER = "Chat couldn't open the folder. It may have been moved or deleted: choose it again in Edit project.";
+/** A file of the project that won't open in its app. */
+export function cantOpenFile(path: string) {
+  return `Chat couldn't open ${path}. It may have been moved or deleted.`;
+}

@@ -377,9 +377,9 @@ async function readPicks(paths) {
         const names = dirents.map((d) => (d.isDirectory() ? `${d.name}/` : d.name)).sort((a, b) => a.localeCompare(b));
         out.push({ kind: "folder", name, path: p, entries: names.slice(0, FOLDER_MAX_ENTRIES), more: Math.max(0, names.length - FOLDER_MAX_ENTRIES) });
       } else if (!info.isFile()) {
-        out.push({ kind: "refused", name, reason: "not a file" });
+        out.push({ kind: "refused", name, reason: "isn't a file" });
       } else if (info.size > ATTACH_MAX_BYTES) {
-        out.push({ kind: "refused", name, reason: `over ${ATTACH_MAX_BYTES / 1024 / 1024} MB` });
+        out.push({ kind: "refused", name, reason: `is over ${ATTACH_MAX_BYTES / 1024 / 1024} MB` });
       } else {
         out.push({ kind: "file", name, size: info.size, bytes: new Uint8Array(await fs.readFile(p)) });
       }

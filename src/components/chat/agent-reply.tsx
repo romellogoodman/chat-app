@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { AgentAnswer } from "../../../desktop/bridge";
 import { answerApproval, setAgentNetwork } from "@/lib/agent";
+import { CANT_OPEN_FOLDER, cantOpenFile } from "@/lib/messages";
 import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Counts, countDiff, Diff } from "./diff";
@@ -39,6 +40,8 @@ export type AgentUI = {
   network: boolean;
   onReview: (messageId: string) => void;
   onUndo: (messageId: string) => void;
+  /** Says why something here couldn't be done, on the line under the message box. */
+  onNotice: (message: string) => void;
 };
 export const AgentUIContext = createContext<AgentUI | null>(null);
 
@@ -411,7 +414,10 @@ function ChangesCard({ message }: { message: Message }) {
             <FileText className="size-4 shrink-0 text-faint" />
             <button
               type="button"
-              onClick={() => ui?.projectId && void window.chatAppDesktop?.openProjectPath?.(ui.projectId, f.path)}
+              onClick={() =>
+                ui?.projectId &&
+                void window.chatAppDesktop?.openProjectPath?.(ui.projectId, f.path).catch(() => ui.onNotice(cantOpenFile(f.path)))
+              }
               className="min-w-0 flex-1 truncate text-left font-mono text-[13px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               {f.path}
@@ -432,7 +438,9 @@ function ChangesCard({ message }: { message: Message }) {
           </button>
           <button
             type="button"
-            onClick={() => ui?.projectId && void window.chatAppDesktop?.openProjectFolder?.(ui.projectId)}
+            onClick={() =>
+              ui?.projectId && void window.chatAppDesktop?.openProjectFolder?.(ui.projectId).catch(() => ui.onNotice(CANT_OPEN_FOLDER))
+            }
             className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             <FolderOpen className="size-4" /> Open in Finder

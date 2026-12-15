@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
 import { shortTokens } from "@/lib/context";
-import { NO_ANTHROPIC_KEY, NO_MODEL } from "@/lib/messages";
+import { CANT_OPEN_FOLDER, NO_ANTHROPIC_KEY, NO_MODEL } from "@/lib/messages";
 import type { ApprovalMode, Project, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -87,12 +87,13 @@ export function ModeMenu({
   );
 }
 
-export function FolderChip({ project }: { project: Project }) {
+export function FolderChip({ project, onError }: { project: Project; onError: (message: string) => void }) {
   return (
     <button
       type="button"
       title={project.folder}
-      onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)}
+      // A folder that's gone says so under the message box.
+      onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id).catch(() => onError(CANT_OPEN_FOLDER))}
       className={control}
     >
       <FolderOpen className="shrink-0" /> <span className="max-w-32 truncate">{project.name}</span>
