@@ -92,8 +92,10 @@ export function ContextMeter({
   const filesTokens = sentFiles.reduce((n, i) => n + i.tokens, 0);
   const used = (plan?.tokens ?? 0) + chatTokens;
   const byName = items.filter((i) => !i.pinned && i.status === "listed");
-  const leftOut = items.filter((i) => (i.pinned && i.status !== "sent") || i.status === "left");
-  const warn = leftOut.length > 0 || used + reply > context;
+  // Pinned files that couldn't be read are told apart from the ones there was no room for.
+  const unread = items.filter((i) => i.unreadable);
+  const leftOut = items.filter((i) => !i.unreadable && ((i.pinned && i.status !== "sent") || i.status === "left"));
+  const warn = leftOut.length > 0 || unread.length > 0 || used + reply > context;
   // Without a project there is little to say until the chat is most of the way there.
   const numbers = Boolean(project) || warn || used + reply > context * 0.8;
   const source =
@@ -174,6 +176,22 @@ export function ContextMeter({
                     </li>
                   ))}
                   {byName.length > 50 && <li className="py-1 text-xs text-faint">… and {byName.length - 50} more</li>}
+                </ul>
+              </>
+            )}
+            {unread.length > 0 && (
+              <>
+                <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                  Left out · couldn&apos;t be read. Check that {unread.length === 1 ? "it's" : "they're"} still there, or unpin{" "}
+                  {unread.length === 1 ? "it" : "them"}.
+                </p>
+                <ul className="max-h-28 overflow-y-auto">
+                  {unread.slice(0, 50).map((i) => (
+                    <li key={i.name} className="flex items-center gap-2 py-1">
+                      <FileText className="size-3.5 shrink-0 text-faint" />
+                      <span className="min-w-0 flex-1 truncate">{i.name}</span>
+                    </li>
+                  ))}
                 </ul>
               </>
             )}

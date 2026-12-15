@@ -5,6 +5,7 @@ import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type U
 import { genUITools, JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
 import { authHeaders, errorText, joinUrl, parseModels, withLoaded, type ModelInfo } from "./openai";
 import type { ChatMessage } from "./attachments";
+import { APP_SERVER_DOWN, cantReach, serverError } from "./messages";
 import { noteModelLimits } from "./context";
 import { chatModel, modelMessages } from "./model";
 import { isToolPart } from "./gen-ui/parts";
@@ -44,12 +45,17 @@ async function readModels(settings: Settings): Promise<ModelInfo[]> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ baseUrl: settings.baseUrl, apiKey: settings.apiKey, provider: settings.provider }),
+    }).catch(() => {
+      throw new Error(APP_SERVER_DOWN);
     });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || res.statusText);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || serverError(res.status, "", "Chat's own server"));
     return json.models;
   }
-  const res = await fetch(joinUrl(settings.baseUrl, "/models"), { headers: authHeaders(settings.apiKey) });
+  // From the browser a failed fetch says only "Failed to fetch": say what it means instead.
+  const res = await fetch(joinUrl(settings.baseUrl, "/models"), { headers: authHeaders(settings.apiKey) }).catch(() => {
+    throw new Error(cantReach(settings.baseUrl, "browser", settings.provider));
+  });
   if (!res.ok) throw new Error(await errorText(res));
   return withLoaded(parseModels(await res.json()), settings.provider, settings.baseUrl);
 }

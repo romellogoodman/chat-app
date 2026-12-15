@@ -26,6 +26,7 @@ import type { ApprovalMode, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "./project-mark";
 
+const CANT_OPEN_FOLDER_HERE = "Chat couldn't open the folder. It may have been moved or deleted: choose it again here.";
 const desktopError = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 // ── File actions, shared with the project page's rail ───────────────────────────────────────────
@@ -379,7 +380,11 @@ export function ProjectForm({
               </ul>
             )}
             {source === "upload" && <RefusedFiles refused={refused} onDismiss={() => setRefused([])} />}
-            {folderError && <p className="text-xs text-destructive">{folderError}</p>}
+            {folderError && (
+              <p role="alert" className="text-xs text-destructive">
+                {folderError}
+              </p>
+            )}
           </div>
         )}
 
@@ -782,7 +787,7 @@ function ProjectFolder({ project }: { project: Project }) {
           {folder && (
             <button
               type="button"
-              onClick={() => void desktop.openProjectFolder?.(project.id)}
+              onClick={() => void desktop.openProjectFolder?.(project.id).catch(() => setError(CANT_OPEN_FOLDER_HERE))}
               className="rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
             >
               Show in Finder

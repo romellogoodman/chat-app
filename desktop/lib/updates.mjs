@@ -34,7 +34,9 @@ export async function checkForUpdates() {
   if (!url) {
     return {
       state: "none-configured",
-      message: `No update feed is set up. Set CHAT_APP_UPDATE_URL, or put {"url": "https://…/"} in ${userFile("update.json")}.`,
+      // Setting one up (CHAT_APP_UPDATE_URL, or {"url": "https://…/"} in update.json) is for whoever
+      // builds the app, so the person is only told that it can't check.
+      message: "Updates aren't set up for this copy of Chat, so it can't check for new versions.",
     };
   }
   try {
@@ -50,7 +52,7 @@ export async function checkForUpdates() {
 /** Downloads the update found by the last check, then quits and installs it. Needs a signed build. */
 export async function downloadAndInstall() {
   const url = updateFeedUrl();
-  if (!url) throw new Error("No update feed is set up for this copy of Chat.");
+  if (!url) throw new Error("Updates aren't set up for this copy of Chat.");
   const u = getUpdater(url);
   await u.downloadUpdate();
   u.quitAndInstall();

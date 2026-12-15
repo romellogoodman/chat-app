@@ -11,6 +11,8 @@ import { loginShellPath } from "./model-servers.mjs";
 import { folderFor, isInside, PROJECT_ID } from "./projects.mjs";
 
 const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+// A request not in the form the app expects. It can reach the screen (as desktop/main.mjs).
+const NOT_ALLOWED = "Chat couldn't do that: the request wasn't in a form it accepts. Reload the window and try again.";
 const MODES = ["ask", "edits", "all"];
 const ANSWERS = ["Allow once", "Allow in this chat", "Deny"];
 
@@ -67,24 +69,24 @@ function quietIfNoneWaiting() {
 }
 
 function chatId(id) {
-  if (typeof id !== "string" || !CHAT_ID.test(id)) throw new Error("Not allowed.");
+  if (typeof id !== "string" || !CHAT_ID.test(id)) throw new Error(NOT_ALLOWED);
   return id;
 }
 
 function folderOf(projectId) {
-  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error("Not allowed.");
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error(NOT_ALLOWED);
   const folder = folderFor(projectId);
   if (!folder) throw new Error("This project has no folder on this Mac. Choose one in the project's settings.");
   return folder;
 }
 
 function modelOf(raw) {
-  if (!raw || typeof raw !== "object") throw new Error("Not allowed.");
+  if (!raw || typeof raw !== "object") throw new Error(NOT_ALLOWED);
   const { baseUrl, apiKey = "", model, contextWindow } = raw;
   const provider = raw.provider === "anthropic" ? "anthropic" : "openai";
   if (typeof baseUrl !== "string" || !/^https?:\/\//.test(baseUrl) || baseUrl.length > 500) throw new Error("Bad server address.");
-  if (typeof model !== "string" || !model || model.length > 256) throw new Error("Choose a model first.");
-  if (typeof apiKey !== "string" || apiKey.length > 4096) throw new Error("Not allowed.");
+  if (typeof model !== "string" || !model || model.length > 256) throw new Error("Choose a model first, from the model menu in the message box."); // as src/lib/messages.ts
+  if (typeof apiKey !== "string" || apiKey.length > 4096) throw new Error(NOT_ALLOWED);
   const ctx = Number.isInteger(contextWindow) && contextWindow > 0 && contextWindow <= 4_194_304 ? contextWindow : undefined;
   return { provider, baseUrl, apiKey, model, contextWindow: ctx };
 }
@@ -153,7 +155,7 @@ export function registerAgents({ handle, send }) {
 
   handle("agent-start", async (win, id, options) => {
     chatId(id);
-    if (!options || typeof options !== "object") throw new Error("Not allowed.");
+    if (!options || typeof options !== "object") throw new Error(NOT_ALLOWED);
     const folder = folderOf(options.projectId);
     const model = modelOf(options.model);
     const mode = MODES.includes(options.mode) ? options.mode : "ask";
@@ -173,14 +175,14 @@ export function registerAgents({ handle, send }) {
   handle("agent-state", (_win, id) => ({ alive: Boolean(runner?.has(chatId(id))), busy: Boolean(runner?.running(id)) }));
   /** "Allow network" for the chat's shell commands; chat-gate reads it before each one. */
   handle("agent-network", (_win, id, allowed) => {
-    if (typeof allowed !== "boolean") throw new Error("Not allowed.");
+    if (typeof allowed !== "boolean") throw new Error(NOT_ALLOWED);
     setNetwork(path.join(app.getPath("userData"), "pi-agent"), chatId(id), allowed);
     return allowed;
   });
 
   handle("agent-prompt", async (win, id, message) => {
     chatId(id);
-    if (typeof message !== "string" || !message.trim() || message.length > 200_000) throw new Error("Not allowed.");
+    if (typeof message !== "string" || !message.trim() || message.length > 200_000) throw new Error(NOT_ALLOWED);
     if (!runner?.has(id)) throw new Error("This chat's agent isn't running.");
     owners.set(id, win); // events follow the window the chat is used in
     return runner.prompt(id, message);
@@ -188,8 +190,8 @@ export function registerAgents({ handle, send }) {
 
   handle("agent-answer", (_win, id, requestId, value) => {
     chatId(id);
-    if (typeof requestId !== "string" || requestId.length > 200) throw new Error("Not allowed.");
-    if (value !== null && !ANSWERS.includes(value)) throw new Error("Not allowed.");
+    if (typeof requestId !== "string" || requestId.length > 200) throw new Error(NOT_ALLOWED);
+    if (value !== null && !ANSWERS.includes(value)) throw new Error(NOT_ALLOWED);
     const ok = runner?.answer(id, requestId, value) ?? false;
     quietIfNoneWaiting();
     return ok;
@@ -214,7 +216,7 @@ export function registerAgents({ handle, send }) {
   /** Opens one file of the project (a path relative to its folder) in its default app. */
   handle("open-project-path", async (_win, projectId, rel, reveal) => {
     const folder = fs.realpathSync(folderOf(projectId));
-    if (typeof rel !== "string" || rel.length > 4096) throw new Error("Not allowed.");
+    if (typeof rel !== "string" || rel.length > 4096) throw new Error(NOT_ALLOWED);
     const abs = path.resolve(folder, rel || ".");
     if (!isInside(folder, abs)) throw new Error("That's outside the project folder.");
     if (reveal) return shell.showItemInFolder(abs);

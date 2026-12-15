@@ -13,12 +13,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { actions } from "@/lib/store";
+import { bridgeText, withDetails } from "@/lib/messages";
 import type { Message } from "@/lib/types";
 import { Counts, countDiff, Diff, splitPatch } from "./diff";
 
-function readable(e: unknown) {
-  return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
-}
+// git's own words go after a plain sentence, on a "Details:" line.
+const errorLine = "text-sm break-words whitespace-pre-wrap text-destructive";
 
 function clock(t: number) {
   return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -43,14 +43,17 @@ export function ReviewPane({
     let live = true;
     window.chatAppDesktop?.agentChanges?.(projectId, sha).then(
       (c) => live && setFiles(splitPatch(c.patch)),
-      (e) => live && setError(readable(e)),
+      (e) => live && setError(withDetails("Chat couldn't load these changes.", bridgeText(e))),
     );
     return () => {
       live = false;
     };
   }, [projectId, sha, message.run?.undone]);
 
-  const open = (path: string) => void window.chatAppDesktop?.openProjectPath?.(projectId, path);
+  // A file or folder that won't open (moved, deleted) says so where this pane's errors go.
+  const failed = (what: string) => (e: unknown) => setError(withDetails(`Chat couldn't open ${what}. It may have been moved or deleted.`, bridgeText(e)));
+  const open = (path: string) => void window.chatAppDesktop?.openProjectPath?.(projectId, path).then(() => setError(null), failed(path));
+  const openFolder = () => void window.chatAppDesktop?.openProjectFolder?.(projectId).then(() => setError(null), failed("the folder"));
   return (
     <aside className="flex h-full w-[min(540px,48%)] shrink-0 flex-col bg-sidebar" aria-label="Changes">
       <div className="flex h-[52px] shrink-0 items-center gap-2 px-4">
@@ -69,7 +72,11 @@ export function ReviewPane({
         </button>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && (
+          <p role="alert" className={errorLine}>
+            {error}
+          </p>
+        )}
         {files?.length === 0 && <p className="text-sm text-muted-foreground">No changes since the checkpoint.</p>}
         {files?.map((f) => (
           <div key={f.path} className="overflow-hidden rounded-xl bg-background shadow-[0_0_0_1px_var(--raise-line)]">
@@ -100,7 +107,7 @@ export function ReviewPane({
         <Button variant="outline" size="sm" onClick={() => files?.[0] && open(files[0].path)} disabled={!files?.length}>
           <ExternalLink /> Open in editor
         </Button>
-        <Button variant="outline" size="sm" onClick={() => void window.chatAppDesktop?.openProjectFolder?.(projectId)}>
+        <Button variant="outline" size="sm" onClick={openFolder}>
           <FolderOpen /> Open in Finder
         </Button>
         <span className="flex-1" />
@@ -135,7 +142,7 @@ export function UndoDialog({
     let live = true;
     window.chatAppDesktop?.agentUndo?.(projectId, sha, true).then(
       (r) => live && setPlan(r.files),
-      (e) => live && setError(readable(e)),
+      (e) => live && setError(withDetails("Chat couldn't work out what Undo would change.", bridgeText(e))),
     );
     return () => {
       live = false;
@@ -154,7 +161,7 @@ export function UndoDialog({
       }));
       onOpenChange(false);
     } catch (e) {
-      setError(readable(e));
+      setError(withDetails("Chat couldn't undo these changes.", bridgeText(e)));
     } finally {
       setBusy(false);
     }
@@ -171,7 +178,11 @@ export function UndoDialog({
               : ""}
           </DialogDescription>
         </DialogHeader>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && (
+          <p role="alert" className={errorLine}>
+            {error}
+          </p>
+        )}
         {plan && plan.length === 0 && <p className="text-sm text-muted-foreground">Nothing has changed since the checkpoint.</p>}
         {plan && plan.length > 0 && (
           <ul className="max-h-60 overflow-y-auto">

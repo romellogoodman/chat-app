@@ -5,6 +5,7 @@ import {
   Copy,
   RotateCcw,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import {
   Tooltip,
@@ -12,6 +13,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { Message } from "@/lib/types";
+import { copyText } from "@/lib/utils";
 import { isToolPart } from "@/lib/gen-ui/parts";
 import { WidgetHostContext } from "@/components/gen-ui/context";
 import { ToolPartView } from "@/components/gen-ui/tool-part";
@@ -66,12 +68,18 @@ export const MessageView = memo(function MessageView({
   streaming: boolean;
   onRetry?: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const copy = () => {
-    navigator.clipboard.writeText(message.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
+    const done = (state: "yes" | "no") => {
+      setCopied(state);
+      setTimeout(() => setCopied(null), state === "yes" ? 1200 : 2500);
+    };
+    copyText(message.content).then((ok) => done(ok ? "yes" : "no"));
   };
+  const copyLabel = copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy";
+  const copyIcon =
+    copied === "yes" ? <Check className="size-4" /> : copied === "no" ? <X className="size-4" /> : <Copy className="size-4" />;
 
   if (message.role === "user") {
     return (
@@ -85,12 +93,8 @@ export const MessageView = memo(function MessageView({
           </div>
         )}
         <div className="-mr-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
-            {copied ? (
-              <Check className="size-4" />
-            ) : (
-              <Copy className="size-4" />
-            )}
+          <IconAction label={copyLabel} onClick={copy}>
+            {copyIcon}
           </IconAction>
         </div>
       </div>
@@ -98,6 +102,10 @@ export const MessageView = memo(function MessageView({
   }
 
   const waiting = streaming && !message.content && !message.reasoning && !message.steps;
+  // A plain reply that ended with nothing to read: stopped before the first word, or the model
+  // sent nothing. (A failed one has its error box; an agent's run says its own.)
+  const empty =
+    !streaming && !message.content.trim() && !message.error && !message.steps && !message.parts?.some(isToolPart);
   return (
     <div className="group flex flex-col gap-1" aria-busy={streaming || undefined}>
       {message.reasoning && (
@@ -162,21 +170,19 @@ export const MessageView = memo(function MessageView({
           </WidgetHostContext>
         )
       )}
+      {empty && <p className="text-sm text-faint">No reply: it was stopped, or the model sent nothing back.</p>}
       {message.error && (
-        <div className="mt-1 flex items-start gap-2 rounded-xl bg-destructive/8 px-3.5 py-2.5 text-sm text-destructive">
+        <div role="alert" className="mt-1 flex items-start gap-2 rounded-xl bg-destructive/8 px-3.5 py-2.5 text-sm text-destructive">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-          <span className="break-words">{message.error}</span>
+          {/* pre-wrap: a tool's raw text comes on its own "Details:" line. */}
+          <span className="min-w-0 break-words whitespace-pre-wrap">{message.error}</span>
         </div>
       )}
       {!streaming && (
         <div className="mt-1 -ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
           {message.content && (
-            <IconAction label={copied ? "Copied" : "Copy"} onClick={copy}>
-              {copied ? (
-                <Check className="size-4" />
-              ) : (
-                <Copy className="size-4" />
-              )}
+            <IconAction label={copyLabel} onClick={copy}>
+              {copyIcon}
             </IconAction>
           )}
           {onRetry && (

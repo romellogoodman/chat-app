@@ -10,12 +10,15 @@ import {
   listEntry,
   MAX_ATTACHMENTS,
   readFiles,
+  refusal,
 } from "@/lib/attachments";
+import { bridgeText } from "@/lib/messages";
 import type { Attachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { controlButton } from "./control";
 
 const never = () => () => {};
+const SCREENSHOT_FAILED = "Chat couldn't take the screenshot. Try again.";
 /** In the desktop app with its attach dialog (false while rendering on the server). */
 function useDesktopPicker() {
   return useSyncExternalStore(
@@ -95,25 +98,32 @@ export function useAttachments() {
       if (p.kind === "folder") folders.push(folderAttachment(p.name, p.entries, p.path, p.more));
       else if (p.kind === "file")
         files.push(new File([new Uint8Array(p.bytes)], p.name, { type: mimeFromName(p.name) }));
-      else refused.push(`${p.name} (${p.reason})`);
+      else refused.push(`${p.name} ${p.reason}`);
     }
-    const { added, error } = await readFiles(files, MAX_ATTACHMENTS - count.current - folders.length);
-    const why = [refused.length ? `Couldn't attach ${refused.join(", ")}.` : "", error ?? ""].filter(Boolean).join(" ");
-    add([...folders, ...added], why || null);
+    const { added, failed } = await readFiles(files, MAX_ATTACHMENTS - count.current - folders.length);
+    // One sentence for both: what the app wouldn't read and what the page wouldn't take.
+    add([...folders, ...added], refusal([...refused, ...failed]));
   }, [add]);
 
   /** The desktop app's dialog: files and folders together. */
   const pickDesktop = useCallback(async () => {
-    const picked = (await window.chatAppDesktop?.pickAttachments?.().catch(() => [])) ?? [];
-    await addPicked(picked);
+    try {
+      await addPicked((await window.chatAppDesktop?.pickAttachments?.()) ?? []);
+    } catch {
+      setError("Chat couldn't open the Attach dialog. Try again, or drag the files onto the window.");
+    }
   }, [addPicked]);
 
   /** A screenshot from the desktop app (a PNG data URL), attached like a pasted picture. */
   const addScreenshot = useCallback(
     async (dataUrl: string) => {
-      const blob = await (await fetch(dataUrl)).blob();
-      const time = new Date().toTimeString().slice(0, 8).replaceAll(":", ".");
-      await addFiles([new File([blob], `Screenshot ${time}.png`, { type: "image/png" })]);
+      try {
+        const blob = await (await fetch(dataUrl)).blob();
+        const time = new Date().toTimeString().slice(0, 8).replaceAll(":", ".");
+        await addFiles([new File([blob], `Screenshot ${time}.png`, { type: "image/png" })]);
+      } catch {
+        setError(SCREENSHOT_FAILED);
+      }
     },
     [addFiles],
   );
@@ -178,7 +188,14 @@ export function AttachButton({
 
 /** Desktop only: drag out an area of the screen (or Space for a window) to attach it. The app's
  *  ⌘⇧2 does the same from anywhere. */
-export function ScreenshotButton({ onShot }: { onShot: (dataUrl: string) => void }) {
+export function ScreenshotButton({
+  onShot,
+  onError,
+}: {
+  onShot: (dataUrl: string) => void;
+  /** Why there's no screenshot (macOS refused it), for the line under the message box. */
+  onError: (message: string) => void;
+}) {
   const available = useDesktopScreenshot();
   if (!available) return null;
   return (
@@ -186,8 +203,15 @@ export function ScreenshotButton({ onShot }: { onShot: (dataUrl: string) => void
       type="button"
       title="Attach a screenshot: drag over an area, or press Space to pick a window (⌘⇧2 from anywhere)"
       onClick={async () => {
-        const shot = await window.chatAppDesktop?.captureScreen?.().catch(() => null);
-        if (shot) onShot(shot);
+        try {
+          // null: the person pressed Escape, which needs no message.
+          const shot = await window.chatAppDesktop?.captureScreen?.();
+          if (shot) onShot(shot);
+        } catch (e) {
+          // The app's own sentence when it has one (desktop/lib/screenshot.mjs).
+          const said = bridgeText(e);
+          onError(/^(Chat couldn't|That screenshot)/.test(said) ? said : SCREENSHOT_FAILED);
+        }
       }}
       className={controlButton}
     >

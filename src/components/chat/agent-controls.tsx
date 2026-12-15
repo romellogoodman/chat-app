@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
 import { shortTokens } from "@/lib/context";
+import { CANT_OPEN_FOLDER, NO_ANTHROPIC_KEY, NO_MODEL } from "@/lib/messages";
 import type { ApprovalMode, Project, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -86,12 +87,13 @@ export function ModeMenu({
   );
 }
 
-export function FolderChip({ project }: { project: Project }) {
+export function FolderChip({ project, onError }: { project: Project; onError: (message: string) => void }) {
   return (
     <button
       type="button"
       title={project.folder}
-      onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)}
+      // A folder that's gone says so under the message box.
+      onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id).catch(() => onError(CANT_OPEN_FOLDER))}
       className={control}
     >
       <FolderOpen className="shrink-0" /> <span className="max-w-32 truncate">{project.name}</span>
@@ -137,8 +139,8 @@ export function PreflightLine({ preflight, settings }: { preflight: AgentPreflig
         Agent chats run pi, which isn&apos;t installed. In Terminal: <code className="font-mono">{preflight.installHint}</code>
       </>,
     );
-  if (!settings.model && settings.provider !== "anthropic") return warn("Choose a model by name for agent chats.");
-  if (settings.provider === "anthropic" && !settings.apiKey) return warn("Add your Anthropic API key in Settings for agent chats.");
+  if (!settings.model && settings.provider !== "anthropic") return warn(NO_MODEL);
+  if (settings.provider === "anthropic" && !settings.apiKey) return warn(NO_ANTHROPIC_KEY);
   const lines: React.ReactNode[] = [];
   const g = preflight.git;
   const info = (

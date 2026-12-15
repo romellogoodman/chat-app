@@ -251,10 +251,14 @@ function on(channel, handler) {
   });
 }
 
+// A request the app won't take (from a window it doesn't know, or not in the form it expects).
+// It can reach the screen, so it is a sentence a person can act on.
+const NOT_ALLOWED = "Chat couldn't do that: the request wasn't in a form it accepts. Reload the window and try again.";
+
 function handle(channel, handler) {
   ipcMain.handle(`chat:${channel}`, (event, ...args) => {
     const win = senderWindow(event);
-    if (!win) throw new Error("Not allowed.");
+    if (!win) throw new Error(NOT_ALLOWED);
     return handler(win, ...args);
   });
 }
@@ -373,9 +377,9 @@ async function readPicks(paths) {
         const names = dirents.map((d) => (d.isDirectory() ? `${d.name}/` : d.name)).sort((a, b) => a.localeCompare(b));
         out.push({ kind: "folder", name, path: p, entries: names.slice(0, FOLDER_MAX_ENTRIES), more: Math.max(0, names.length - FOLDER_MAX_ENTRIES) });
       } else if (!info.isFile()) {
-        out.push({ kind: "refused", name, reason: "not a file" });
+        out.push({ kind: "refused", name, reason: "isn't a file" });
       } else if (info.size > ATTACH_MAX_BYTES) {
-        out.push({ kind: "refused", name, reason: `over ${ATTACH_MAX_BYTES / 1024 / 1024} MB` });
+        out.push({ kind: "refused", name, reason: `is over ${ATTACH_MAX_BYTES / 1024 / 1024} MB` });
       } else {
         out.push({ kind: "file", name, size: info.size, bytes: new Uint8Array(await fs.readFile(p)) });
       }
@@ -400,7 +404,7 @@ handle("pick-attachments", async (win) => {
 // name and the text; where it goes is whatever the person picks in the dialog.
 const CHATS_FILE_MAX_BYTES = 200 * 1024 * 1024;
 handle("save-file", async (win, name, text) => {
-  if (typeof name !== "string" || typeof text !== "string") throw new Error("Not allowed.");
+  if (typeof name !== "string" || typeof text !== "string") throw new Error(NOT_ALLOWED);
   const base = path.basename(name).slice(-200);
   const ext = path.extname(base).toLowerCase();
   if (ext !== ".json" && ext !== ".md") throw new Error("Only .json and .md files.");
@@ -415,25 +419,26 @@ handle("save-file", async (win, name, text) => {
 });
 
 // A ChatGPT or Claude data export comes as a .zip (pictures and all, sometimes gigabytes); only its
-// conversations.json is read, with macOS's own unzip.
+// conversations.json is read, with macOS's own unzip. The sentences match the website's
+// (src/lib/importers/zip.ts, src/lib/files.ts).
 async function conversationsFromZip(file) {
   const run = (args) => execFileAsync("/usr/bin/unzip", args, { maxBuffer: CHATS_FILE_MAX_BYTES, encoding: "utf8" });
   let listing;
   try {
     listing = (await run(["-Z1", file])).stdout;
   } catch {
-    throw new Error("That .zip file is damaged or isn't a zip file.");
+    throw new Error("This .zip file is damaged or isn't a zip file.");
   }
   const entry = listing
     .split("\n")
     .filter((name) => (name === "conversations.json" || name.endsWith("/conversations.json")) && !name.startsWith("__MACOSX/"))
     .sort((a, b) => a.split("/").length - b.split("/").length)[0];
-  if (!entry) throw new Error(`${path.basename(file)} has no conversations.json in it: is it a ChatGPT or Claude data export?`);
+  if (!entry) throw new Error("This .zip file has no conversations.json in it. Import the .zip that ChatGPT or Claude sent you, as it came.");
   try {
     return (await run(["-p", file, entry.replace(/[[\]*?\\]/g, "\\$&")])).stdout;
   } catch (error) {
-    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("That export's conversations.json is too large to import.");
-    throw new Error("Couldn't read conversations.json from that .zip file.");
+    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("This .zip file's conversations.json is too large to import.");
+    throw new Error("Chat couldn't read conversations.json from this .zip file. Unzip it yourself, then import the conversations.json inside.");
   }
 }
 
@@ -448,7 +453,7 @@ handle("open-chats-file", async (win) => {
   if (canceled || !filePaths[0]) return null;
   const file = filePaths[0];
   if (path.extname(file).toLowerCase() === ".zip") return { name: path.basename(file), text: await conversationsFromZip(file) };
-  if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("That file is too large to import.");
+  if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("This file is too large to import.");
   return { name: path.basename(file), text: await fs.readFile(file, "utf8") };
 });
 
@@ -473,7 +478,7 @@ handle("quick-entry-shortcut", () => quickEntryShortcut());
 // text as a chat:// prompt link), and files dropped on the Dock icon or opened with Chat.
 handle("finder-services", () => servicesInstalled(APP_ID));
 handle("set-finder-services", async (_win, on) => {
-  if (!isBool(on)) throw new Error("Not allowed.");
+  if (!isBool(on)) throw new Error(NOT_ALLOWED);
   await (on ? installServices(APP_ID) : removeServices(APP_ID));
   return servicesInstalled(APP_ID);
 });
@@ -557,11 +562,11 @@ async function checkForUpdatesFromMenu() {
 // 14 · Project folders: picked in the open dialog, remembered in userData/projects.json (the page
 // names a project, never a path), and read only inside the folder.
 function projectFolder(projectId) {
-  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error("Not allowed.");
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error(NOT_ALLOWED);
   return folderFor(projectId);
 }
 handle("pick-project-folder", async (win, projectId) => {
-  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error("Not allowed.");
+  if (typeof projectId !== "string" || !PROJECT_ID.test(projectId)) throw new Error(NOT_ALLOWED);
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     title: "Choose the project's folder",
     buttonLabel: "Choose",

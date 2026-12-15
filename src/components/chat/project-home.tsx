@@ -7,6 +7,7 @@ import { Bot, ExternalLink, FileText, FolderOpen, GitBranch, MessageSquare, Penc
 import type { AgentPreflight, ProjectFolderListing } from "../../../desktop/bridge";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ACCEPT } from "@/lib/attachments";
+import { CANT_OPEN_FOLDER } from "@/lib/messages";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { RefusedFile } from "@/lib/project-files";
@@ -46,6 +47,7 @@ export function ProjectHome({
   project,
   chats,
   composer,
+  onNotice,
   preflight,
   onSelect,
   onEdit,
@@ -58,6 +60,8 @@ export function ProjectHome({
   onRefusedShown?: () => void;
   chats: Chat[];
   composer: React.ReactNode;
+  /** Says why something on this page couldn't be done, on the line under the message box. */
+  onNotice: (message: string) => void;
   preflight: AgentPreflight | null;
   onSelect: (id: string) => void;
   onEdit: () => void;
@@ -214,7 +218,7 @@ export function ProjectHome({
                 <div className={panelHead}>
                   Folder
                   {project.folder ? (
-                    <button type="button" onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)} className={panelAction}>
+                    <button type="button" onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id).catch(() => onNotice(CANT_OPEN_FOLDER))} className={panelAction}>
                       <ExternalLink /> Open in Finder
                     </button>
                   ) : (

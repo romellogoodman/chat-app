@@ -1,4 +1,5 @@
 // The OpenAI-compatible wire format, shared by the browser and the /api proxy routes.
+import { serverError } from "./messages";
 
 export function joinUrl(baseUrl: string, path: string) {
   return baseUrl.replace(/\/+$/, "") + path;
@@ -86,13 +87,17 @@ export function parseModels(json: unknown): ModelInfo[] {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** A readable message from a failed response. */
+/** A failed response in plain words, with the server's own message after (src/lib/messages.ts). */
 export async function errorText(res: Response) {
   const text = await res.text().catch(() => "");
+  let said = "";
   try {
     const json = JSON.parse(text);
     const msg = json?.error?.message ?? json?.error ?? json?.message;
-    if (msg) return `${res.status}: ${typeof msg === "string" ? msg : JSON.stringify(msg)}`;
-  } catch {}
-  return `${res.status} ${res.statusText}${text ? `: ${text.slice(0, 300)}` : ""}`;
+    if (msg) said = typeof msg === "string" ? msg : JSON.stringify(msg);
+  } catch {
+    // Not JSON: an HTML error page says nothing a person can use.
+    if (!/^\s*</.test(text)) said = text;
+  }
+  return serverError(res.status, said);
 }

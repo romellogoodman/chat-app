@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { chatModels } from "@/lib/openai";
+import { CANT_OPEN_FOLDER, NO_MODEL } from "@/lib/messages";
 import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
 import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
 import { isLocalAddress } from "@/lib/notices";
@@ -278,9 +279,7 @@ export function ChatApp() {
     setRunningId(chatId);
     try {
       if (needsModel(settings) && !settings.model)
-        throw new Error(
-          "Choose a model first: use the model menu in the message box.",
-        );
+        throw new Error(NO_MODEL);
       const context = contextLength(settings);
       const summaryMessage = () => ({ role: "system", content: summaryText(summary!.text) });
       // The conversation as the project's budget counts it (src/lib/projects.ts).
@@ -436,7 +435,7 @@ export function ChatApp() {
     }
     if ((!text && !attachments.length) || runningId) return false;
     if (needsModel(settings) && !settings.model) {
-      setSendError("Choose a model first, from the model menu in the message box.");
+      setSendError(NO_MODEL);
       return false;
     }
     setSendError(null);
@@ -764,6 +763,7 @@ export function ChatApp() {
             network: chat.agent.network === true,
             onReview: (id: string) => reviewRef.current(id),
             onUndo: setUndoId,
+            onNotice: setSendError,
           }
         : null,
     [chat?.id, chat?.agent, chat?.projectId, project?.folder],
@@ -815,7 +815,7 @@ export function ChatApp() {
         controls={
           isAgent && project ? (
             <>
-              <FolderChip project={project} />
+              <FolderChip project={project} onError={setSendError} />
               <ModelPicker settings={settings} onOpenSettings={() => openSettings()} />
               <ModeMenu
                 mode={chat?.agent?.mode ?? project.approvalMode ?? settings.approvalMode ?? "ask"}
@@ -832,7 +832,7 @@ export function ChatApp() {
           ) : (
             <>
               <AttachButton onFiles={attach.addFiles} onPickDesktop={attach.pickDesktop} />
-              <ScreenshotButton onShot={attach.addScreenshot} />
+              <ScreenshotButton onShot={attach.addScreenshot} onError={attach.setError} />
               <ModelPicker settings={settings} onOpenSettings={() => openSettings()} />
               {!chat && canAgent && <ChatAgentSwitch agent={false} onChange={setDraftAgent} />}
             </>
@@ -840,8 +840,8 @@ export function ChatApp() {
         }
       />
       {isAgent && !chat && <PreflightLine preflight={preflight} settings={settings} />}
-      {/* The start screen already says this under the box. */}
-      {sendError && chat && (
+      {/* In a chat and on a project's page; the start screen already says this under the box. */}
+      {sendError && (chat || project) && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">
           {sendError}
         </p>
@@ -1023,7 +1023,7 @@ export function ChatApp() {
                 </span>
               )}
               <button
-                onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id)}
+                onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id).catch(() => setSendError(CANT_OPEN_FOLDER))}
                 aria-label="Open the folder in Finder"
                 title={project.folder}
                 className="no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -1084,6 +1084,7 @@ export function ChatApp() {
             onRefusedShown={clearRefused}
             chats={chats.filter((c) => c.projectId === project.id).sort((a, b) => b.updatedAt - a.updatedAt)}
             composer={composer}
+            onNotice={setSendError}
             preflight={preflight ?? null}
             onSelect={selectChat}
             onEdit={() => editProject(project.id)}

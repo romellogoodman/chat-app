@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import type { AgentAnswer } from "../../../desktop/bridge";
 import { answerApproval, setAgentNetwork } from "@/lib/agent";
+import { CANT_OPEN_FOLDER, cantOpenFile } from "@/lib/messages";
 import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Counts, countDiff, Diff } from "./diff";
@@ -39,6 +40,8 @@ export type AgentUI = {
   network: boolean;
   onReview: (messageId: string) => void;
   onUndo: (messageId: string) => void;
+  /** Says why something here couldn't be done, on the line under the message box. */
+  onNotice: (message: string) => void;
 };
 export const AgentUIContext = createContext<AgentUI | null>(null);
 
@@ -113,7 +116,7 @@ function AllowedTag({ step }: { step: Tool }) {
   if (!label) return null;
   const bad = step.allowed === "denied" || step.allowed === "blocked" || step.allowed === "cancelled";
   return (
-    <span className={cn("flex shrink-0 items-center gap-1 text-xs", bad ? "text-red-600 dark:text-red-400" : "text-faint")}>
+    <span className={cn("flex shrink-0 items-center gap-1 text-xs", bad ? "text-destructive" : "text-faint")}>
       {bad ? <X className="size-3" /> : <Check className="size-3" />}
       {label}
     </span>
@@ -137,7 +140,7 @@ function ToolLine({ step }: { step: Tool }) {
         <span className="shrink-0 capitalize">{step.name}</span>
         {path && <span className="truncate font-mono text-[13px] text-foreground">{path}</span>}
         {lines > 0 && <span className="shrink-0 text-faint">· {lines} lines</span>}
-        {step.status === "error" && <span className="shrink-0 text-red-600 dark:text-red-400">· failed</span>}
+        {step.status === "error" && <span className="shrink-0 text-destructive">· failed</span>}
         {step.status === "interrupted" && <span className="shrink-0 text-faint">· interrupted</span>}
         {(step.status === "running" || step.status === "pending") && <span className="shrink-0 text-faint">…</span>}
       </button>
@@ -223,7 +226,7 @@ function EditCard({ step }: { step: Tool }) {
         {patch && !failed && <Counts {...counts} />}
       </div>
       {failed && step.output ? (
-        <p className="border-t border-foreground/6 px-3 py-2 text-[13px] text-red-600 dark:text-red-400">
+        <p className="border-t border-foreground/6 px-3 py-2 text-[13px] text-destructive">
           {inFolder(step.output, ui?.folder)}
         </p>
       ) : (
@@ -377,7 +380,10 @@ function ChangesCard({ message }: { message: Message }) {
   if (run.checkpoint === null && edited) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <ShieldAlert className="size-4 text-faint" /> This folder isn&apos;t a git repository, so these changes can&apos;t be undone from Chat.
+        <ShieldAlert className="size-4 shrink-0 text-faint" />{" "}
+        {run.checkpointFailed
+          ? "Chat couldn't save a checkpoint, so these changes can't be undone from Chat."
+          : "This folder isn't a git repository, so these changes can't be undone from Chat."}
       </p>
     );
   }
@@ -408,7 +414,10 @@ function ChangesCard({ message }: { message: Message }) {
             <FileText className="size-4 shrink-0 text-faint" />
             <button
               type="button"
-              onClick={() => ui?.projectId && void window.chatAppDesktop?.openProjectPath?.(ui.projectId, f.path)}
+              onClick={() =>
+                ui?.projectId &&
+                void window.chatAppDesktop?.openProjectPath?.(ui.projectId, f.path).catch(() => ui.onNotice(cantOpenFile(f.path)))
+              }
               className="min-w-0 flex-1 truncate text-left font-mono text-[13px] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               {f.path}
@@ -429,7 +438,9 @@ function ChangesCard({ message }: { message: Message }) {
           </button>
           <button
             type="button"
-            onClick={() => ui?.projectId && void window.chatAppDesktop?.openProjectFolder?.(ui.projectId)}
+            onClick={() =>
+              ui?.projectId && void window.chatAppDesktop?.openProjectFolder?.(ui.projectId).catch(() => ui.onNotice(CANT_OPEN_FOLDER))
+            }
             className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             <FolderOpen className="size-4" /> Open in Finder

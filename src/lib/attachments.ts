@@ -111,7 +111,7 @@ export async function readFiles(files: File[], room: number) {
   const failed: string[] = [];
   for (const f of files) {
     if (added.length >= room) {
-      failed.push(`${f.name} (at most ${MAX_ATTACHMENTS} files)`);
+      failed.push(`${f.name} is past the limit of ${MAX_ATTACHMENTS} files`);
       continue;
     }
     try {
@@ -120,7 +120,13 @@ export async function readFiles(files: File[], room: number) {
       failed.push(`${f.name} ${(e as Error).message}`);
     }
   }
-  return { added, error: failed.length ? `Couldn't attach ${failed.join("; ")}.` : null };
+  return { added, failed, error: refusal(failed) };
+}
+
+/** What wasn't attached and why, the same way wherever the files came from: each is a file's
+ *  name and what is wrong with it ("photo.png is over 20 MB"). Null when there's nothing to say. */
+export function refusal(failed: string[]) {
+  return failed.length ? `Not attached: ${failed.join("; ")}.` : null;
 }
 
 /** A dropped folder's top-level names, from the browser's file system entry. */

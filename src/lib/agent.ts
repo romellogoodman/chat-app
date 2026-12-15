@@ -8,6 +8,7 @@ import { fillPrompt } from "./prompts";
 import { actions, getState, uid } from "./store";
 import { contextLength } from "./context";
 import { interruptRun, unsettled } from "./agent-runs";
+import { bridgeText, NO_ANTHROPIC_KEY, NO_MODEL, withDetails } from "./messages";
 import { ANTHROPIC_DEFAULT_MODEL, type AgentStep, type ApprovalMode, type Chat, type Message, type Settings } from "./types";
 
 const desktop = () => (typeof window === "undefined" ? undefined : window.chatAppDesktop);
@@ -18,10 +19,6 @@ export function agentsAvailable() {
 
 /** Per chat: the assistant message events go into, and where each content block landed. */
 const live = new Map<string, { messageId: string; turn: number; blocks: Map<string, number> }>();
-
-function readable(e: unknown) {
-  return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
-}
 
 function editMessage(chatId: string, messageId: string, fn: (m: Message) => Message) {
   actions.updateChat(chatId, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === messageId ? fn(m) : m)) }));
@@ -201,7 +198,7 @@ function applyToMessage(
       // pi ended before the run settled: what was still going won't finish.
       if (event.code) {
         const ended = interruptRun(m);
-        return { ...ended, error: `pi stopped (exit ${event.code}).${event.stderr ? `\n${event.stderr}` : ""}` };
+        return { ...ended, error: withDetails("The agent stopped unexpectedly. Send your message again to restart it.", event.stderr) };
       }
       return interruptRun(m);
   }
@@ -260,15 +257,15 @@ export async function sendToAgent(chatId: string, text: string) {
   live.set(chatId, { messageId: reply.id, turn: 0, blocks: new Map() });
   actions.setAgentStatus(chatId, "running");
   const fail = (e: unknown) => {
-    editMessage(chatId, reply.id, (m) => ({ ...m, error: readable(e), run: { ...m.run!, ms: Date.now() - now } }));
+    editMessage(chatId, reply.id, (m) => ({ ...m, error: bridgeText(e), run: { ...m.run!, ms: Date.now() - now } }));
     actions.setAgentStatus(chatId, null);
     live.delete(chatId);
   };
   try {
     const { settings } = state;
     const model = agentModel(settings);
-    if (!model.model) throw new Error("Choose a model first: agent chats need one by name.");
-    if (model.provider === "anthropic" && !model.apiKey) throw new Error("Add your Anthropic API key in Settings first.");
+    if (!model.model) throw new Error(NO_MODEL);
+    if (model.provider === "anthropic" && !model.apiKey) throw new Error(NO_ANTHROPIC_KEY);
     if (!(await bridge.agentRunning?.(chatId))) {
       await bridge.startAgent(chatId, {
         projectId: chat.projectId,
@@ -280,8 +277,17 @@ export async function sendToAgent(chatId: string, text: string) {
         network: chat.agent.network === true,
       });
     }
-    const checkpoint = await bridge.agentCheckpoint?.(chatId, chat.projectId).catch(() => null);
-    editMessage(chatId, reply.id, (m) => ({ ...m, run: { ...m.run!, checkpoint: checkpoint ?? null } }));
+    // null: the folder isn't a git repository. A throw is any other failure (git missing, a locked
+    // index, a full disk): say that, not "isn't a git repository".
+    let checkpointFailed = false;
+    const checkpoint = await bridge.agentCheckpoint?.(chatId, chat.projectId).catch(() => {
+      checkpointFailed = true;
+      return null;
+    });
+    editMessage(chatId, reply.id, (m) => ({
+      ...m,
+      run: { ...m.run!, checkpoint: checkpoint ?? null, ...(checkpointFailed && { checkpointFailed }) },
+    }));
     await bridge.sendToAgent(chatId, text);
   } catch (e) {
     fail(e);

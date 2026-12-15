@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { listModels } from "@/lib/client";
+import { bridgeText } from "@/lib/messages";
 import { CONTEXT_CHOICES, contextLength, shortTokens } from "@/lib/context";
 import { exportAllChats, importChatsFile } from "@/lib/files";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
@@ -402,19 +403,14 @@ function modelRows({
     );
   };
 
-  const browser = !proxy || settings.connection === "browser";
   const corsAdvice =
     settings.provider === "ollama"
       ? " Ollama answers this page only when started with OLLAMA_ORIGINS set to this site."
       : info.local
         ? ` Turn on CORS in ${info.name}'s server settings.`
         : "";
-  const modelError = models.error && (
-    <>
-      {models.error}
-      {browser && corsAdvice}
-    </>
-  );
+  // Already in plain words, with what to allow when the browser was refused (src/lib/messages.ts).
+  const modelError = models.error;
 
   const ids = models.list?.map((m) => m.id) ?? [];
   const choices = [
@@ -726,7 +722,8 @@ function useChatRows(startImport?: boolean): RowSpec[] {
   const run = (task: () => Promise<string | null>, set: (s: Status) => void) =>
     task().then(
       (text) => set(text ? { text } : null),
-      (e) => set({ text: (e as Error).message, error: true }),
+      // From the desktop app's dialogs the message comes wrapped; show only its own words.
+      (e) => set({ text: bridgeText(e), error: true }),
     );
   const started = useRef(false);
   useEffect(() => {
@@ -1000,7 +997,7 @@ function useUpdateRows(desktop: Desktop): RowSpec[] {
       : available
         ? `Version ${check.version} is ready to install. Chat restarts to finish.`
         : check
-          ? check.message ?? "Couldn't check for updates."
+          ? check.message ?? "Chat couldn't check for updates. Try again in a moment."
           : undefined);
   return [
     {
@@ -1009,7 +1006,8 @@ function useUpdateRows(desktop: Desktop): RowSpec[] {
       hint: "Updates come from this app's release feed.",
       keywords: "update version release install restart",
       note,
-      noteTone: error || check?.state === "error" ? "error" : "ok",
+      // Not being able to check ("none-configured") is a failure too, not good news.
+      noteTone: error || (check && check.state !== "up-to-date" && check.state !== "available") ? "error" : "ok",
       control: (
         <>
           {available && desktop.installUpdate && (

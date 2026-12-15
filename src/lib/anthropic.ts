@@ -4,6 +4,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { BetaMessageStream } from "@anthropic-ai/sdk/lib/BetaMessageStream";
 import { splitDataUrl, type ChatMessage } from "./attachments";
+import { APP_SERVER_DOWN, NO_ANTHROPIC_KEY, serverError, withSaid } from "./messages";
 import type { ModelInfo } from "./openai";
 
 type StreamParams = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
@@ -86,15 +87,16 @@ export async function fetchModels(client: Anthropic): Promise<ModelInfo[]> {
 
 /** A readable message from an SDK error. `noKey`: the request had no key of its own. */
 export function errorMessage(e: unknown, noKey = false): string {
-  if (noKey && !(e instanceof Anthropic.APIError)) {
-    return "No Anthropic key. Add one in Settings, or set ANTHROPIC_API_KEY or run ant auth login on this computer.";
+  if (noKey && !(e instanceof Anthropic.APIError)) return NO_ANTHROPIC_KEY;
+  if (e instanceof Anthropic.APIConnectionTimeoutError)
+    return "Chat couldn't reach Anthropic: it took too long to answer. Try again in a moment.";
+  if (e instanceof Anthropic.APIConnectionError)
+    return "Chat couldn't reach Anthropic. Check your internet connection, then try again.";
+  if (e instanceof Anthropic.APIError) {
+    // The same sentences as any other server (src/lib/messages.ts), with Anthropic named.
+    if (typeof e.status === "number") return serverError(e.status, apiMessage(e), "Anthropic");
+    return withSaid("Anthropic's reply stopped with an error. Try again.", apiMessage(e));
   }
-  if (e instanceof Anthropic.AuthenticationError) return "Anthropic didn't accept the API key.";
-  if (e instanceof Anthropic.PermissionDeniedError) return `This key can't do that: ${apiMessage(e)}`;
-  if (e instanceof Anthropic.NotFoundError) return `Not found: ${apiMessage(e)}`;
-  if (e instanceof Anthropic.RateLimitError) return "Rate limited by Anthropic. Try again in a moment.";
-  if (e instanceof Anthropic.APIConnectionError) return "Couldn't reach Anthropic.";
-  if (e instanceof Anthropic.APIError) return `${e.status ?? "Error"}: ${apiMessage(e)}`;
   return (e as Error)?.message || String(e);
 }
 
@@ -138,12 +140,14 @@ export async function anthropicModels(apiKey: string, server: boolean): Promise<
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ apiKey }),
+    }).catch(() => {
+      throw new Error(APP_SERVER_DOWN);
     });
-    const json = await res.json();
-    if (!res.ok) throw new Error(json.error || res.statusText);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || serverError(res.status, "", "Chat's own server"));
     return json.models;
   }
-  if (!apiKey) throw new Error("Add your Anthropic API key to list models.");
+  if (!apiKey) throw new Error(NO_ANTHROPIC_KEY);
   try {
     return await fetchModels(anthropicClient(apiKey, true));
   } catch (e) {
@@ -166,15 +170,18 @@ export async function anthropicChat(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey, model, messages }),
         signal,
+      }).catch((e) => {
+        if (signal.aborted) throw e;
+        throw new Error(APP_SERVER_DOWN);
       });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(json.error || res.statusText);
+        throw new Error(json.error || serverError(res.status, "", "Chat's own server"));
       }
-      if (!res.body) throw new Error("Empty response");
+      if (!res.body) throw new Error("Anthropic sent nothing back. Try again.");
       await readMessageStream(BetaMessageStream.fromReadableStream(res.body), onDelta);
     } else {
-      if (!apiKey) throw new Error("Add your Anthropic API key in Settings.");
+      if (!apiKey) throw new Error(NO_ANTHROPIC_KEY);
       const stream = anthropicClient(apiKey, true).beta.messages.stream(chatParams(model, messages), { signal });
       await readMessageStream(stream, onDelta);
     }

@@ -40,7 +40,8 @@ export async function openImportFile(): Promise<{ name: string; text: string } |
 export async function readImportFile(file: File): Promise<{ name: string; text: string }> {
   if (!(await isZip(file))) return { name: file.name, text: await file.text() };
   const found = await readZipText(file, "conversations.json");
-  if (!found) throw new Error(`${file.name} has no conversations.json in it: is it a ChatGPT or Claude data export?`);
+  // The same sentence the desktop app gives (desktop/main.mjs).
+  if (!found) throw new Error("This .zip file has no conversations.json in it. Import the .zip that ChatGPT or Claude sent you, as it came.");
   return { name: file.name, text: found.text };
 }
 
@@ -149,11 +150,13 @@ export async function importChatsFile(): Promise<string | null> {
   return file && importText(file.name, file.text);
 }
 
-/** Merges a file's projects and chats in by id (newer copy wins), and says what happened. */
+/** Merges a file's projects and chats in by id (newer copy wins), and says what happened. Throws
+ *  when the file had nothing to import: that is a failure, not a result. */
 export async function importText(name: string, text: string): Promise<string> {
   const parsed = parseImport(text);
   const { chats, projects, damaged } = parsed;
-  if (!chats.length && !projects.length && !damaged.length && !parsed.empty) return `${name} has no chats in it.`;
+  const nothing = new Error(`${name} has no chats in it, so nothing was imported.`);
+  if (!chats.length && !projects.length && !damaged.length && !parsed.empty) throw nothing;
   // Projects first, so the chats land in them.
   const p = projects.length ? await importProjects(projects) : null;
   const r = actions.importChats(chats);
@@ -180,5 +183,6 @@ export async function importText(name: string, text: string): Promise<string> {
     ].filter(Boolean);
     if (left.length) summary += ` Left out: ${left.join(" and ")}.`;
   }
-  return summary.trim() || `${name} has no chats in it.`;
+  if (!summary.trim()) throw nothing;
+  return summary.trim();
 }

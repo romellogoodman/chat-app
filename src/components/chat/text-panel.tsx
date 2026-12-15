@@ -8,7 +8,7 @@ import { WidgetHostContext } from "@/components/gen-ui/context";
 import { codeFences } from "@/lib/markdown-blocks";
 import { actions } from "@/lib/store";
 import type { Message } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, copyText } from "@/lib/utils";
 
 /** Which block is open: the reply it is in and how its text starts (blocks have no ids). */
 type Open = { messageId: string; key: string } | null;
@@ -114,7 +114,8 @@ export function TextPanel({
   const editable = !streaming && !message.steps;
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? fence?.body ?? "";
-  const [copied, setCopied] = useState(false);
+  // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
 
   // Follow the text down while it's written.
@@ -148,7 +149,7 @@ export function TextPanel({
 
   useEffect(() => {
     if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
+    const t = setTimeout(() => setCopied(null), copied === "yes" ? 1500 : 2500);
     return () => clearTimeout(t);
   }, [copied]);
 
@@ -168,13 +169,13 @@ export function TextPanel({
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard.writeText(text);
-            setCopied(true);
+            void copyText(text).then((ok) => setCopied(ok ? "yes" : "no"));
           }}
-          aria-label={copied ? "Copied" : "Copy"}
+          aria-label={copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy"}
+          title={copied === "no" ? "Couldn't copy" : undefined}
           className={iconButton}
         >
-          {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+          {copied === "yes" ? <Check className="size-4" /> : copied === "no" ? <X className="size-4" /> : <Copy className="size-4" />}
         </button>
         <button type="button" onClick={onClose} aria-label="Close" className={iconButton}>
           <X className="size-4" />

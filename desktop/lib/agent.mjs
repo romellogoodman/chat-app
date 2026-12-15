@@ -18,6 +18,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+// What the page shows for a failure: one plain sentence, then the raw text on its own "Details:"
+// line, cut to a length a person might read (as withDetails in src/lib/messages.ts).
+const DETAILS_MAX = 600;
+function details(plain, raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return plain;
+  return `${plain}\nDetails: ${text.length > DETAILS_MAX ? `${text.slice(0, DETAILS_MAX).trimEnd()}…` : text}`;
+}
 const HOME = os.homedir();
 const GATE_TITLE = "chat-gate:";
 const STOP_GRACE_MS = 3000;
@@ -77,7 +85,7 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
   fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
   const file = path.join(agentDir, "models.json");
   if (provider === "anthropic") {
-    if (!apiKey) throw new Error("Add your Anthropic API key in Settings first.");
+    if (!apiKey) throw new Error("Add your Anthropic API key in Settings › Model."); // as src/lib/messages.ts
     const custom = baseUrl && !/^https:\/\/api\.anthropic\.com\/?$/.test(baseUrl);
     const config = { providers: custom ? { anthropic: { baseUrl: baseUrl.replace(/\/+$/, "") } } : {} };
     fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
@@ -251,10 +259,10 @@ export function toPageEvent(record) {
     case "compaction_start":
       return { type: "notice", text: "Compacting the conversation to fit the model's context…" };
     case "extension_error":
-      return { type: "error", text: `The chat-gate extension failed: ${record.error}` };
+      return { type: "error", text: details("The part of the agent that asks for your approval failed.", record.error) };
     case "response":
       return record.success === false && record.command !== "parse"
-        ? { type: "error", text: `${record.command}: ${record.error}` }
+        ? { type: "error", text: details("The agent couldn't do what Chat asked of it.", `${record.command}: ${record.error}`) }
         : null;
     case "extension_ui_request": {
       if (record.method === "select" && typeof record.title === "string" && record.title.startsWith(GATE_TITLE)) {
@@ -416,12 +424,12 @@ export class AgentRunner {
     });
     child.stdin.on("error", () => {}); // a closed pipe after exit
     child.on("error", (error) => {
-      emit({ type: "error", text: `Couldn't start pi: ${error.message}` });
+      emit({ type: "error", text: details("Chat couldn't start the agent (pi).", error.message) });
     });
     child.on("exit", (code, signal) => {
       if (this.agents.get(chatId) === agent) this.agents.delete(chatId);
       for (const resolve of agent.waiters.values()) resolve(null);
-      emit({ type: "exit", code, signal, ...(code && { stderr: agent.stderr.trim().slice(-2000) }) });
+      emit({ type: "exit", code, signal, ...(code && { stderr: agent.stderr.trim().slice(-DETAILS_MAX) }) });
     });
     return { pid: child.pid };
   }
@@ -450,8 +458,8 @@ export class AgentRunner {
     if (!agent) throw new Error("This chat's agent isn't running.");
     const command = agent.running ? { type: "steer", message } : { type: "prompt", message };
     const response = await this.request(chatId, command);
-    if (!response) throw new Error("The agent stopped.");
-    if (!response.success) throw new Error(response.error || "pi didn't take the message.");
+    if (!response) throw new Error("The agent stopped before it took your message. Send it again to restart it.");
+    if (!response.success) throw new Error(details("The agent didn't take your message. Send it again.", response.error));
     return { disposition: response.data?.disposition ?? (agent.running ? "queued" : "started") };
   }
 
