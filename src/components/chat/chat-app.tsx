@@ -1,5 +1,5 @@
 "use client";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Bot, ChevronRight, FolderOpen, Folders, Ghost, GitBranch, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
 import {
   DropdownMenu,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { chatModels } from "@/lib/openai";
+import { modelLimitsVersion, subscribeModelLimits } from "@/lib/context";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
   inferProvider,
@@ -151,6 +152,20 @@ export function ChatApp() {
       live = false;
     };
   }, [unchosen, settings.provider, settings.baseUrl]);
+
+  // The model's real context length, where its server reports one: read with the model list when
+  // the server or model changes, and for a local server each time the window comes forward (a
+  // model loaded again may have another size). Redraws whatever shows the limit.
+  useSyncExternalStore(subscribeModelLimits, modelLimitsVersion, () => 0);
+  const localServer = providerInfo(settings.provider).local;
+  useEffect(() => {
+    if (!loaded || settings.provider === "anthropic") return;
+    const read = () => void listModels(getState().settings).catch(() => {});
+    read();
+    if (!localServer) return;
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [loaded, localServer, settings.provider, settings.baseUrl, settings.apiKey, settings.model]);
 
   // Desktop: replies that finished while no window of ours was focused, shown on the Dock icon.
   // The app clears the badge itself when a window comes forward; the count restarts then too.
