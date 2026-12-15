@@ -116,7 +116,7 @@ function AllowedTag({ step }: { step: Tool }) {
   if (!label) return null;
   const bad = step.allowed === "denied" || step.allowed === "blocked" || step.allowed === "cancelled";
   return (
-    <span className={cn("flex shrink-0 items-center gap-1 text-xs", bad ? "text-red-600 dark:text-red-400" : "text-faint")}>
+    <span className={cn("flex shrink-0 items-center gap-1 text-xs", bad ? "text-destructive" : "text-faint")}>
       {bad ? <X className="size-3" /> : <Check className="size-3" />}
       {label}
     </span>
@@ -140,7 +140,7 @@ function ToolLine({ step }: { step: Tool }) {
         <span className="shrink-0 capitalize">{step.name}</span>
         {path && <span className="truncate font-mono text-[13px] text-foreground">{path}</span>}
         {lines > 0 && <span className="shrink-0 text-faint">· {lines} lines</span>}
-        {step.status === "error" && <span className="shrink-0 text-red-600 dark:text-red-400">· failed</span>}
+        {step.status === "error" && <span className="shrink-0 text-destructive">· failed</span>}
         {step.status === "interrupted" && <span className="shrink-0 text-faint">· interrupted</span>}
         {(step.status === "running" || step.status === "pending") && <span className="shrink-0 text-faint">…</span>}
       </button>
@@ -226,7 +226,7 @@ function EditCard({ step }: { step: Tool }) {
         {patch && !failed && <Counts {...counts} />}
       </div>
       {failed && step.output ? (
-        <p className="border-t border-foreground/6 px-3 py-2 text-[13px] text-red-600 dark:text-red-400">
+        <p className="border-t border-foreground/6 px-3 py-2 text-[13px] text-destructive">
           {inFolder(step.output, ui?.folder)}
         </p>
       ) : (

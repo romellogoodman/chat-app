@@ -380,7 +380,11 @@ export function ProjectForm({
               </ul>
             )}
             {source === "upload" && <RefusedFiles refused={refused} onDismiss={() => setRefused([])} />}
-            {folderError && <p className="text-xs text-destructive">{folderError}</p>}
+            {folderError && (
+              <p role="alert" className="text-xs text-destructive">
+                {folderError}
+              </p>
+            )}
           </div>
         )}
 
