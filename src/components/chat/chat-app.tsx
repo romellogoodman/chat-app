@@ -9,7 +9,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { chatModels } from "@/lib/openai";
-import { modelLimitsVersion, subscribeModelLimits } from "@/lib/context";
+import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
+import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
 import {
   inferProvider,
@@ -89,6 +90,8 @@ export function ChatApp() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
+  // The chat whose oldest messages are being summarized, to make room before its reply.
+  const [summarizingId, setSummarizingId] = useState<string | null>(null);
   // Why the draft couldn't be sent; the draft stays in the box.
   const [sendError, setSendError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -204,25 +207,20 @@ export function ChatApp() {
     const { settings } = getState();
     const current = getState().chats.find((c) => c.id === chatId);
     if (!current) return;
-    let history: ChatMessage[] = current.messages
-      .filter((m) => !m.error || m.content)
-      .map((m) => {
-        const message = toChatMessage(m);
-        if (m.role !== "assistant") return message;
-        return { ...message, content: historyText(m, message.content), ...(m.parts && { reply: m }) };
-      });
+    // What goes to the model: the summary of the oldest messages, if the chat has outgrown the
+    // model's context before, and every message after it.
+    const visible = sendable(current.messages);
+    let history: ChatMessage[] = visible.map((m) => {
+      const message = toChatMessage(m);
+      if (m.role !== "assistant") return message;
+      return { ...message, content: historyText(m, message.content), ...(m.parts && { reply: m }) };
+    });
     // What the person changed in this chat's widgets since the last turn, in a few words.
     history = withWidgetChanges(history, current.messages);
-    // The global system prompt, then the project's instructions.
-    // Its files go in as far as the model's context allows (src/lib/context.ts).
+    let summary = current.summary;
+    let from = summary ? visible.findIndex((m) => m.id === summary!.upTo) + 1 : 0;
+    if (!from) summary = undefined;
     const project = getState().projects.find((p) => p.id === current.projectId);
-    const extra = project ? (await projectContext(project, settings, current.messages).catch(() => null))?.text : "";
-    if (extra) history.unshift({ role: "system", content: extra });
-    if (settings.systemPrompt.trim())
-      history.unshift({
-        role: "system",
-        content: settings.systemPrompt.trim(),
-      });
 
     const reply: Message = {
       id: uid(),
@@ -281,9 +279,61 @@ export function ChatApp() {
         throw new Error(
           "Choose a model first: use the model menu in the message box.",
         );
+      const context = contextLength(settings);
+      const summaryMessage = () => ({ role: "system", content: summaryText(summary!.text) });
+      // The conversation as the project's budget counts it (src/lib/projects.ts).
+      const counted = () => [...(summary ? [summaryMessage()] : []), ...history.slice(from)];
+      // The project's instructions, and its files as far as the context allows (src/lib/context.ts).
+      const plan = () => (project ? projectContext(project, settings, counted()).catch(() => null) : null);
+      let planned = await plan();
+      // The project's share is what it would send with the whole context to itself, so a long
+      // chat gets summarized before it pushes pinned files out.
+      const squeezed = planned?.items.some((i) => i.pinned && i.status !== "sent");
+      const projectTokens =
+        (squeezed && project ? await projectContext(project, settings, []).catch(() => null) : planned)?.tokens ?? 0;
+      // Room for the conversation: what the prompts, the project and the reply leave, and never
+      // less than a quarter of the context.
+      const room = Math.max(
+        Math.floor(context / 4),
+        context - promptTokens(settings) - projectTokens - replyRoom(context),
+      );
+      const tokens = history.map(messageTokens);
+      const used = tokens.slice(from).reduce((n, t) => n + t, summary ? messageTokens(summaryMessage()) : 0);
+      const cut = used > room ? cutIndex(history, tokens, from, room) : from;
+      if (cut > from) {
+        // Near full: the same model summarizes the oldest messages. If that fails the message
+        // goes as it would have, whole conversation and all.
+        setSummarizingId(chatId);
+        try {
+          const text = await summarize({
+            settings,
+            previous: summary?.text,
+            old: history.slice(from, cut),
+            maxTokens: summaryRoom(room),
+            context,
+            signal: controller.signal,
+          });
+          summary = { text, upTo: visible[cut - 1].id, at: Date.now() };
+          from = cut;
+          const made = summary;
+          actions.updateChat(chatId, (c) => ({ ...c, summary: made }));
+          planned = await plan();
+        } catch (e) {
+          if ((e as Error).name === "AbortError" || controller.signal.aborted) throw e;
+        } finally {
+          setSummarizingId(null);
+        }
+      }
+      // In order: the global system prompt, the project, the summary, then the recent messages.
+      const sent: ChatMessage[] = [
+        ...(settings.systemPrompt.trim() ? [{ role: "system", content: settings.systemPrompt.trim() }] : []),
+        ...(planned?.text ? [{ role: "system", content: planned.text }] : []),
+        ...(summary ? [summaryMessage()] : []),
+        ...history.slice(from),
+      ];
       await streamChat(
         settings,
-        history,
+        sent,
         (reply) => {
           if (reply.reasoning.length > seenReasoning) {
             seenReasoning = reply.reasoning.length;
@@ -716,7 +766,7 @@ export function ChatApp() {
           // Agent chats keep their own context (pi compacts it); a new chat without a project has
           // nothing to measure yet.
           !isAgent && (project || chat) ? (
-            <ContextMeter project={project} settings={settings} messages={chat?.messages ?? []} onOpenSettings={() => openSettings()} />
+            <ContextMeter project={project} settings={settings} messages={chat?.messages ?? []} summary={chat?.summary} onOpenSettings={() => openSettings()} />
           ) : undefined
         }
         placeholder={
@@ -1065,6 +1115,7 @@ export function ChatApp() {
                   key={chat.id}
                   chat={chat}
                   streaming={runningId === chat.id || Boolean(agentState)}
+                  summarizing={summarizingId === chat.id}
                   onRetry={chat.agent ? undefined : retry}
                 />
               </AgentUIContext>

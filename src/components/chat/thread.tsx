@@ -1,9 +1,39 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { Chat } from "@/lib/types";
 import { MessageView } from "./message";
+
+const note = "text-center text-xs text-faint";
+
+/** Where a long chat was summarized: the messages above stay on screen as written, but the model
+ *  now gets the summary in their place (src/lib/compact.ts). */
+function SummaryLine({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <span className="h-px flex-1 bg-foreground/8" />
+        <p className={note}>
+          This chat got long, so the model now reads a summary of the messages above.{" "}
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="rounded-sm underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            {open ? "Hide summary" : "Show summary"}
+          </button>
+        </p>
+        <span className="h-px flex-1 bg-foreground/8" />
+      </div>
+      {open && (
+        <p className="rounded-lg bg-foreground/4 px-3 py-2 text-xs whitespace-pre-wrap text-muted-foreground">{text}</p>
+      )}
+    </div>
+  );
+}
 
 /**
  * The scrolling message list. Mount it with `key={chat.id}` so each chat opens at its newest
@@ -14,10 +44,13 @@ import { MessageView } from "./message";
 export function Thread({
   chat,
   streaming,
+  summarizing = false,
   onRetry,
 }: {
   chat: Chat;
   streaming: boolean;
+  /** The oldest messages are being summarized to make room, before the reply starts. */
+  summarizing?: boolean;
   /** Missing for agent chats (a run can't be retried in place). */
   onRetry?: () => void;
 }) {
@@ -54,16 +87,23 @@ export function Thread({
           className="mx-auto flex w-full max-w-[768px] flex-col gap-7 px-6 pt-4 pb-10"
         >
           {messages.map((m, i) => (
-            <MessageView
-              key={m.id}
-              message={m}
-              streaming={streaming && i === messages.length - 1}
-              onRetry={
-                i === messages.length - 1 && m.role === "assistant"
-                  ? onRetry
-                  : undefined
-              }
-            />
+            <Fragment key={m.id}>
+              {summarizing && i === messages.length - 1 && i > 0 && (
+                <p className={note} role="status">
+                  Making room: summarizing earlier messages…
+                </p>
+              )}
+              <MessageView
+                message={m}
+                streaming={streaming && i === messages.length - 1}
+                onRetry={
+                  i === messages.length - 1 && m.role === "assistant"
+                    ? onRetry
+                    : undefined
+                }
+              />
+              {chat.summary?.upTo === m.id && <SummaryLine text={chat.summary.text} />}
+            </Fragment>
           ))}
         </div>
       </div>

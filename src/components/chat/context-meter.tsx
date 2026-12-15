@@ -7,9 +7,10 @@ import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { FileText, Pin } from "lucide-react";
 import { contextLength, replyRoom, reportedContextLength, shortTokens, type ContextItem, type ContextPlan } from "@/lib/context";
-import { historyTokens, projectContext } from "@/lib/projects";
+import { afterSummary, conversationTokens, promptTokens, summaryText } from "@/lib/compact";
+import { projectContext } from "@/lib/projects";
 import { actions } from "@/lib/store";
-import type { Message, Project, Settings } from "@/lib/types";
+import type { ChatSummary, Message, Project, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function Ring({ fill, warn }: { fill: number; warn: boolean }) {
@@ -47,23 +48,31 @@ export function ContextMeter({
   project,
   settings,
   messages,
+  summary,
   onOpenSettings,
 }: {
   /** Missing in a chat without a project: the meter then shows the conversation alone. */
   project?: Project;
   settings: Settings;
   messages: Message[];
+  /** The chat's summary, once its oldest messages were summarized for the model. */
+  summary?: ChatSummary;
   /** Opens Settings › Model, where the context length is set. */
   onOpenSettings?: () => void;
 }) {
   const [planned, setPlanned] = useState<{ projectId: string; plan: ContextPlan } | null>(null);
   const context = contextLength(settings);
+  // What the next send carries of the conversation: the summary, if any, and the messages after it.
+  const sent = afterSummary({ messages, summary });
   // Recount when the project, the model's context or the conversation's length changes.
-  const count = messages.length;
+  const count = sent.messages.length;
   useEffect(() => {
     if (!project) return;
     let live = true;
-    projectContext(project, settings, messages).then(
+    projectContext(project, settings, [
+      ...(sent.summary ? [{ content: summaryText(sent.summary.text) }] : []),
+      ...sent.messages,
+    ]).then(
       (plan) => live && setPlanned({ projectId: project.id, plan }),
       () => live && setPlanned(null),
     );
@@ -76,7 +85,8 @@ export function ContextMeter({
   const plan = project && planned?.projectId === project.id ? planned.plan : null;
   if (project && !plan) return null;
   const items = plan?.items ?? [];
-  const chatTokens = historyTokens(settings, messages);
+  const chatTokens = promptTokens(settings) + conversationTokens({ messages, summary });
+  const summarized = sent.summary ? messages.length - sent.messages.length : 0;
   const reply = replyRoom(context);
   const sentFiles = items.filter((i) => i.status === "sent");
   const filesTokens = sentFiles.reduce((n, i) => n + i.tokens, 0);
@@ -91,7 +101,7 @@ export function ContextMeter({
       ? "set in Settings"
       : reportedContextLength(settings) !== undefined
         ? "as the server reports it"
-        : "a guess, the server doesn't say";
+        : "a guess (the server doesn't say)";
   const seg = (n: number) => `${Math.max(0, Math.min(100, (n / context) * 100))}%`;
 
   const row = (swatch: string, label: React.ReactNode, tokens: number, extra?: React.ReactNode) => (
@@ -143,7 +153,13 @@ export function ContextMeter({
                   filesTokens,
                   <Pin className="size-3 shrink-0 text-faint" />,
                 )}
-              {row("bg-foreground/35", `This chat, ${messages.length} ${messages.length === 1 ? "message" : "messages"}`, chatTokens)}
+              {row(
+                "bg-foreground/35",
+                summarized
+                  ? `A summary of ${summarized} messages, then ${sent.messages.length} in full`
+                  : `This chat, ${messages.length} ${messages.length === 1 ? "message" : "messages"}`,
+                chatTokens,
+              )}
               {row("bg-foreground/15", "Room kept for the reply", reply)}
             </ul>
             {byName.length > 0 && (
@@ -201,7 +217,8 @@ export function ContextMeter({
                 )}
               </p>
               <p className="mt-2 text-xs text-faint">
-                Counted at about 4 characters a token. A bigger model or a new chat makes room.
+                Counted at about 4 characters a token. When a chat no longer fits, its oldest messages are
+                summarized for the model; you still see them all.
               </p>
             </div>
           </Popover.Popup>
