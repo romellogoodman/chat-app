@@ -268,6 +268,6 @@ export const DEFAULT_SETTINGS: Settings = {
   systemPrompt: PROMPT_PRESETS[0].text,
   customPrompt: "",
   connection: "auto",
-  interactive: "off",
+  interactive: "json",
   providers: {},
 };

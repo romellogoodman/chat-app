@@ -79,6 +79,7 @@ function CodeBlock({
 }
 
 const remarkPlugins = [remarkGfm];
+const WIDGET_START = /^\s*\{\s*"type"\s*:\s*"(?:variants|choices|chart|steps)"/;
 // rehype-highlight builds a new highlight.js instance (and recompiles every grammar) each time the
 // plugin is attached, and react-markdown attaches plugins on every render. Build it once and hand
 // the same transformer to every render.
@@ -93,7 +94,14 @@ function makeComponents(openLine: number): Components {
         /language-|hljs/.test(className || "") ||
         String(children).includes("\n");
       const incomplete = openLine >= 0 && node?.position?.start.line === openLine + 1;
-      if (block && /\blanguage-ui\b/.test(className || ""))
+      // Small models often label the widget's fence "json" (or nothing) instead of "ui": a block
+      // that opens like a widget is read as one, and stays a code block if it doesn't fit.
+      const widget =
+        block &&
+        (/\blanguage-ui\b/.test(className || "") ||
+          (!/\blanguage-(?!json\b)/.test(className || "") &&
+            WIDGET_START.test(textOf(node as HastNode | undefined))));
+      if (widget)
         return (
           <UiFence
             source={textOf(node as HastNode | undefined)}

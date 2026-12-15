@@ -58,7 +58,7 @@ export function pageToolText(output: unknown) {
 /** The ```ui fences of a reply's text with what the person did in each written after it. */
 function fencesWithState(m: Message, text: string) {
   if (!m.widgetState) return text;
-  return text.replace(/```ui\n([\s\S]*?)```/g, (fence, body: string) => {
+  return text.replace(/```(?:ui|json)\n([\s\S]*?)```/g, (fence, body: string) => {
     let input: { type?: string };
     try {
       input = JSON.parse(body);
