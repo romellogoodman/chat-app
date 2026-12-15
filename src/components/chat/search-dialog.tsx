@@ -5,7 +5,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Bot, MessageSquare, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { getState } from "@/lib/store";
+import { savedChats } from "@/lib/store";
 import { indexChats, searchChats, type SearchHit } from "@/lib/search";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -47,7 +47,7 @@ function SearchBody({ projects, onSelect }: { projects: Project[]; onSelect: (ch
   const [index, setIndex] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   // The chats as they are when the box opens; its text is lower-cased and joined once.
-  const [chats] = useState(() => getState().chats);
+  const [chats] = useState(() => savedChats());
   const entries = useMemo(() => indexChats(chats), [chats]);
   const hits: SearchHit[] = useMemo(
     () =>

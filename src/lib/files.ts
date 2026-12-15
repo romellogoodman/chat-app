@@ -3,7 +3,7 @@
 import { readZipText, isZip } from "./importers/zip";
 import { chatToMarkdown, parseImport, toChatsFile, type PortableProject } from "./portable";
 import { putProjectFileTexts, readProjectFiles } from "./project-files";
-import { actions, getState } from "./store";
+import { actions, getState, savedChats } from "./store";
 import type { Project } from "./types";
 
 /** Saves `text` as `name` (.json or .md). Resolves false if the person cancelled the dialog. */
@@ -86,8 +86,8 @@ async function portableProjects(projects: Project[]): Promise<PortableProject[]>
 
 /** Every chat in one file, with the projects. Resolves false if cancelled. */
 export async function exportAllChats() {
-  const { chats, projects } = getState();
-  return saveFile(`chats-${dateStamp()}.json`, toChatsFile(chats, new Date(), await portableProjects(projects)));
+  const { projects } = getState();
+  return saveFile(`chats-${dateStamp()}.json`, toChatsFile(savedChats(), new Date(), await portableProjects(projects)));
 }
 
 /** Merges a file's projects by id (newer wins) and stores their files' text. A file that came

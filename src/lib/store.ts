@@ -143,6 +143,12 @@ function migrate(saved: Partial<Settings>): Settings {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** The chats that are kept: every one but the incognito ones. */
+export function savedChats() {
+  const { chats } = state;
+  return chats.some((c) => c.private) ? chats.filter((c) => !c.private) : chats;
+}
+
 function persist() {
   // Streaming updates arrive many times a second; write at most every 300ms.
   clearTimeout(saveTimer);
@@ -153,7 +159,8 @@ function persist() {
     if (keysAt !== "loading") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     saveKeys();
     try {
-      localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats));
+      // Incognito chats are never written.
+      localStorage.setItem(CHATS_KEY, JSON.stringify(savedChats()));
     } catch (e) {
       // Pictures fill localStorage fastest (about 5 MB per site): keep the chats in this tab and
       // say so, rather than lose the settings write too.
@@ -190,10 +197,11 @@ let list = { from: [] as Chat[], key: "", chats: [] as Chat[] };
 function getChatList() {
   const { chats } = getState();
   if (list.from === chats) return list.chats;
-  const key = chats
+  const shown = savedChats();
+  const key = shown
     .map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}\u0000${c.projectId ?? ""}\u0000${c.pinnedAt ?? ""}\u0000${c.agent ? 1 : 0}`)
     .join("\u0001");
-  list = { from: chats, key, chats: key === list.key ? list.chats : chats };
+  list = { from: chats, key, chats: key === list.key ? list.chats : shown };
   return list.chats;
 }
 const SERVER_LIST: Chat[] = [];
@@ -231,6 +239,11 @@ export const actions = {
   },
   updateChat(id: string, fn: (chat: Chat) => Chat) {
     set({ chats: getState().chats.map((c) => (c.id === id ? fn(c) : c)) });
+  },
+  /** Forgets every incognito chat but the one on screen. */
+  dropPrivateChats(keepId: string | null) {
+    const { chats } = getState();
+    if (chats.some((c) => c.private && c.id !== keepId)) set({ chats: chats.filter((c) => !c.private || c.id === keepId) });
   },
   deleteChat(id: string) {
     set({ chats: getState().chats.filter((c) => c.id !== id) });

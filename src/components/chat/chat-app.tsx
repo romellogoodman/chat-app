@@ -1,6 +1,6 @@
 "use client";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChevronRight, FolderOpen, Folders, GitBranch, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
+import { Bot, ChevronRight, FolderOpen, Folders, Ghost, GitBranch, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,6 +76,8 @@ export function ChatApp() {
   const [draftAgent, setDraftAgent] = useState(false);
   // An agent reply whose changes are open in the Review pane, or being undone.
   const [reviewId, setReviewId] = useState<string | null>(null);
+  // The next new chat is incognito: kept out of storage and gone once it's left.
+  const [incognito, setIncognito] = useState(false);
   const [undoId, setUndoId] = useState<string | null>(null);
   // A Projects page over everything else: the list, or the form for a new project (id null) or
   // an existing one. A project's own page is the new-chat screen of that project (draftProjectId).
@@ -330,8 +332,11 @@ export function ChatApp() {
         messages: [message],
         createdAt: now,
         updatedAt: now,
-        ...(draftProjectId && projects.some((p) => p.id === draftProjectId) && { projectId: draftProjectId }),
+        ...(draftProjectId && projects.some((p) => p.id === draftProjectId)
+          ? { projectId: draftProjectId }
+          : incognito && { private: true }),
       };
+      setIncognito(false);
       actions.upsertChat(created);
       id = created.id;
       setActiveId(id);
@@ -410,6 +415,16 @@ export function ChatApp() {
   }, [chatId, running, respond]);
 
   const stop = () => abortRef.current?.abort();
+  // Leaving an incognito chat forgets it, and stops its reply if one is still coming.
+  useEffect(() => {
+    const { chats: all } = getState();
+    const leaving = all.filter((c) => c.private && c.id !== activeId);
+    if (!leaving.length) return;
+    if (leaving.some((c) => c.id === runningId)) abortRef.current?.abort();
+    actions.dropPrivateChats(activeId);
+    // Only leaving does this: a reply starting or ending in the chat on screen changes nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
 
   // Opening a page (not sending, not streaming) adds a history entry, so Back and Forward (and
   // ⌘[ / ⌘] on desktop) step through Projects, a project, its form and chats. Set just before the
@@ -421,6 +436,7 @@ export function ChatApp() {
     setActiveId(null);
     setDraftProjectId(null);
     setDraftAgent(false);
+    setIncognito(false);
     setInput("");
     if (onPhone()) setSidebarOpen(false);
   }, []);
@@ -592,7 +608,7 @@ export function ChatApp() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const address = chat
-    ? `chat=${chat.id}`
+    ? chat.private ? "" : `chat=${chat.id}`
     : page?.kind === "projects"
       ? "projects"
       : page?.kind === "project-form"
@@ -863,12 +879,28 @@ export function ChatApp() {
               <Bot className="size-3.5" /> Agent
             </span>
           )}
+          {(chat?.private || (incognito && !chat && !page && !project)) && (
+            <span className="ml-2 flex h-[22px] shrink-0 items-center gap-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground">
+              <Ghost className="size-3.5" /> Incognito
+            </span>
+          )}
           {agentState === "waiting" && (
             <span className="ml-1.5 flex h-[22px] shrink-0 items-center gap-1.5 rounded-full bg-amber-500/12 px-2 text-xs font-medium text-amber-700 dark:text-amber-300">
               <span className="size-1.5 rounded-full bg-amber-500" /> Waiting for you
             </span>
           )}
           <span className="flex-1" />
+          {!page && !chat && !project && (
+            <button
+              onClick={() => setIncognito((v) => !v)}
+              aria-label="Incognito chat"
+              aria-pressed={incognito}
+              title={incognito ? "Incognito is on: this chat won't be saved" : "Incognito chat: not saved"}
+              className={cn(headerButton, "aria-pressed:bg-foreground/6 aria-pressed:text-foreground")}
+            >
+              <Ghost className="size-[17px]" />
+            </button>
+          )}
           {!page && !chat && project && (
             <>
               <button
@@ -971,8 +1003,15 @@ export function ChatApp() {
           <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[14vh]">
             <div className="w-full max-w-[720px]">
               <h1 className="mb-7 text-center text-[28px] font-medium tracking-tight">
-                {project ? project.name : loaded ? greeting(settings.name) : "\u00a0"}
+                {project ? project.name : incognito ? "Incognito chat" : loaded ? greeting(settings.name) : "\u00a0"}
               </h1>
+              {incognito && !project && (
+                <p className="-mt-5 mb-7 text-center text-sm text-muted-foreground">
+                  Not saved, not in Search or exports, and gone when you leave it.
+                  {!providerInfo(settings.provider).local &&
+                    ` ${providerInfo(settings.provider).name === "Custom" ? "The model server" : providerInfo(settings.provider).name} still receives what you send.`}
+                </p>
+              )}
               {project && (
                 <p className="-mt-5 mb-7 text-center text-sm text-muted-foreground">
                   {project.instructions.trim() ? "Uses this project's instructions" : "No instructions yet"}

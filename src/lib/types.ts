@@ -103,6 +103,9 @@ export type Chat = {
   pinnedAt?: number;
   /** Agent chats (desktop): pi runs in the project's folder. */
   agent?: AgentChat;
+  /** Incognito: kept only in this window's memory. Never written to storage, and left out of the
+   *  sidebar, Search and exports; dropped when the person leaves it (src/lib/store.ts). */
+  private?: boolean;
   /** Imported from another app's data export (its id is then "chatgpt-…" / "claude-…"). */
   source?: "chatgpt" | "claude";
 };
