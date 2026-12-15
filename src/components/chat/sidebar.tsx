@@ -12,6 +12,8 @@ import {
   FolderInput,
   Folders,
   Loader,
+  Mail,
+  MailOpen,
   MessageSquare,
   MoreHorizontal,
   PanelLeft,
@@ -111,10 +113,18 @@ function ChatRow({
             ) : (
               <MessageSquare className="size-4 shrink-0 text-muted-foreground" />
             ))}
-          <span className="truncate">{chat.title}</span>
+          <span className={cn("truncate", chat.unread && "font-medium")}>{chat.title}</span>
         </button>
       )}
-      {!renaming && (status || (chat.agent && !icon)) && (
+      {!renaming && chat.unread && !status && (
+        // Hidden while the row's menu button shows.
+        <span
+          role="img"
+          aria-label="Unread"
+          className="pointer-events-none absolute right-3.5 size-2 rounded-full bg-sky-500 group-hover:opacity-0 group-focus-within:opacity-0"
+        />
+      )}
+      {!renaming && !(chat.unread && !status) && (status || (chat.agent && !icon)) && (
         // Hidden while the row's menu button shows.
         <span className="pointer-events-none absolute right-2.5 flex items-center gap-1 bg-inherit text-xs text-faint group-hover:opacity-0 group-focus-within:opacity-0">
           {status === "waiting" ? (
@@ -140,6 +150,10 @@ function ChatRow({
             <DropdownMenuItem onClick={() => actions.pinChat(chat.id, !chat.pinnedAt)}>
               {chat.pinnedAt ? <PinOff className="size-4" /> : <Pin className="size-4" />}
               {chat.pinnedAt ? "Unpin" : "Pin"}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.setUnread(chat.id, !chat.unread)}>
+              {chat.unread ? <MailOpen className="size-4" /> : <Mail className="size-4" />}
+              {chat.unread ? "Mark as read" : "Mark as unread"}
             </DropdownMenuItem>
             {(projects.length > 0 || chat.projectId) && (
               <DropdownMenuSub>

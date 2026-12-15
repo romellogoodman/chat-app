@@ -67,6 +67,7 @@ const chat = z.object({
   updatedAt: z.number(),
   projectId: z.string().optional(),
   pinnedAt: z.number().optional(),
+  unread: z.boolean().optional(),
   agent: z.looseObject({ mode: z.enum(["ask", "edits", "all"]) }).optional(),
   source: z.enum(["chatgpt", "claude"]).optional(),
   summary: z.object({ text: z.string(), upTo: z.string(), at: z.number() }).optional(),

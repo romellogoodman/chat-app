@@ -183,6 +183,7 @@ function applyToMessage(
       after.push(() => {
         actions.setAgentStatus(chatId, null);
         live.delete(chatId);
+        if (!event.aborted) actions.noteReply(chatId);
         void loadChanges(chatId, m.id);
       });
       return {

@@ -24,6 +24,7 @@ type State = {
 
 let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded: false, agentStatus: {} };
 const listeners = new Set<() => void>();
+let viewing: string | null = null;
 const SERVER_STATE: State = state;
 
 function load() {
@@ -199,7 +200,7 @@ function getChatList() {
   if (list.from === chats) return list.chats;
   const shown = savedChats();
   const key = shown
-    .map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}\u0000${c.projectId ?? ""}\u0000${c.pinnedAt ?? ""}\u0000${c.agent ? 1 : 0}`)
+    .map((c) => `${c.id}\u0000${c.title}\u0000${c.updatedAt}\u0000${c.projectId ?? ""}\u0000${c.pinnedAt ?? ""}\u0000${c.agent ? 1 : 0}\u0000${c.unread ? 1 : 0}`)
     .join("\u0001");
   list = { from: chats, key, chats: key === list.key ? list.chats : shown };
   return list.chats;
@@ -244,6 +245,25 @@ export const actions = {
   dropPrivateChats(keepId: string | null) {
     const { chats } = getState();
     if (chats.some((c) => c.private && c.id !== keepId)) set({ chats: chats.filter((c) => !c.private || c.id === keepId) });
+  },
+  /** Which chat is on screen (ChatApp says), so a reply landing there isn't called unread. */
+  setViewing(id: string | null) {
+    viewing = id;
+  },
+  /** A reply finished in `id`: unread unless the person is looking at that chat right now. */
+  noteReply(id: string) {
+    if (id === viewing && typeof document !== "undefined" && document.hasFocus()) return;
+    actions.setUnread(id, true);
+  },
+  setUnread(id: string, unread: boolean) {
+    const chat = getState().chats.find((c) => c.id === id);
+    if (!chat || Boolean(chat.unread) === unread || chat.private) return;
+    actions.updateChat(id, (c) => {
+      const next = { ...c };
+      if (unread) next.unread = true;
+      else delete next.unread;
+      return next;
+    });
   },
   deleteChat(id: string) {
     set({ chats: getState().chats.filter((c) => c.id !== id) });

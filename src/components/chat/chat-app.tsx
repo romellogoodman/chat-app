@@ -355,7 +355,10 @@ export function ChatApp() {
     } finally {
       abortRef.current = null;
       setRunningId(null);
-      if (!stopped) noteFinished();
+      if (!stopped) {
+        noteFinished();
+        actions.noteReply(chatId);
+      }
     }
   }, [noteFinished]);
 
@@ -532,6 +535,7 @@ export function ChatApp() {
   }, []);
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const selectChat = useCallback((id: string) => {
+    actions.setUnread(id, false);
     navRef.current = "push";
     setPage(null);
     setActiveId(id);
@@ -575,6 +579,14 @@ export function ChatApp() {
   const activeRef = useRef(activeId);
   useEffect(() => {
     activeRef.current = activeId;
+  }, [activeId]);
+  // Opening a chat, or coming back to the window with it open, reads it.
+  useEffect(() => {
+    actions.setViewing(activeId);
+    if (activeId) actions.setUnread(activeId, false);
+    const seen = () => activeId && actions.setUnread(activeId, false);
+    window.addEventListener("focus", seen);
+    return () => window.removeEventListener("focus", seen);
   }, [activeId]);
   useEffect(() => {
     return window.chatAppDesktop?.onMenuAction?.((action) => {

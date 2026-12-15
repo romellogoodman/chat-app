@@ -103,6 +103,8 @@ export type Chat = {
   pinnedAt?: number;
   /** Agent chats (desktop): pi runs in the project's folder. */
   agent?: AgentChat;
+  /** A reply arrived while the person was elsewhere, or they marked it so; the sidebar shows a dot. */
+  unread?: boolean;
   /** Incognito: kept only in this window's memory. Never written to storage, and left out of the
    *  sidebar, Search and exports; dropped when the person leaves it (src/lib/store.ts). */
   private?: boolean;
