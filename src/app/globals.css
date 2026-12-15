@@ -213,6 +213,8 @@ html[data-desktop] .desktop-inset { padding-left: 84px; }
 .prose-chat th, .prose-chat td { border: 1px solid var(--border); padding: 0.4em 0.75em; text-align: left; }
 .prose-chat th { background: var(--muted); font-weight: 600; }
 .prose-chat pre code { font-family: var(--font-geist-mono), ui-monospace, monospace; }
+/* The model's thinking: the same markdown, a size down. */
+.prose-reasoning .prose-chat { font-size: 14px; line-height: 1.625; }
 
 /* Code highlighting (highlight.js classes), from the --code-* tokens above: quiet, low-chroma
    hues at the text's own lightness, so code reads as text with a hint of structure. */

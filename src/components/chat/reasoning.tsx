@@ -1,7 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ChevronRight } from "lucide-react";
+
+// The same lazy chunk the replies use (message.tsx).
+const Markdown = lazy(() => import("./markdown").then((m) => ({ default: m.Markdown })));
 
 function duration(ms: number) {
   const s = Math.max(1, Math.round(ms / 1000));
@@ -9,7 +12,7 @@ function duration(ms: number) {
 }
 
 /**
- * The model's thinking text. Opens while the model thinks, closes once about a second after the
+ * The model's thinking text, drawn as markdown like the reply. Opens while the model thinks, closes once about a second after the
  * answer starts (unless the reader has toggled it), then says how long the thinking took.
  */
 export function Reasoning({
@@ -66,8 +69,10 @@ export function Reasoning({
         {label}
       </Collapsible.Trigger>
       <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-200 ease-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
-        <div className="mt-2 border-l-2 border-foreground/10 pl-3.5 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
-          {text}
+        <div className="prose-reasoning mt-2 border-l-2 border-foreground/10 pl-3.5 text-muted-foreground">
+          <Suspense fallback={<div className="prose-chat whitespace-pre-wrap">{text}</div>}>
+            <Markdown text={text.trim()} streaming={thinking} />
+          </Suspense>
         </div>
       </Collapsible.Panel>
     </Collapsible.Root>
