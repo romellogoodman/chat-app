@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { listModels } from "@/lib/client";
+import { bridgeText } from "@/lib/messages";
 import { CONTEXT_CHOICES, contextLength, shortTokens } from "@/lib/context";
 import { exportAllChats, importChatsFile } from "@/lib/files";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
@@ -721,7 +722,8 @@ function useChatRows(startImport?: boolean): RowSpec[] {
   const run = (task: () => Promise<string | null>, set: (s: Status) => void) =>
     task().then(
       (text) => set(text ? { text } : null),
-      (e) => set({ text: (e as Error).message, error: true }),
+      // From the desktop app's dialogs the message comes wrapped; show only its own words.
+      (e) => set({ text: bridgeText(e), error: true }),
     );
   const started = useRef(false);
   useEffect(() => {

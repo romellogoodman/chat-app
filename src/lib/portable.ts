@@ -142,7 +142,7 @@ export function parseImport(text: string): ParsedImport {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("This file isn't a chats export: it isn't valid JSON.");
+    throw new Error("Chat can't read this file: it isn't a chats export, or it is damaged or cut short.");
   }
   if (isChatGPTExport(data)) return { ...importChatGPT(data), projects: [] };
   if (isClaudeExport(data)) return { ...importClaude(data), projects: [] };
@@ -157,7 +157,7 @@ function parseChatsData(data: unknown): ParsedChats {
     const format = (data as { format?: unknown } | null)?.format;
     throw new Error(
       format === FORMAT
-        ? `This chats export is damaged (${describe(head.error)}).`
+        ? `This chats export is damaged: ${describe(head.error, "envelope")}.`
         : "This file isn't a chats export from Chat, or conversations.json from a ChatGPT or Claude export.",
     );
   }
@@ -173,7 +173,7 @@ function parseChatsData(data: unknown): ParsedChats {
       const title = (raw as { title?: unknown } | null)?.title;
       damaged.push({
         title: typeof title === "string" && title ? title : `Chat ${i + 1}`,
-        reason: describe(parsed.error),
+        reason: describe(parsed.error, "chat"),
       });
     }
   });
@@ -183,7 +183,7 @@ function parseChatsData(data: unknown): ParsedChats {
     if (parsed.success) projects.push(parsed.data);
     else {
       const name = (raw as { name?: unknown } | null)?.name;
-      damaged.push({ title: `Project ${typeof name === "string" && name ? name : i + 1}`, reason: describe(parsed.error) });
+      damaged.push({ title: `Project ${typeof name === "string" && name ? name : i + 1}`, reason: describe(parsed.error, "project") });
     }
   });
   return { chats, projects, damaged };
@@ -195,9 +195,42 @@ function fromFile(c: Chat): Chat {
   return { ...c, ...(c.agent && { agent: agentFromFile(c.agent) }), messages: c.messages.map(interruptRun) };
 }
 
-function describe(error: z.ZodError) {
+/** What a field is called in a sentence. */
+const FIELD_WORDS: Record<string, string> = {
+  id: "id",
+  title: "title",
+  name: "name",
+  role: "sender",
+  content: "text",
+  createdAt: "date",
+  updatedAt: "date",
+  addedAt: "date",
+  instructions: "instructions",
+  size: "size",
+  version: "version number",
+  chats: "list of chats",
+  projects: "list of projects",
+  messages: "list of messages",
+  files: "list of files",
+  attachments: "attachments",
+};
+
+/** The first thing wrong with a chat, a project or the file itself, in plain words: which message
+ *  or file, and what about it. Never the field path ("messages.0.role"). */
+function describe(error: z.ZodError, what: "chat" | "project" | "envelope") {
   const issue = error.issues[0];
-  return issue.path.length ? `${issue.path.join(".")}: ${issue.message}` : issue.message;
+  const [first, index, inner] = issue.path;
+  const missing = /received undefined/.test(issue.message);
+  const say = (owner: string, field: PropertyKey | undefined) => {
+    const word = typeof field === "string" ? FIELD_WORDS[field] : undefined;
+    if (!word) return `${owner} has a part Chat can't read`;
+    return missing ? `${owner} has no ${word}` : `${owner} has ${/^[aeiou]/.test(word) ? "an" : "a"} ${word} Chat can't read`;
+  };
+  if (what === "envelope") return issue.path.length ? say("the file", first) : "it isn't in the form Chat writes";
+  if (!issue.path.length) return `it isn't a ${what}`;
+  if (typeof index === "number" && first === "messages") return say(`message ${index + 1}`, inner);
+  if (typeof index === "number" && first === "files") return say(`file ${index + 1}`, inner);
+  return say("it", first);
 }
 
 /** One chat as Markdown to read outside the app or paste into notes. Widgets are written as the

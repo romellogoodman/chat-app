@@ -40,7 +40,8 @@ export async function openImportFile(): Promise<{ name: string; text: string } |
 export async function readImportFile(file: File): Promise<{ name: string; text: string }> {
   if (!(await isZip(file))) return { name: file.name, text: await file.text() };
   const found = await readZipText(file, "conversations.json");
-  if (!found) throw new Error(`${file.name} has no conversations.json in it: is it a ChatGPT or Claude data export?`);
+  // The same sentence the desktop app gives (desktop/main.mjs).
+  if (!found) throw new Error("This .zip file has no conversations.json in it. Import the .zip that ChatGPT or Claude sent you, as it came.");
   return { name: file.name, text: found.text };
 }
 

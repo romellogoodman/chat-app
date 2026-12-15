@@ -415,25 +415,26 @@ handle("save-file", async (win, name, text) => {
 });
 
 // A ChatGPT or Claude data export comes as a .zip (pictures and all, sometimes gigabytes); only its
-// conversations.json is read, with macOS's own unzip.
+// conversations.json is read, with macOS's own unzip. The sentences match the website's
+// (src/lib/importers/zip.ts, src/lib/files.ts).
 async function conversationsFromZip(file) {
   const run = (args) => execFileAsync("/usr/bin/unzip", args, { maxBuffer: CHATS_FILE_MAX_BYTES, encoding: "utf8" });
   let listing;
   try {
     listing = (await run(["-Z1", file])).stdout;
   } catch {
-    throw new Error("That .zip file is damaged or isn't a zip file.");
+    throw new Error("This .zip file is damaged or isn't a zip file.");
   }
   const entry = listing
     .split("\n")
     .filter((name) => (name === "conversations.json" || name.endsWith("/conversations.json")) && !name.startsWith("__MACOSX/"))
     .sort((a, b) => a.split("/").length - b.split("/").length)[0];
-  if (!entry) throw new Error(`${path.basename(file)} has no conversations.json in it: is it a ChatGPT or Claude data export?`);
+  if (!entry) throw new Error("This .zip file has no conversations.json in it. Import the .zip that ChatGPT or Claude sent you, as it came.");
   try {
     return (await run(["-p", file, entry.replace(/[[\]*?\\]/g, "\\$&")])).stdout;
   } catch (error) {
-    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("That export's conversations.json is too large to import.");
-    throw new Error("Couldn't read conversations.json from that .zip file.");
+    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("This .zip file's conversations.json is too large to import.");
+    throw new Error("Chat couldn't read conversations.json from this .zip file. Unzip it yourself, then import the conversations.json inside.");
   }
 }
 
@@ -448,7 +449,7 @@ handle("open-chats-file", async (win) => {
   if (canceled || !filePaths[0]) return null;
   const file = filePaths[0];
   if (path.extname(file).toLowerCase() === ".zip") return { name: path.basename(file), text: await conversationsFromZip(file) };
-  if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("That file is too large to import.");
+  if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("This file is too large to import.");
   return { name: path.basename(file), text: await fs.readFile(file, "utf8") };
 });
 

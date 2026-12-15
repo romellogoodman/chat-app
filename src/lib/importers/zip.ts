@@ -4,6 +4,11 @@
 // export with pictures costs no more than its conversations.json. Zip64 is handled (big exports
 // use it); encrypted and split archives are not.
 
+// The same sentences the desktop app gives for the same files (desktop/main.mjs).
+const DAMAGED = "This .zip file is damaged or isn't a zip file.";
+
+const UNREADABLE = "Chat couldn't read conversations.json from this .zip file. Unzip it yourself, then import the conversations.json inside.";
+
 const EOCD = 0x06054b50;
 const ZIP64_LOCATOR = 0x07064b50;
 const ZIP64_EOCD = 0x06064b50;
@@ -29,16 +34,16 @@ async function entries(blob: Blob): Promise<Entry[]> {
       break;
     }
   }
-  if (at < 0) throw new Error("This .zip file is damaged or isn't a zip file.");
+  if (at < 0) throw new Error(DAMAGED);
   let count = tail.getUint16(at + 10, true);
   let size = tail.getUint32(at + 12, true);
   let offset = tail.getUint32(at + 16, true);
   if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff) {
     const loc = at - 20;
-    if (loc < 0 || tail.getUint32(loc, true) !== ZIP64_LOCATOR) throw new Error("This .zip file is damaged.");
+    if (loc < 0 || tail.getUint32(loc, true) !== ZIP64_LOCATOR) throw new Error(DAMAGED);
     const z = u64(tail, loc + 8);
     const rec = await bytes(blob, z, z + 56);
-    if (rec.getUint32(0, true) !== ZIP64_EOCD) throw new Error("This .zip file is damaged.");
+    if (rec.getUint32(0, true) !== ZIP64_EOCD) throw new Error(DAMAGED);
     count = u64(rec, 32);
     size = u64(rec, 40);
     offset = u64(rec, 48);
@@ -48,7 +53,7 @@ async function entries(blob: Blob): Promise<Entry[]> {
   const decoder = new TextDecoder();
   let p = 0;
   for (let n = 0; n < count && p + 46 <= dir.byteLength; n++) {
-    if (dir.getUint32(p, true) !== CENTRAL) throw new Error("This .zip file is damaged.");
+    if (dir.getUint32(p, true) !== CENTRAL) throw new Error(DAMAGED);
     const flags = dir.getUint16(p + 8, true);
     const method = dir.getUint16(p + 10, true);
     let compressed = dir.getUint32(p + 20, true);
@@ -91,15 +96,15 @@ export async function readZipText(blob: Blob, name: string): Promise<{ path: str
     .sort((a, b) => a.name.split("/").length - b.name.split("/").length);
   const entry = matches[0];
   if (!entry) return null;
-  if (entry.flags & 1) throw new Error("This .zip file is encrypted.");
+  if (entry.flags & 1) throw new Error("This .zip file is locked with a password. Unzip it yourself, then import the conversations.json inside.");
   const head = await bytes(blob, entry.offset, entry.offset + 30);
-  if (head.getUint32(0, true) !== LOCAL) throw new Error("This .zip file is damaged.");
+  if (head.getUint32(0, true) !== LOCAL) throw new Error(DAMAGED);
   const start = entry.offset + 30 + head.getUint16(26, true) + head.getUint16(28, true);
   const data = blob.slice(start, start + entry.compressed);
   let stream: ReadableStream<Uint8Array>;
   if (entry.method === 0) stream = data.stream();
   else if (entry.method === 8) stream = data.stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  else throw new Error("This .zip file uses a compression this app can't read.");
+  else throw new Error(UNREADABLE);
   return { path: entry.name, text: await new Response(stream).text() };
 }
 
