@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
 import { chatModels } from "@/lib/openai";
+import { NO_MODEL } from "@/lib/messages";
 import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
 import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
 import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
@@ -276,9 +277,7 @@ export function ChatApp() {
     setRunningId(chatId);
     try {
       if (needsModel(settings) && !settings.model)
-        throw new Error(
-          "Choose a model first: use the model menu in the message box.",
-        );
+        throw new Error(NO_MODEL);
       const context = contextLength(settings);
       const summaryMessage = () => ({ role: "system", content: summaryText(summary!.text) });
       // The conversation as the project's budget counts it (src/lib/projects.ts).
@@ -434,7 +433,7 @@ export function ChatApp() {
     }
     if ((!text && !attachments.length) || runningId) return false;
     if (needsModel(settings) && !settings.model) {
-      setSendError("Choose a model first, from the model menu in the message box.");
+      setSendError(NO_MODEL);
       return false;
     }
     setSendError(null);
@@ -832,8 +831,8 @@ export function ChatApp() {
         }
       />
       {isAgent && !chat && <PreflightLine preflight={preflight} settings={settings} />}
-      {/* The start screen already says this under the box. */}
-      {sendError && chat && (
+      {/* In a chat and on a project's page; the start screen already says this under the box. */}
+      {sendError && (chat || project) && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">
           {sendError}
         </p>

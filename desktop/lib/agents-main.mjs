@@ -83,7 +83,7 @@ function modelOf(raw) {
   const { baseUrl, apiKey = "", model, contextWindow } = raw;
   const provider = raw.provider === "anthropic" ? "anthropic" : "openai";
   if (typeof baseUrl !== "string" || !/^https?:\/\//.test(baseUrl) || baseUrl.length > 500) throw new Error("Bad server address.");
-  if (typeof model !== "string" || !model || model.length > 256) throw new Error("Choose a model first.");
+  if (typeof model !== "string" || !model || model.length > 256) throw new Error("Choose a model first, from the model menu in the message box."); // as src/lib/messages.ts
   if (typeof apiKey !== "string" || apiKey.length > 4096) throw new Error("Not allowed.");
   const ctx = Number.isInteger(contextWindow) && contextWindow > 0 && contextWindow <= 4_194_304 ? contextWindow : undefined;
   return { provider, baseUrl, apiKey, model, contextWindow: ctx };

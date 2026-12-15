@@ -8,6 +8,7 @@ import { fillPrompt } from "./prompts";
 import { actions, getState, uid } from "./store";
 import { contextLength } from "./context";
 import { interruptRun, unsettled } from "./agent-runs";
+import { NO_ANTHROPIC_KEY, NO_MODEL } from "./messages";
 import { ANTHROPIC_DEFAULT_MODEL, type AgentStep, type ApprovalMode, type Chat, type Message, type Settings } from "./types";
 
 const desktop = () => (typeof window === "undefined" ? undefined : window.chatAppDesktop);
@@ -267,8 +268,8 @@ export async function sendToAgent(chatId: string, text: string) {
   try {
     const { settings } = state;
     const model = agentModel(settings);
-    if (!model.model) throw new Error("Choose a model first: agent chats need one by name.");
-    if (model.provider === "anthropic" && !model.apiKey) throw new Error("Add your Anthropic API key in Settings first.");
+    if (!model.model) throw new Error(NO_MODEL);
+    if (model.provider === "anthropic" && !model.apiKey) throw new Error(NO_ANTHROPIC_KEY);
     if (!(await bridge.agentRunning?.(chatId))) {
       await bridge.startAgent(chatId, {
         projectId: chat.projectId,

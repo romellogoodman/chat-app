@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
 import { shortTokens } from "@/lib/context";
+import { NO_ANTHROPIC_KEY, NO_MODEL } from "@/lib/messages";
 import type { ApprovalMode, Project, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -137,8 +138,8 @@ export function PreflightLine({ preflight, settings }: { preflight: AgentPreflig
         Agent chats run pi, which isn&apos;t installed. In Terminal: <code className="font-mono">{preflight.installHint}</code>
       </>,
     );
-  if (!settings.model && settings.provider !== "anthropic") return warn("Choose a model by name for agent chats.");
-  if (settings.provider === "anthropic" && !settings.apiKey) return warn("Add your Anthropic API key in Settings for agent chats.");
+  if (!settings.model && settings.provider !== "anthropic") return warn(NO_MODEL);
+  if (settings.provider === "anthropic" && !settings.apiKey) return warn(NO_ANTHROPIC_KEY);
   const lines: React.ReactNode[] = [];
   const g = preflight.git;
   const info = (

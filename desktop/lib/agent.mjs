@@ -77,7 +77,7 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
   fs.mkdirSync(agentDir, { recursive: true, mode: 0o700 });
   const file = path.join(agentDir, "models.json");
   if (provider === "anthropic") {
-    if (!apiKey) throw new Error("Add your Anthropic API key in Settings first.");
+    if (!apiKey) throw new Error("Add your Anthropic API key in Settings › Model."); // as src/lib/messages.ts
     const custom = baseUrl && !/^https:\/\/api\.anthropic\.com\/?$/.test(baseUrl);
     const config = { providers: custom ? { anthropic: { baseUrl: baseUrl.replace(/\/+$/, "") } } : {} };
     fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
