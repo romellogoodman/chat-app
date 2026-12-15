@@ -1,11 +1,12 @@
 "use client";
-// In the composer of a project chat: a ring with "7.4k / 32k", how full the next send is. Its
-// popover breaks it down: instructions, files sent, this chat, room for the reply; then files
-// sent by name only and files left out; and the context size for the current model.
+// In the composer of every plain chat: a ring, how full the next send is. A project chat shows the
+// numbers beside it ("7.4k / 32k"); a chat without a project shows the ring alone until it is near
+// full. Its popover breaks it down: instructions, files sent, this chat, room for the reply; then
+// files sent by name only and files left out; and the context size for the current model.
 import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { FileText, Pin } from "lucide-react";
-import { contextLength, replyRoom, shortTokens, type ContextItem, type ContextPlan } from "@/lib/context";
+import { contextLength, replyRoom, reportedContextLength, shortTokens, type ContextItem, type ContextPlan } from "@/lib/context";
 import { historyTokens, projectContext } from "@/lib/projects";
 import { actions } from "@/lib/store";
 import type { Message, Project, Settings } from "@/lib/types";
@@ -48,21 +49,23 @@ export function ContextMeter({
   messages,
   onOpenSettings,
 }: {
-  project: Project;
+  /** Missing in a chat without a project: the meter then shows the conversation alone. */
+  project?: Project;
   settings: Settings;
   messages: Message[];
   /** Opens Settings › Model, where the context length is set. */
   onOpenSettings?: () => void;
 }) {
-  const [plan, setPlan] = useState<ContextPlan | null>(null);
+  const [planned, setPlanned] = useState<{ projectId: string; plan: ContextPlan } | null>(null);
   const context = contextLength(settings);
   // Recount when the project, the model's context or the conversation's length changes.
   const count = messages.length;
   useEffect(() => {
+    if (!project) return;
     let live = true;
     projectContext(project, settings, messages).then(
-      (p) => live && setPlan(p),
-      () => live && setPlan(null),
+      (plan) => live && setPlanned({ projectId: project.id, plan }),
+      () => live && setPlanned(null),
     );
     return () => {
       live = false;
@@ -70,15 +73,25 @@ export function ContextMeter({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- messages are counted, not watched
   }, [project, settings.model, settings.systemPrompt, context, count]);
 
-  if (!plan) return null;
+  const plan = project && planned?.projectId === project.id ? planned.plan : null;
+  if (project && !plan) return null;
+  const items = plan?.items ?? [];
   const chatTokens = historyTokens(settings, messages);
   const reply = replyRoom(context);
-  const sentFiles = plan.items.filter((i) => i.status === "sent");
+  const sentFiles = items.filter((i) => i.status === "sent");
   const filesTokens = sentFiles.reduce((n, i) => n + i.tokens, 0);
-  const used = plan.tokens + chatTokens;
-  const byName = plan.items.filter((i) => !i.pinned && i.status === "listed");
-  const leftOut = plan.items.filter((i) => (i.pinned && i.status !== "sent") || i.status === "left");
+  const used = (plan?.tokens ?? 0) + chatTokens;
+  const byName = items.filter((i) => !i.pinned && i.status === "listed");
+  const leftOut = items.filter((i) => (i.pinned && i.status !== "sent") || i.status === "left");
   const warn = leftOut.length > 0 || used + reply > context;
+  // Without a project there is little to say until the chat is most of the way there.
+  const numbers = Boolean(project) || warn || used + reply > context * 0.8;
+  const source =
+    settings.contextLengths?.[settings.model || "*"] !== undefined
+      ? "set in Settings"
+      : reportedContextLength(settings) !== undefined
+        ? "as the server reports it"
+        : "a guess, the server doesn't say";
   const seg = (n: number) => `${Math.max(0, Math.min(100, (n / context) * 100))}%`;
 
   const row = (swatch: string, label: React.ReactNode, tokens: number, extra?: React.ReactNode) => (
@@ -100,7 +113,7 @@ export function ContextMeter({
         aria-label={`Context: ${shortTokens(used)} of ${shortTokens(context)} tokens`}
       >
         <Ring fill={used / context} warn={warn} />
-        {shortTokens(used)} / {shortTokens(context)}
+        {numbers && `${shortTokens(used)} / ${shortTokens(context)}`}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="top" align="end" sideOffset={8} className="z-50">
@@ -112,8 +125,8 @@ export function ContextMeter({
               </span>
             </div>
             <div className="mt-2.5 flex h-2 overflow-hidden rounded-full bg-foreground/8" aria-hidden>
-              <span className="bg-foreground" style={{ width: seg(plan.instructionsTokens) }} />
-              <span className="border-l border-popover bg-foreground/60" style={{ width: seg(filesTokens) }} />
+              {plan && <span className="bg-foreground" style={{ width: seg(plan.instructionsTokens) }} />}
+              {plan && <span className="border-l border-popover bg-foreground/60" style={{ width: seg(filesTokens) }} />}
               <span className="border-l border-popover bg-foreground/35" style={{ width: seg(chatTokens) }} />
               <span
                 className="border-l border-popover bg-[repeating-linear-gradient(135deg,var(--faint)_0_2px,transparent_2px_5px)] opacity-60"
@@ -122,7 +135,7 @@ export function ContextMeter({
             </div>
             <p className="mt-3 text-xs text-faint">Sent</p>
             <ul>
-              {row("bg-foreground", "Instructions", plan.instructionsTokens)}
+              {plan && row("bg-foreground", "Instructions", plan.instructionsTokens)}
               {sentFiles.length > 0 &&
                 row(
                   "bg-foreground/60",
@@ -160,7 +173,7 @@ export function ContextMeter({
                       {!i.pinned && (
                         <button
                           type="button"
-                          onClick={() => pin(project, i)}
+                          onClick={() => project && pin(project, i)}
                           className="flex items-center gap-1 rounded-md px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
                         >
                           <Pin className="size-3" /> Pin
@@ -173,7 +186,7 @@ export function ContextMeter({
             )}
             <div className="mt-3 border-t border-foreground/8 pt-3">
               <p className="text-xs text-faint">
-                Context size {shortTokens(context)}
+                Context size {shortTokens(context)}, {source}
                 {onOpenSettings && (
                   <>
                     {" · "}

@@ -713,7 +713,9 @@ export function ChatApp() {
         status={status}
         steer={isAgent}
         trailing={
-          project && !isAgent ? (
+          // Agent chats keep their own context (pi compacts it); a new chat without a project has
+          // nothing to measure yet.
+          !isAgent && (project || chat) ? (
             <ContextMeter project={project} settings={settings} messages={chat?.messages ?? []} onOpenSettings={() => openSettings()} />
           ) : undefined
         }
