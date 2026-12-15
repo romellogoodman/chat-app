@@ -8,7 +8,7 @@ import { fillPrompt } from "./prompts";
 import { actions, getState, uid } from "./store";
 import { contextLength } from "./context";
 import { interruptRun, unsettled } from "./agent-runs";
-import { NO_ANTHROPIC_KEY, NO_MODEL } from "./messages";
+import { bridgeText, NO_ANTHROPIC_KEY, NO_MODEL, withDetails } from "./messages";
 import { ANTHROPIC_DEFAULT_MODEL, type AgentStep, type ApprovalMode, type Chat, type Message, type Settings } from "./types";
 
 const desktop = () => (typeof window === "undefined" ? undefined : window.chatAppDesktop);
@@ -19,10 +19,6 @@ export function agentsAvailable() {
 
 /** Per chat: the assistant message events go into, and where each content block landed. */
 const live = new Map<string, { messageId: string; turn: number; blocks: Map<string, number> }>();
-
-function readable(e: unknown) {
-  return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
-}
 
 function editMessage(chatId: string, messageId: string, fn: (m: Message) => Message) {
   actions.updateChat(chatId, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === messageId ? fn(m) : m)) }));
@@ -202,7 +198,7 @@ function applyToMessage(
       // pi ended before the run settled: what was still going won't finish.
       if (event.code) {
         const ended = interruptRun(m);
-        return { ...ended, error: `pi stopped (exit ${event.code}).${event.stderr ? `\n${event.stderr}` : ""}` };
+        return { ...ended, error: withDetails("The agent stopped unexpectedly. Send your message again to restart it.", event.stderr) };
       }
       return interruptRun(m);
   }
@@ -261,7 +257,7 @@ export async function sendToAgent(chatId: string, text: string) {
   live.set(chatId, { messageId: reply.id, turn: 0, blocks: new Map() });
   actions.setAgentStatus(chatId, "running");
   const fail = (e: unknown) => {
-    editMessage(chatId, reply.id, (m) => ({ ...m, error: readable(e), run: { ...m.run!, ms: Date.now() - now } }));
+    editMessage(chatId, reply.id, (m) => ({ ...m, error: bridgeText(e), run: { ...m.run!, ms: Date.now() - now } }));
     actions.setAgentStatus(chatId, null);
     live.delete(chatId);
   };
