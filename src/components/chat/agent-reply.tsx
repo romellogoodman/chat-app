@@ -377,7 +377,10 @@ function ChangesCard({ message }: { message: Message }) {
   if (run.checkpoint === null && edited) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <ShieldAlert className="size-4 text-faint" /> This folder isn&apos;t a git repository, so these changes can&apos;t be undone from Chat.
+        <ShieldAlert className="size-4 shrink-0 text-faint" />{" "}
+        {run.checkpointFailed
+          ? "Chat couldn't save a checkpoint, so these changes can't be undone from Chat."
+          : "This folder isn't a git repository, so these changes can't be undone from Chat."}
       </p>
     );
   }

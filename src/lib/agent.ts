@@ -281,8 +281,17 @@ export async function sendToAgent(chatId: string, text: string) {
         network: chat.agent.network === true,
       });
     }
-    const checkpoint = await bridge.agentCheckpoint?.(chatId, chat.projectId).catch(() => null);
-    editMessage(chatId, reply.id, (m) => ({ ...m, run: { ...m.run!, checkpoint: checkpoint ?? null } }));
+    // null: the folder isn't a git repository. A throw is any other failure (git missing, a locked
+    // index, a full disk): say that, not "isn't a git repository".
+    let checkpointFailed = false;
+    const checkpoint = await bridge.agentCheckpoint?.(chatId, chat.projectId).catch(() => {
+      checkpointFailed = true;
+      return null;
+    });
+    editMessage(chatId, reply.id, (m) => ({
+      ...m,
+      run: { ...m.run!, checkpoint: checkpoint ?? null, ...(checkpointFailed && { checkpointFailed }) },
+    }));
     await bridge.sendToAgent(chatId, text);
   } catch (e) {
     fail(e);

@@ -83,6 +83,8 @@ export type AgentRun = {
   aborted?: boolean;
   /** A git checkpoint taken before the run (null: the folder isn't a git repository). */
   checkpoint?: { sha: string; at: number } | null;
+  /** With `checkpoint: null`: the folder is a git repository, but taking the checkpoint failed. */
+  checkpointFailed?: boolean;
   /** What changed in the folder during the run (since the checkpoint), once it's done. */
   changes?: { path: string; added: number; removed: number; status: "added" | "modified" | "deleted" }[];
   /** Undone to the checkpoint. */
