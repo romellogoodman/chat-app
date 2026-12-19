@@ -46,6 +46,11 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
 
   saveFile: (name, text) => invoke("save-file", String(name), String(text)),
   openChatsFile: () => invoke("open-chats-file"),
+  saveBytes: (name, bytes) => {
+    if (!ArrayBuffer.isView(bytes)) throw new TypeError("Pass a Uint8Array.");
+    return invoke("save-bytes", String(name), new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  },
+  openImportFile: () => invoke("open-import-file"),
 
   getSecret: (name) => invoke("get-secret", String(name)),
   setSecret: (name, value) => invoke("set-secret", String(name), value == null ? null : String(value)),

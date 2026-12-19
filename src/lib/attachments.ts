@@ -1,16 +1,19 @@
 // What a message can carry besides its words, and how it goes to the model. Pictures go as
 // pictures (OpenAI `image_url` parts with data URLs, Anthropic base64 image blocks); text files and
 // folders go in as fenced context after the words. Everything is kept with the chat (pictures once
-// each, as bytes: src/lib/storage/pictures.ts), and every send carries them, so sizes are capped:
-// pictures are shrunk, text is cut off.
+// each, as bytes: src/lib/storage/pictures.ts) and goes into every export and every send, so sizes
+// are capped: pictures are shrunk, text is cut off.
 import type { Attachment, Message } from "./types";
 
 /** Most attachments on one message. */
 export const MAX_ATTACHMENTS = 10;
 /** A picture's longest side after shrinking (what Claude and GPT look at anyway). */
 export const IMAGE_EDGE = 1568;
-/** Pictures at or under this (and IMAGE_EDGE) keep their own bytes; bigger ones are re-encoded. */
-const IMAGE_KEEP_BYTES = 1_000_000;
+/** Pictures at or under this (and IMAGE_EDGE) keep their own bytes; bigger ones are re-encoded as
+ *  JPEG (not WebP: llama.cpp-based servers read pictures with stb_image, which has no WebP). */
+const IMAGE_KEEP_BYTES = 300_000;
+/** See-through pictures stay PNG up to this, rather than going onto white as a JPEG. */
+const IMAGE_KEEP_ALPHA_BYTES = 1_000_000;
 /** The biggest picture file the page will open. */
 export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 /** A text file's most characters; the rest is cut and the model is told so. */
@@ -41,26 +44,43 @@ function readAs(file: Blob, how: "dataUrl" | "text"): Promise<string> {
   });
 }
 
-/** A picture as a data URL, shrunk to IMAGE_EDGE and re-encoded as JPEG when it's big. */
+/** A picture as a data URL, shrunk to IMAGE_EDGE and re-encoded as JPEG when it's big. A
+ *  see-through one stays PNG while it's under IMAGE_KEEP_ALPHA_BYTES. */
 async function imageDataUrl(file: File): Promise<{ dataUrl: string; mime: string }> {
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) throw new Error("isn't a picture this browser can open");
   const { width, height } = bitmap;
   const scale = Math.min(1, IMAGE_EDGE / Math.max(width, height));
-  if (scale === 1 && file.size <= IMAGE_KEEP_BYTES && IMAGE_TYPES.includes(file.type)) {
+  const known = IMAGE_TYPES.includes(file.type);
+  if (scale === 1 && file.size <= IMAGE_KEEP_BYTES && known) {
     bitmap.close();
     return { dataUrl: await readAs(file, "dataUrl"), mime: file.type };
   }
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
-  const ctx = canvas.getContext("2d")!;
-  // JPEG has no transparency: put see-through screenshots on white.
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
+  if (file.type !== "image/jpeg" && seeThrough(ctx, canvas.width, canvas.height)) {
+    if (scale === 1 && file.size <= IMAGE_KEEP_ALPHA_BYTES && known)
+      return { dataUrl: await readAs(file, "dataUrl"), mime: file.type };
+    const png = canvas.toDataURL("image/png");
+    // Base64 is 4 characters for every 3 bytes.
+    if (png.length * 0.75 <= IMAGE_KEEP_ALPHA_BYTES) return { dataUrl: png, mime: "image/png" };
+  }
+  // JPEG has no transparency: put see-through pictures on white.
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   return { dataUrl: canvas.toDataURL("image/jpeg", 0.85), mime: "image/jpeg" };
+}
+
+/** Whether any pixel is less than opaque. */
+function seeThrough(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const data = ctx.getImageData(0, 0, width, height).data;
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
+  return false;
 }
 
 function looksLikeText(file: File) {

@@ -720,6 +720,7 @@ function useChatRows(startImport?: boolean): RowSpec[] {
   const count = useChatList().length;
   const [exported, setExported] = useState<Status>(null);
   const [imported, setImported] = useState<Status>(null);
+  const [pictures, setPictures] = useState(true);
   const run = (task: () => Promise<string | null>, set: (s: Status) => void) =>
     task().then(
       (text) => set(text ? { text } : null),
@@ -738,27 +739,41 @@ function useChatRows(startImport?: boolean): RowSpec[] {
     {
       id: "export",
       label: "Export all chats",
-      hint: "One file with every chat, pictures and widgets included; your API key isn't in it.",
-      keywords: "backup save download file",
+      hint: "One .zip with every chat and widget, and each picture once; your API key isn't in it.",
+      keywords: "backup save download file zip pictures images",
       note: exported?.text,
       noteTone: exported?.error ? "error" : "ok",
       control: (
-        <button
-          type="button"
-          disabled={count === 0}
-          onClick={() =>
-            run(async () => ((await exportAllChats()) ? `Exported ${count} ${count === 1 ? "chat" : "chats"}.` : null), setExported)
-          }
-          className={button}
-        >
-          Export
-        </button>
+        <>
+          <label className="mr-1.5 inline-flex items-center gap-1.5 text-sm text-muted-foreground select-none">
+            <input
+              type="checkbox"
+              checked={pictures}
+              onChange={(e) => setPictures(e.target.checked)}
+              className="size-3.5 accent-foreground"
+            />
+            Include pictures
+          </label>
+          <button
+            type="button"
+            disabled={count === 0}
+            onClick={() =>
+              run(
+                async () => ((await exportAllChats({ pictures })) ? `Exported ${count} ${count === 1 ? "chat" : "chats"}.` : null),
+                setExported,
+              )
+            }
+            className={button}
+          >
+            Export
+          </button>
+        </>
       ),
     },
     {
       id: "import",
       label: "Import chats",
-      hint: "A Chat file, or a ChatGPT or Claude data export (the .zip, or its conversations.json). Adds new chats and updates older copies; never deletes.",
+      hint: "A Chat export (.zip or .json), or a ChatGPT or Claude data export (the .zip, or its conversations.json). Adds new chats and updates older copies; never deletes.",
       keywords: "chatgpt claude openai restore upload zip conversations",
       note: imported?.text,
       noteTone: imported?.error ? "error" : "ok",

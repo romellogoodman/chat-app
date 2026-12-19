@@ -69,6 +69,12 @@ export interface ChatAppDesktop {
   /** macOS's open dialog for one .json file (up to 200 MB) or a ChatGPT/Claude export .zip (its
    *  conversations.json, read with unzip); its name and text, or null when cancelled. */
   openChatsFile?(): Promise<{ name: string; text: string } | null>;
+  /** macOS's save dialog, starting in Downloads with `name` (.zip only), then writes `bytes` there
+   *  (up to 2 GB). The saved file's name, or null when cancelled. */
+  saveBytes?(name: string, bytes: Uint8Array): Promise<string | null>;
+  /** openChatsFile, except that one of Chat's own .zip exports (chats.json at its top, up to 2 GB)
+   *  comes back whole as bytes, for the page to read with its pictures. */
+  openImportFile?(): Promise<{ name: string; text: string } | { name: string; bytes: Uint8Array } | null>;
 
   // 4 · Secrets, encrypted with a key in the macOS Keychain. Names: [A-Za-z0-9._:-]{1,128}.
   getSecret?(name: string): Promise<string | null>;

@@ -1,6 +1,7 @@
 // Chats as a file you can carry: the same Chat shape the store keeps, in a versioned envelope.
 // One file moves chats between the website, the desktop app, another computer or a backup; a full
-// export also carries the projects (optional, so older files and older apps still work).
+// export also carries the projects (optional, so older files and older apps still work). A full
+// export is a .zip holding this file as chats.json, its pictures beside it (src/lib/chats-zip.ts).
 // No settings and never an API key: a file is something people send each other.
 import { z } from "zod";
 import { agentFromFile, interruptRun } from "./agent-runs";
@@ -144,6 +145,11 @@ export function parseImport(text: string): ParsedImport {
   } catch {
     throw new Error("Chat can't read this file: it isn't a chats export, or it is damaged or cut short.");
   }
+  return parseImportData(data);
+}
+
+/** parseImport for a file already parsed (chats.json from this app's .zip, src/lib/chats-zip.ts). */
+export function parseImportData(data: unknown): ParsedImport {
   if (isChatGPTExport(data)) return { ...importChatGPT(data), projects: [] };
   if (isClaudeExport(data)) return { ...importClaude(data), projects: [] };
   const own = parseChatsData(data);
