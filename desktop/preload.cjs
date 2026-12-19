@@ -117,4 +117,18 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   agentUndo: (projectId, sha, dryRun) => invoke("agent-undo", String(projectId), String(sha), dryRun !== false),
   openProjectPath: (projectId, relPath, reveal) =>
     invoke("open-project-path", String(projectId), String(relPath), Boolean(reveal)),
+
+  // Chats and projects in userData/chats.db. Changes from other windows come as they're saved,
+  // whether or not anything listens, so they aren't held.
+  db: {
+    load: () => invoke("db-load"),
+    save: (changes, pictures) => invoke("db-save", changes, pictures ?? []),
+    pictures: (hashes) => invoke("db-pictures", Array.from(hashes, String)),
+    onChange: (cb) => {
+      if (typeof cb !== "function") throw new TypeError("Pass a function.");
+      const listener = (_event, changes) => cb(changes);
+      ipcRenderer.on("chat:db-change", listener);
+      return () => ipcRenderer.off("chat:db-change", listener);
+    },
+  },
 });
