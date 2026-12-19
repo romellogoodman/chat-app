@@ -21,9 +21,10 @@ async function bytes(blob: Blob, start: number, end: number) {
 
 const u64 = (v: DataView, at: number) => Number(v.getBigUint64(at, true));
 
-type Entry = { name: string; method: number; flags: number; compressed: number; offset: number };
+export type ZipEntry = { name: string; method: number; flags: number; compressed: number; offset: number };
 
-async function entries(blob: Blob): Promise<Entry[]> {
+/** Every entry in the archive's central directory. */
+export async function zipEntries(blob: Blob): Promise<ZipEntry[]> {
   // The end record is the last 22 bytes plus a comment of up to 64 KB.
   const tailStart = Math.max(0, blob.size - 22 - 0xffff - 20);
   const tail = await bytes(blob, tailStart, blob.size);
@@ -49,7 +50,7 @@ async function entries(blob: Blob): Promise<Entry[]> {
     offset = u64(rec, 48);
   }
   const dir = await bytes(blob, offset, offset + size);
-  const out: Entry[] = [];
+  const out: ZipEntry[] = [];
   const decoder = new TextDecoder();
   let p = 0;
   for (let n = 0; n < count && p + 46 <= dir.byteLength; n++) {
@@ -86,10 +87,22 @@ async function entries(blob: Blob): Promise<Entry[]> {
   return out;
 }
 
+/** One entry's bytes as a stream, inflated if need be; `unreadable` is the error when the
+ *  entry uses a method other than store or deflate. */
+export async function zipEntryStream(blob: Blob, entry: ZipEntry, unreadable = UNREADABLE): Promise<ReadableStream<Uint8Array>> {
+  const head = await bytes(blob, entry.offset, entry.offset + 30);
+  if (head.getUint32(0, true) !== LOCAL) throw new Error(DAMAGED);
+  const start = entry.offset + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+  const data = blob.slice(start, start + entry.compressed);
+  if (entry.method === 0) return data.stream();
+  if (entry.method === 8) return data.stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  throw new Error(unreadable);
+}
+
 /** The text of the first entry whose path ends in `/name` or is `name` (the shallowest wins), or
  *  null when there's none. */
 export async function readZipText(blob: Blob, name: string): Promise<{ path: string; text: string } | null> {
-  const all = await entries(blob);
+  const all = await zipEntries(blob);
   const matches = all
     .filter((e) => e.name === name || e.name.endsWith(`/${name}`))
     .filter((e) => !e.name.startsWith("__MACOSX/"))
@@ -97,15 +110,7 @@ export async function readZipText(blob: Blob, name: string): Promise<{ path: str
   const entry = matches[0];
   if (!entry) return null;
   if (entry.flags & 1) throw new Error("This .zip file is locked with a password. Unzip it yourself, then import the conversations.json inside.");
-  const head = await bytes(blob, entry.offset, entry.offset + 30);
-  if (head.getUint32(0, true) !== LOCAL) throw new Error(DAMAGED);
-  const start = entry.offset + 30 + head.getUint16(26, true) + head.getUint16(28, true);
-  const data = blob.slice(start, start + entry.compressed);
-  let stream: ReadableStream<Uint8Array>;
-  if (entry.method === 0) stream = data.stream();
-  else if (entry.method === 8) stream = data.stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  else throw new Error(UNREADABLE);
-  return { path: entry.name, text: await new Response(stream).text() };
+  return { path: entry.name, text: await new Response(await zipEntryStream(blob, entry)).text() };
 }
 
 /** Zip files start with "PK\x03\x04" (or "PK\x05\x06" when empty). */
