@@ -1,17 +1,21 @@
 // Saving and opening files from the page: macOS's own dialogs in the desktop app, a download and a
 // file input on the web.
+import { chatsZip, isChatsZip, readChatsZip } from "./chats-zip";
 import { readZipText, isZip } from "./importers/zip";
-import { chatToMarkdown, parseImport, toChatsFile, type PortableProject } from "./portable";
+import { chatToMarkdown, parseImport, parseImportData, toChatsFile, type ParsedImport, type PortableProject } from "./portable";
 import { putProjectFileTexts, readProjectFiles } from "./project-files";
 import { actions, getState, savedChats } from "./store";
 import type { Project } from "./types";
 
-/** Saves `text` as `name` (.json or .md). Resolves false if the person cancelled the dialog. */
-export async function saveFile(name: string, text: string): Promise<boolean> {
-  const desktop = window.chatAppDesktop?.saveFile;
-  if (desktop) return (await desktop(name, text)) !== null;
-  const type = name.endsWith(".md") ? "text/markdown" : "application/json";
-  const url = URL.createObjectURL(new Blob([text], { type }));
+/** Saves `content` as `name` (.json or .md text, or a .zip Blob). Resolves false if the person
+ *  cancelled the dialog. */
+export async function saveFile(name: string, content: string | Blob): Promise<boolean> {
+  const desktop = window.chatAppDesktop;
+  if (typeof content === "string" && desktop?.saveFile) return (await desktop.saveFile(name, content)) !== null;
+  if (typeof content !== "string" && desktop?.saveBytes)
+    return (await desktop.saveBytes(name, new Uint8Array(await content.arrayBuffer()))) !== null;
+  const type = name.endsWith(".md") ? "text/markdown" : name.endsWith(".zip") ? "application/zip" : "application/json";
+  const url = URL.createObjectURL(typeof content === "string" ? new Blob([content], { type }) : content);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
@@ -20,11 +24,21 @@ export async function saveFile(name: string, text: string): Promise<boolean> {
   return true;
 }
 
+/** A file to import: text (a chats file, or a data export's conversations.json), or one of this
+ *  app's own .zip exports, read whole for its pictures. */
+export type ImportFile = { name: string; text: string } | { name: string; zip: Blob };
+
 /** Asks for a file to import and reads it; null if cancelled. On the web, call it from a click.
- *  A .zip (a ChatGPT or Claude data export as downloaded) gives its conversations.json. */
-export async function openImportFile(): Promise<{ name: string; text: string } | null> {
-  const desktop = window.chatAppDesktop?.openChatsFile;
-  if (desktop) return desktop();
+ *  A .zip is this app's export, or a ChatGPT or Claude data export as downloaded (its
+ *  conversations.json). */
+export async function openImportFile(): Promise<ImportFile | null> {
+  const desktop = window.chatAppDesktop;
+  if (desktop?.openImportFile) {
+    const picked = await desktop.openImportFile();
+    if (!picked) return null;
+    return "bytes" in picked ? { name: picked.name, zip: new Blob([picked.bytes as Uint8Array<ArrayBuffer>]) } : picked;
+  }
+  if (desktop?.openChatsFile) return desktop.openChatsFile();
   const file = await new Promise<File | null>((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
@@ -36,9 +50,11 @@ export async function openImportFile(): Promise<{ name: string; text: string } |
   return file && readImportFile(file);
 }
 
-/** A picked or dropped file's text, unzipping conversations.json from a data export's .zip. */
-export async function readImportFile(file: File): Promise<{ name: string; text: string }> {
+/** A picked or dropped file: text, this app's .zip as it is, or conversations.json unzipped from a
+ *  data export's .zip. */
+export async function readImportFile(file: File): Promise<ImportFile> {
   if (!(await isZip(file))) return { name: file.name, text: await file.text() };
+  if (await isChatsZip(file)) return { name: file.name, zip: file };
   const found = await readZipText(file, "conversations.json");
   // The same sentence the desktop app gives (desktop/main.mjs).
   if (!found) throw new Error("This .zip file has no conversations.json in it. Import the .zip that ChatGPT or Claude sent you, as it came.");
@@ -85,10 +101,13 @@ async function portableProjects(projects: Project[]): Promise<PortableProject[]>
   }));
 }
 
-/** Every chat in one file, with the projects. Resolves false if cancelled. */
-export async function exportAllChats() {
+/** Every chat in one .zip, with the projects and, unless `pictures` is false, each picture once.
+ *  Resolves false if cancelled. */
+export async function exportAllChats({ pictures = true }: { pictures?: boolean } = {}) {
   const { projects } = getState();
-  return saveFile(`chats-${dateStamp()}.json`, toChatsFile(savedChats(), new Date(), await portableProjects(projects)));
+  const now = new Date();
+  const zip = await chatsZip(savedChats(), await portableProjects(projects), { pictures }, now);
+  return saveFile(`chats-${dateStamp(now)}.zip`, zip);
 }
 
 /** Merges a file's projects by id (newer wins) and stores their files' text. A file that came
@@ -147,13 +166,18 @@ export async function copyMarkdown(id: string) {
  *  happened, or null if cancelled. Throws with a readable message when the file isn't one. */
 export async function importChatsFile(): Promise<string | null> {
   const file = await openImportFile();
-  return file && importText(file.name, file.text);
+  return file && importFile(file);
+}
+
+/** Reads an import file and merges it in (importParsed). */
+export async function importFile(file: ImportFile): Promise<string> {
+  const parsed = "zip" in file ? parseImportData(await readChatsZip(file.zip)) : parseImport(file.text);
+  return importParsed(file.name, parsed);
 }
 
 /** Merges a file's projects and chats in by id (newer copy wins), and says what happened. Throws
  *  when the file had nothing to import: that is a failure, not a result. */
-export async function importText(name: string, text: string): Promise<string> {
-  const parsed = parseImport(text);
+export async function importParsed(name: string, parsed: ParsedImport): Promise<string> {
   const { chats, projects, damaged } = parsed;
   const nothing = new Error(`${name} has no chats in it, so nothing was imported.`);
   if (!chats.length && !projects.length && !damaged.length && !parsed.empty) throw nothing;
