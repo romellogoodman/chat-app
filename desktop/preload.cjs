@@ -136,4 +136,19 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
       return () => ipcRenderer.off("chat:db-change", listener);
     },
   },
+
+  // Sync with the person's own Postgres. The connection string goes to main and stays there.
+  sync: {
+    status: () => invoke("sync-status"),
+    test: (url) => invoke("sync-test", String(url)),
+    connect: (url) => invoke("sync-connect", String(url)),
+    disconnect: () => invoke("sync-disconnect"),
+    now: () => invoke("sync-now"),
+    onStatus: (cb) => {
+      if (typeof cb !== "function") throw new TypeError("Pass a function.");
+      const listener = (_event, status) => cb(status);
+      ipcRenderer.on("chat:sync-status", listener);
+      return () => ipcRenderer.off("chat:sync-status", listener);
+    },
+  },
 });
