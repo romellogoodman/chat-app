@@ -5,6 +5,8 @@
 //
 // Each chat and project is one row of JSON. `changed_at` is the clock at the row's last local
 // write (a sync sends rows changed since it last ran; a chat's own updatedAt doesn't move on pin).
+// It only goes up: a write takes the clock, or one more than the newest `changed_at` already here
+// (a row pulled from another Mac whose clock runs ahead), so a later write always counts as newer.
 // A delete leaves a tombstone (data cleared, deleted_at set) so a sync can carry it elsewhere.
 // Pictures are kept once each, by SHA-256, as bytes; a chat's JSON says `picture:<hash>`.
 import { createHash } from "node:crypto";
@@ -79,6 +81,12 @@ export function openChatsDb(file = defaultFile()) {
   const put = { chats: upsert("chats"), projects: upsert("projects") };
   const drop = { chats: tombstone("chats"), projects: tombstone("projects") };
 
+  // The newest changed_at in the file: a local write is always later than it.
+  let newest = Math.max(
+    ...["chats", "projects"].map((t) => Number(db.prepare(`SELECT MAX(changed_at) AS m FROM ${t}`).get().m) || 0),
+  );
+  const tick = () => (newest = Math.max(Date.now(), newest + 1));
+
   function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -142,7 +150,7 @@ export function openChatsDb(file = defaultFile()) {
     /** One save, all or nothing: chats and projects (whole objects, pictures already as
      *  `picture:<hash>`), deleted ids, and pictures not yet stored. */
     save({ chats = [], projects = [], deletedChats = [], deletedProjects = [] }, newPictures = []) {
-      const now = Date.now();
+      const now = tick();
       transaction(() => {
         for (const p of newPictures) q.putPicture.run(p.hash, p.mime, p.bytes, now);
         for (const c of chats) put.chats.run(c.id, Math.trunc(c.updatedAt) || 0, now, JSON.stringify(c));
@@ -152,8 +160,108 @@ export function openChatsDb(file = defaultFile()) {
       });
     },
 
+    sync: syncSide(db, transaction, (at) => (newest = Math.max(newest, at))),
+
     close() {
       if (db.isOpen) db.close();
     },
   };
+}
+
+const TABLES = ["chats", "projects"];
+const isTable = (t) => TABLES.includes(t);
+
+/** What lib/sync.mjs needs from the file: rows changed since a point, rows from elsewhere written
+ *  with their own changed_at (so they don't count as local changes), pictures, and its cursors. */
+function syncSide(db, transaction, saw) {
+  const changed = Object.fromEntries(
+    TABLES.map((t) => [
+      t,
+      db.prepare(`SELECT id, updated_at, changed_at, deleted_at, data FROM ${t} WHERE changed_at > ? ORDER BY changed_at`),
+    ]),
+  );
+  const stamp = Object.fromEntries(TABLES.map((t) => [t, db.prepare(`SELECT changed_at FROM ${t} WHERE id = ?`)]));
+  const write = Object.fromEntries(
+    TABLES.map((t) => [
+      t,
+      db.prepare(
+        `INSERT INTO ${t} (id, updated_at, changed_at, deleted_at, data) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, changed_at = excluded.changed_at,
+         deleted_at = excluded.deleted_at, data = excluded.data`,
+      ),
+    ]),
+  );
+  const hasPicture = db.prepare("SELECT 1 FROM pictures WHERE hash = ?");
+  const picture = db.prepare("SELECT hash, mime, bytes FROM pictures WHERE hash = ?");
+  const putPicture = db.prepare(
+    "INSERT INTO pictures (hash, mime, bytes, changed_at) VALUES (?, ?, ?, ?) ON CONFLICT (hash) DO NOTHING",
+  );
+  const getMeta = db.prepare("SELECT value FROM meta WHERE key = ?");
+  const setMeta = db.prepare(
+    "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+  );
+  const dropMeta = db.prepare("DELETE FROM meta WHERE key = ?");
+
+  return {
+    /** Rows of `table` written since `since` (a changed_at), oldest first. */
+    changedSince(table, since) {
+      if (!isTable(table)) throw new Error(`No table ${table}`);
+      return changed[table].all(since).map((r) => ({
+        id: r.id,
+        updatedAt: Number(r.updated_at),
+        changedAt: Number(r.changed_at),
+        deletedAt: r.deleted_at == null ? null : Number(r.deleted_at),
+        data: r.data,
+      }));
+    },
+
+    /** Of these rows, the ones newer (by changedAt) than this file's copy. */
+    newer(table, rows) {
+      if (!isTable(table)) throw new Error(`No table ${table}`);
+      return rows.filter((r) => {
+        const here = stamp[table].get(r.id);
+        return !here || r.changedAt > Number(here.changed_at);
+      });
+    },
+
+    /** Writes rows from elsewhere and the pictures they need, in one transaction, each only if
+     *  still newer than this file's copy. Returns the rows it wrote. */
+    apply(table, rows, pictures = []) {
+      if (!isTable(table)) throw new Error(`No table ${table}`);
+      const now = Date.now();
+      return transaction(() => {
+        for (const p of pictures) putPicture.run(p.hash, p.mime, p.bytes, now);
+        const done = [];
+        for (const r of rows) {
+          const here = stamp[table].get(r.id);
+          if (here && r.changedAt <= Number(here.changed_at)) continue;
+          write[table].run(r.id, r.updatedAt, r.changedAt, r.deletedAt, r.deletedAt == null ? r.data : null);
+          saw(r.changedAt);
+          done.push(r);
+        }
+        return done;
+      });
+    },
+
+    /** Of these hashes, the ones not stored here. */
+    missingPictures(hashes) {
+      return [...new Set(hashes)].filter((h) => !hasPicture.get(h));
+    },
+
+    picture(hash) {
+      const row = picture.get(hash);
+      return row ? { hash: row.hash, mime: row.mime, bytes: new Uint8Array(row.bytes) } : null;
+    },
+
+    getMeta: (key) => getMeta.get(key)?.value ?? null,
+    setMeta: (key, value) => void setMeta.run(key, String(value)),
+    dropMeta: (key) => void dropMeta.run(key),
+  };
+}
+
+/** The picture hashes a row's JSON refers to. */
+export function pictureRefs(data) {
+  const out = [];
+  if (typeof data === "string") for (const m of data.matchAll(PICTURE_REF)) out.push(m[1]);
+  return out;
 }

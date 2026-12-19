@@ -204,6 +204,32 @@ export interface ChatAppDesktop {
   // 18 · Chats and projects in userData/chats.db (SQLite, desktop/lib/db.mjs); only the app opens
   // it. Older app builds have no `db`, and keep chats in the page's localStorage.
   db?: ChatsDb;
+
+  // 19 · Sync with the person's own Postgres (desktop/lib/sync.mjs). Older builds have no `sync`.
+  sync?: ChatsSync;
+}
+
+export interface SyncStatus {
+  /** off: no database; syncing: one is running; ok: the last one worked; error: it didn't. */
+  state: "off" | "syncing" | "ok" | "error";
+  /** When a sync last finished well (ms), kept across restarts. */
+  lastSyncedAt: number | null;
+  /** What went wrong, in plain words (never the connection string). */
+  error: string | null;
+  /** The database's host name, to show which one. */
+  host: string | null;
+}
+
+export interface ChatsSync {
+  status(): Promise<SyncStatus>;
+  /** Throws a plain sentence when the database can't be used. */
+  test(url: string): Promise<void>;
+  /** Tests, keeps the string in the Keychain-encrypted secrets, and runs a first two-way sync. */
+  connect(url: string): Promise<SyncStatus>;
+  /** Forgets the string; this Mac's chats stay. */
+  disconnect(): Promise<void>;
+  now(): Promise<SyncStatus>;
+  onStatus(cb: (status: SyncStatus) => void): Unsubscribe;
 }
 
 /** A chat or project as chats.db keeps it: the page's own object, pictures as `picture:<hash>`. */

@@ -43,6 +43,7 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { ModelServer, ModelServerId, UpdateCheck } from "../../../../desktop/bridge";
+import { useSyncRows } from "./sync";
 import { Kbd, Row, Segmented, Select, button, field, rowMatches, type RowSpec } from "./ui";
 
 const SECTIONS = [
@@ -734,6 +735,7 @@ function useChatRows(startImport?: boolean): RowSpec[] {
     void run(importChatsFile, setImported);
   }, [startImport]);
   const kept = useKeptRow();
+  const sync = useSyncRows();
   return [
     ...(kept ? [kept] : []),
     {
@@ -783,6 +785,7 @@ function useChatRows(startImport?: boolean): RowSpec[] {
         </button>
       ),
     },
+    ...sync,
   ];
 }
 

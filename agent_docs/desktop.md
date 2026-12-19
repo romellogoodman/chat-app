@@ -40,6 +40,7 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | File paths | `getPathForFile(file)` | `webUtils` in the preload; `""` for files with no path (a dropped folder's path) |
 | Attach | `pickAttachments()` | `dialog.showOpenDialog` for files and folders together; files ≤ 20 MB come back as bytes, folders as path + top-level names (≤ 200) |
 | Chats and projects | `db.load()`, `db.save(changes, pictures)`, `db.pictures(hashes)`, `db.onChange(cb)` | `lib/db-main.mjs` → `lib/db.mjs`: `userData/chats.db`, SQLite through Node's built-in `node:sqlite` (WAL). Rows of JSON with `changed_at` and tombstones (`deleted_at`) for a later sync; pictures once each by SHA-256 in `pictures`, dropped at open when no live chat uses them. A save is one transaction and goes to the app's other windows (not quick entry) |
+| Sync | `sync.status()`, `sync.test(url)`, `sync.connect(url)`, `sync.disconnect()`, `sync.now()`, `sync.onStatus(cb)` | `lib/sync-main.mjs` → `lib/sync.mjs`: the person's own Postgres (`postgres` package), shared by several Macs. The connection string lives in secrets as `app.sync-url` (pages can't read `app.` secrets). Pulled changes go to every window as `db-change`; status as `sync-status` |
 | Window places | — | `lib/window-state.mjs` → `userData/window-state.json`, one slot per open window, pulled back on screen |
 | Secrets | `getSecret(name)`, `setSecret(name, value \| null)` | `lib/secrets.mjs`: `safeStorage` (Keychain key), ciphertext in `userData/secrets.json` |
 | Menus, theme | `onMenuAction(cb)`, `setThemeSource(src)` | menu in `main.mjs`; right-click menu in `lib/context-menu.mjs` (spelling, links, images) |
@@ -57,6 +58,20 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Agent chats | `startAgent`, `sendToAgent`, `answerApproval`, `abortAgent`, `stopAgent`, `onAgentEvent`, `agentPreflight`, `agentState`, `setAgentNetwork` | `lib/agents-main.mjs` → `lib/agent.mjs`: `pi --mode rpc` per chat in the project folder, `PI_CODING_AGENT_DIR=userData/pi-agent` (models.json from Chat's settings), sessions in `userData/agent-sessions`, only `agent/chat-gate.ts` loaded |
 | Checkpoints | `agentCheckpoint`, `agentChanges`, `agentUndo`, `openProjectPath` | `lib/git.mjs`: a commit built with a temporary index under `refs/chat-app/checkpoints/<chat>`; branch, index and stash untouched |
 
+- Sync (desktop only; the website never syncs): chats.db stays what the app reads, Postgres is
+  the shared copy (`chat_app_chats`, `chat_app_projects`, `chat_app_pictures`, made on first connect).
+  Push sends rows whose `changed_at` is past the cursor in chats.db's `meta` (`sync.pushed`); the
+  upsert only wins when the incoming `changed_at` is newer, so re-sending is harmless. Pull reads rows
+  whose `rev` (one sequence, fresh on every insert and update) is past `sync.pulled.<table>`, writes
+  them with their own `changed_at` when newer, pictures first. Pushes take an advisory lock so revs
+  show up in order. Deletes are tombstones and travel like rows. A local write's `changed_at` is
+  never below one already in the file, so a skewed clock on another Mac can't hide later edits.
+  When: start, window focus (≥10s apart), every 60s, 2s after a save, Sync now; never two at once.
+  A failure only sets the status. Connect and Disconnect reset the cursors. `jsonb` can't hold
+  U+0000, so it goes up as U+FFFD. Test with a PGlite socket server (`@electric-sql/pglite-socket`)
+  and two chats.db files under `ELECTRON_RUN_AS_NODE=1`.
+- Running a separate copy without touching the real server log: start `next start -p <port>`
+  yourself (with your own log) and launch with `CHAT_APP_PORT=<port>`; the app attaches to it.
 - Menu actions go to the focused window. A page that hasn't called `onMenuAction` gets its own
   shortcuts as keystrokes instead (⌘⇧O, ⌘B, ⌘,), so the menu keeps working before the page is wired.
 - Agents: pi must be on the login shell's PATH or under nvm (`npm i -g @earendil-works/pi-coding-agent`).

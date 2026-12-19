@@ -9,7 +9,14 @@ const MIME = /^[\w.+-]+\/[\w.+-]+$/;
 const MAX_ITEMS = 100_000;
 
 let db = null;
-const chatsDb = () => (db ??= openChatsDb());
+/** The one open chats.db (lib/sync.mjs reads and writes it too). */
+export const chatsDb = () => (db ??= openChatsDb());
+
+let afterSave = () => {};
+/** Called after each save from a page (lib/sync-main.mjs pushes soon after). */
+export function onSaved(fn) {
+  afterSave = fn;
+}
 
 const isId = (v) => typeof v === "string" && v.length > 0 && v.length <= 512;
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -65,6 +72,7 @@ export function registerChatsDb({ handle, send, windows }) {
     const checked = checkChanges(changes);
     chatsDb().save(checked, checkPictures(pictures));
     for (const other of windows.keys()) if (other !== win) send(other, "db-change", checked);
+    afterSave();
   });
 }
 

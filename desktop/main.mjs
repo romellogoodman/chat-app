@@ -25,6 +25,7 @@ import { closeChatsDb, registerChatsDb } from "./lib/db-main.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
 import { captureScreen } from "./lib/screenshot.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
+import { closeSync, registerSync } from "./lib/sync-main.mjs";
 import { BASE, ensureServer, stopOwnServer } from "./lib/server.mjs";
 import { folderFor, forgetFolder, listFolder, PROJECT_ID, readInside, setFolder } from "./lib/projects.mjs";
 import { hideQuickEntry, isQuickEntry, prepareQuickEntry, quickEntryShortcut, resizeQuickEntry, setUpQuickEntry } from "./lib/quick-entry.mjs";
@@ -277,13 +278,14 @@ on("set-badge", (_win, text) => {
 });
 app.on("browser-window-focus", () => app.dock?.setBadge(""));
 
-// 4 · Secrets.
+// 4 · Secrets. Names starting "app." are main's own (the sync connection string): never a page's.
+const pageSecret = (name) => typeof name === "string" && SECRET_NAME.test(name) && !name.startsWith("app.");
 handle("get-secret", (_win, name) => {
-  if (typeof name !== "string" || !SECRET_NAME.test(name)) throw new Error("Bad secret name.");
+  if (!pageSecret(name)) throw new Error("Bad secret name.");
   return getSecret(name);
 });
 handle("set-secret", (_win, name, value) => {
-  if (typeof name !== "string" || !SECRET_NAME.test(name)) throw new Error("Bad secret name.");
+  if (!pageSecret(name)) throw new Error("Bad secret name.");
   if (value !== null && typeof value !== "string") throw new Error("A secret must be a string or null.");
   return setSecret(name, value);
 });
@@ -650,6 +652,9 @@ registerAgents({ handle, send });
 // 18 · Chats and projects in userData/chats.db (SQLite): lib/db-main.mjs.
 registerChatsDb({ handle, send, windows });
 
+// 19 · Sync with the person's own Postgres: lib/sync-main.mjs → lib/sync.mjs.
+registerSync({ handle, send, windows });
+
 // ── Quit guard ─────────────────────────────────────────────────────────────────────────────────
 
 const askBeforeClosing = () => prefs.get("confirmQuitWhileBusy", true);
@@ -864,5 +869,6 @@ app.on("will-quit", () => {
   stopOwnModelServers();
   void stopAllAgents();
   stopOwnServer();
+  closeSync();
   closeChatsDb();
 });
