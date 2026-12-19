@@ -6,7 +6,8 @@ website and inside a macOS desktop app.
 
 - Streams replies, including the "thinking" text some models send separately
 - Markdown with highlighted code blocks and copy buttons
-- Chats grouped by date in a sidebar; rename, delete, retry, stop
+- A sidebar of Pinned chats and Recents (newest first), Projects, and Search (⌘K); rename, delete,
+  retry, stop
 - Settings: server URL (with presets), API key, model, system prompt
 - Chats are kept on your device: in the browser's IndexedDB on the website, and in a SQLite file
   (`chats.db`) in the desktop app; nothing is stored on a server. Settings stay in localStorage
