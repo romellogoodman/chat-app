@@ -7,7 +7,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-// A fixed port keeps the page's origin, and so its saved chats (localStorage), the same every launch.
+// A fixed port keeps the page's origin, and so its localStorage (settings, and chats from before
+// userData/chats.db until the page moves them), the same every launch.
 export const PORT = Number(process.env.CHAT_APP_PORT) || 4848;
 export const BASE = `http://127.0.0.1:${PORT}`;
 
