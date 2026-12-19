@@ -1,16 +1,18 @@
 "use client";
-// Chats and settings live in localStorage, so the hosted site and the desktop app work the same
-// way with no database. The desktop app always serves on the same port, so its origin (and so its
-// storage) stays put between launches.
+// Chats and projects live in a database (SQLite in the desktop app, IndexedDB in a browser; see
+// ./storage), read once at start and then held here; each save hands the database only what
+// changed. Settings stay in localStorage: they're small, and layout.tsx's boot script reads the
+// theme from there before the page draws.
 import { useSyncExternalStore } from "react";
 import type {} from "../../desktop/bridge";
 import { setStanding } from "./notices";
 import { PROMPT_PRESETS } from "./prompts";
+import { openStorage, type ChatStorage } from "./storage";
+import { clearLocal, readLocal } from "./storage/local";
+import { isEmpty, noChanges, type Changes } from "./storage/types";
 import { DEFAULT_SETTINGS, inferProvider, type Chat, type Project, type Provider, type Settings } from "./types";
 
-const CHATS_KEY = "chat-app:chats";
 const SETTINGS_KEY = "chat-app:settings";
-const PROJECTS_KEY = "chat-app:projects";
 
 /** Agent chats that are working or waiting for an answer (desktop; not saved). */
 export type AgentStatus = "running" | "waiting";
@@ -19,33 +21,180 @@ type State = {
   chats: Chat[];
   projects: Project[];
   settings: Settings;
+  /** Settings are read (at once, from localStorage). */
   loaded: boolean;
+  /** Chats and projects are read from the database; until then both lists are empty. */
+  ready: boolean;
   agentStatus: Record<string, AgentStatus>;
 };
 
-let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded: false, agentStatus: {} };
+let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded: false, ready: false, agentStatus: {} };
 const listeners = new Set<() => void>();
 let viewing: string | null = null;
 const SERVER_STATE: State = state;
 
 function load() {
   if (state.loaded || typeof window === "undefined") return;
-  let chats: Chat[] = [];
   let settings = DEFAULT_SETTINGS;
-  let projects: Project[] = [];
-  try {
-    chats = JSON.parse(localStorage.getItem(CHATS_KEY) || "[]");
-  } catch {}
-  try {
-    projects = JSON.parse(localStorage.getItem(PROJECTS_KEY) || "[]");
-    if (!Array.isArray(projects)) projects = [];
-  } catch {}
   try {
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) settings = migrate(JSON.parse(saved));
   } catch {}
-  state = { chats, projects, settings, loaded: true, agentStatus: {} };
+  state = { ...state, settings, loaded: true };
   if (keychain()) void loadKeys();
+  void openChats();
+}
+
+// ── Chats and projects in the database ─────────────────────────────────────────────────────────
+
+let storage: ChatStorage | null = null;
+/** What the database holds, by id: the very objects last saved, so a changed chat is one that is
+ *  no longer the same object. */
+const savedChatById = new Map<string, Chat>();
+const savedProjectById = new Map<string, Project>();
+let markReady: () => void = () => {};
+const whenReady = new Promise<void>((resolve) => (markReady = resolve));
+
+const byUpdated = (a: Chat, b: Chat) => b.updatedAt - a.updatedAt;
+
+/** Copies b's entries into a by id, a newer updatedAt winning. Returns what was taken. */
+function newerOf<T extends { id: string; updatedAt: number }>(into: Map<string, T>, from: T[]) {
+  const taken: T[] = [];
+  for (const item of from) {
+    const here = into.get(item.id);
+    if (here && here.updatedAt >= item.updatedAt) continue;
+    into.set(item.id, item);
+    taken.push(item);
+  }
+  return taken;
+}
+
+async function openChats() {
+  try {
+    storage = await openStorage();
+    const snap = await storage.load();
+    const chats = new Map(snap.chats.map((c) => [c.id, c]));
+    const projects = new Map(snap.projects.map((p) => [p.id, p]));
+    for (const c of snap.chats) savedChatById.set(c.id, c);
+    for (const p of snap.projects) savedProjectById.set(p.id, p);
+    // First open of a database: move what localStorage held into it, then let localStorage go.
+    // A copy already moved (the app quit before the clear) is matched by id, not added twice.
+    if (storage.kind !== "localStorage") {
+      const old = readLocal();
+      if (old.chats.length || old.projects.length) {
+        const moving: Changes = { ...noChanges(), chats: newerOf(chats, old.chats), projects: newerOf(projects, old.projects) };
+        if (!isEmpty(moving)) await storage.save(moving);
+        for (const c of moving.chats) savedChatById.set(c.id, c);
+        for (const p of moving.projects) savedProjectById.set(p.id, p);
+        clearLocal();
+      }
+    }
+    // Anything made before the database answered (a chat started at once) stays.
+    for (const c of state.chats) if (!chats.has(c.id)) chats.set(c.id, c);
+    for (const p of state.projects) if (!projects.has(p.id)) projects.set(p.id, p);
+    state = { ...state, chats: [...chats.values()].sort(byUpdated), projects: [...projects.values()], ready: true };
+    storage.subscribe?.(applyRemote);
+  } catch (e) {
+    console.warn("Couldn't read the chats", e);
+    setStanding("storage", true);
+    state = { ...state, ready: true };
+  }
+  markReady();
+  listeners.forEach((l) => l());
+  persist(); // anything changed while loading
+}
+
+/** What differs from the database: chats and projects that are new or changed objects, and ids
+ *  that are gone. Incognito chats never count. */
+function pendingChanges(): Changes {
+  const c = noChanges();
+  const seen = new Set<string>();
+  for (const chat of savedChats()) {
+    seen.add(chat.id);
+    if (savedChatById.get(chat.id) !== chat) c.chats.push(chat);
+  }
+  for (const id of savedChatById.keys()) if (!seen.has(id)) c.deletedChats.push(id);
+  seen.clear();
+  for (const p of state.projects) {
+    seen.add(p.id);
+    if (savedProjectById.get(p.id) !== p) c.projects.push(p);
+  }
+  for (const id of savedProjectById.keys()) if (!seen.has(id)) c.deletedProjects.push(id);
+  return c;
+}
+
+let saving: Promise<void> = Promise.resolve();
+
+/** Saves what changed, one save after another. Rejects when the database refuses, and then counts
+ *  those changes as unsaved, so the next save tries them again. */
+function saveChats(): Promise<void> {
+  const run = saving.then(async () => {
+    if (!storage || !state.ready) return;
+    const c = pendingChanges();
+    if (isEmpty(c)) return;
+    // Counted as saved before the write, so edits made meanwhile are seen as new.
+    const before = {
+      chats: new Map([...c.chats.map((x) => x.id), ...c.deletedChats].map((id) => [id, savedChatById.get(id)])),
+      projects: new Map([...c.projects.map((x) => x.id), ...c.deletedProjects].map((id) => [id, savedProjectById.get(id)])),
+    };
+    for (const chat of c.chats) savedChatById.set(chat.id, chat);
+    for (const id of c.deletedChats) savedChatById.delete(id);
+    for (const p of c.projects) savedProjectById.set(p.id, p);
+    for (const id of c.deletedProjects) savedProjectById.delete(id);
+    try {
+      await storage.save(c);
+      setStanding("storage", false);
+    } catch (e) {
+      for (const [id, was] of before.chats) {
+        if (was) savedChatById.set(id, was);
+        else savedChatById.delete(id);
+      }
+      for (const [id, was] of before.projects) {
+        if (was) savedProjectById.set(id, was);
+        else savedProjectById.delete(id);
+      }
+      // Pictures fill a browser's storage fastest: keep the chats in this window and say so
+      // across the top of the chat.
+      console.warn("Couldn't save chats", e);
+      setStanding("storage", true);
+      throw e;
+    }
+  });
+  saving = run.catch(() => {});
+  return run;
+}
+
+/** Another window or tab, or a sync, changed the database: show it here. A chat with edits here
+ *  that aren't saved yet keeps them when it's at least as new. */
+function applyRemote(c: Changes) {
+  const chats = new Map(state.chats.map((x) => [x.id, x]));
+  const projects = new Map(state.projects.map((x) => [x.id, x]));
+  const dirty = <T,>(saved: Map<string, T>, here: T | undefined, id: string) => here !== undefined && saved.get(id) !== here;
+  for (const chat of c.chats) {
+    const here = chats.get(chat.id);
+    const keepHere = here && dirty(savedChatById, here, chat.id) && here.updatedAt >= chat.updatedAt;
+    savedChatById.set(chat.id, chat);
+    if (!keepHere) chats.set(chat.id, chat);
+  }
+  for (const id of c.deletedChats) {
+    savedChatById.delete(id);
+    chats.delete(id);
+  }
+  for (const p of c.projects) {
+    savedProjectById.set(p.id, p);
+    projects.set(p.id, p);
+  }
+  for (const id of c.deletedProjects) {
+    savedProjectById.delete(id);
+    projects.delete(id);
+  }
+  state = { ...state, chats: [...chats.values()].sort(byUpdated), projects: [...projects.values()] };
+  listeners.forEach((l) => l());
+}
+
+/** Which kind of storage holds the chats: "sqlite", "indexeddb" or "localStorage"; null until read. */
+export function storageKind() {
+  return storage?.kind ?? null;
 }
 
 // ── API keys in the desktop app ─────────────────────────────────────────────────────────────────
@@ -155,21 +304,15 @@ function persist() {
   // Streaming updates arrive many times a second; write at most every 300ms.
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    localStorage.setItem(PROJECTS_KEY, JSON.stringify(state.projects));
     // While the app's keys are loading, what's in localStorage stays as it was.
     const settings = keysAt === "off" ? state.settings : withKeys(state.settings, noKeys);
-    if (keysAt !== "loading") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    saveKeys();
     try {
-      // Incognito chats are never written.
-      localStorage.setItem(CHATS_KEY, JSON.stringify(savedChats()));
-      setStanding("storage", false);
+      if (keysAt !== "loading") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     } catch (e) {
-      // Pictures fill localStorage fastest (about 5 MB per site): keep the chats in this tab and
-      // say so across the top of the chat, rather than lose the settings write too.
-      console.warn("Couldn't save chats (storage full?)", e);
-      setStanding("storage", true);
+      console.warn("Couldn't save settings", e);
     }
+    saveKeys();
+    saveChats().catch(() => {}); // saveChats says so across the top of the chat
   }, 300);
 }
 
@@ -342,8 +485,10 @@ export const actions = {
   /** Merges imported chats by id: new ones are added, one already here is replaced only when the
    *  imported copy is newer, and nothing is deleted. Saves at once, and throws (changing nothing)
    *  if storage is full. */
-  importChats(incoming: Chat[]) {
-    const byId = new Map(getState().chats.map((c) => [c.id, c]));
+  async importChats(incoming: Chat[]) {
+    await whenReady;
+    const before = getState().chats;
+    const byId = new Map(before.map((c) => [c.id, c]));
     const result = { added: 0, updated: 0, skipped: 0 };
     // A file holding the same chat twice: its newest copy counts.
     const newest = new Map<string, Chat>();
@@ -362,15 +507,15 @@ export const actions = {
       byId.set(c.id, c);
     }
     if (result.added + result.updated === 0) return result;
-    const chats = [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    set({ chats: [...byId.values()].sort(byUpdated) });
     try {
-      localStorage.setItem(CHATS_KEY, JSON.stringify(chats));
+      await saveChats();
     } catch {
+      set({ chats: before });
       throw new Error(
         "There isn't room in this browser's storage for these chats (pictures take the most). Nothing was imported.",
       );
     }
-    set({ chats });
     return result;
   },
 };

@@ -72,7 +72,7 @@ function titleFrom(text: string) {
 }
 
 export function ChatApp() {
-  const { chats, projects, settings, loaded, agentStatus } = useStore();
+  const { chats, projects, settings, loaded, ready, agentStatus } = useStore();
   const chatList = useChatList();
   const [activeId, setActiveId] = useState<string | null>(null);
   // The project a new chat will go into (the new-chat screen of a project).
@@ -662,6 +662,9 @@ export function ChatApp() {
   // it again, and the address follows the view: a new entry when a page is opened, the same entry
   // otherwise (a new chat's first send, a deleted chat).
   useEffect(() => {
+    // Chats and projects come from the database a moment after the page opens; the address can
+    // only be read once they're here.
+    if (!ready) return;
     const show = (search: string) => {
       const params = new URLSearchParams(search);
       const { chats, projects } = getState();
@@ -690,7 +693,7 @@ export function ChatApp() {
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [ready]);
   const address = chat
     ? chat.private ? "" : `chat=${chat.id}`
     : page?.kind === "projects"
@@ -705,7 +708,7 @@ export function ChatApp() {
     : address;
   useEffect(() => {
     // Before the store is read, no chat is known yet: leave the address as it was opened.
-    if (!loaded) return;
+    if (!ready) return;
     const mode = navRef.current;
     navRef.current = "replace";
     if (mode === "pop") return;
@@ -716,7 +719,7 @@ export function ChatApp() {
     if (next === window.location.href) return;
     if (mode === "push") history.pushState(null, "", next);
     else history.replaceState(history.state, "", next);
-  }, [fullAddress, loaded]);
+  }, [fullAddress, ready]);
   // A page opened that was already showing (New chat on a new chat) adds no entry; don't let its
   // push (or a Back that changed nothing) wait for the next change of address.
   useEffect(() => {

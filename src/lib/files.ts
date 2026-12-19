@@ -159,7 +159,7 @@ export async function importText(name: string, text: string): Promise<string> {
   if (!chats.length && !projects.length && !damaged.length && !parsed.empty) throw nothing;
   // Projects first, so the chats land in them.
   const p = projects.length ? await importProjects(projects) : null;
-  const r = actions.importChats(chats);
+  const r = await actions.importChats(chats);
   const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   const n = (count: number) => plural(count, "chat");
   const np = (count: number) => plural(count, "project");
