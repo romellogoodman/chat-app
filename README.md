@@ -8,7 +8,11 @@ website and inside a macOS desktop app.
 - Markdown with highlighted code blocks and copy buttons
 - Chats grouped by date in a sidebar; rename, delete, retry, stop
 - Settings: server URL (with presets), API key, model, system prompt
-- Chats and settings are kept in the browser's localStorage; nothing is stored on a server
+- Chats are kept on your device: in the browser's IndexedDB on the website, and in a SQLite file
+  (`chats.db`) in the desktop app; nothing is stored on a server. Settings stay in localStorage
+- Export all chats as a .zip (with their pictures) and import it back
+- Desktop app: optional sync with your own Postgres database (Settings › Chats), so several Macs share
+  one library
 
 ## Run it
 
