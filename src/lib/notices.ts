@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-/** storage: the chats couldn't be written to this browser. */
+/** storage: the chats couldn't be saved (this browser's storage, or the desktop's database). */
 export type Standing = "storage";
 
 export type Note = {

@@ -1,7 +1,8 @@
 // What a message can carry besides its words, and how it goes to the model. Pictures go as
 // pictures (OpenAI `image_url` parts with data URLs, Anthropic base64 image blocks); text files and
-// folders go in as fenced context after the words. Everything is kept with the chat in
-// localStorage, so sizes are capped: pictures are shrunk, text is cut off.
+// folders go in as fenced context after the words. Everything is kept with the chat (pictures once
+// each, as bytes: src/lib/storage/pictures.ts), and every send carries them, so sizes are capped:
+// pictures are shrunk, text is cut off.
 import type { Attachment, Message } from "./types";
 
 /** Most attachments on one message. */

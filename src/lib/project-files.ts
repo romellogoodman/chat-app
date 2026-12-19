@@ -1,6 +1,6 @@
 "use client";
-// Project files' text, kept in IndexedDB: localStorage holds about 5 MB per site and the chats live
-// there already. The project record (src/lib/types.ts, ProjectFile) keeps each file's name, size and
+// Project files' text, kept in IndexedDB (the "chat-app" database; chats are in their own,
+// src/lib/storage/indexeddb.ts). The project record (src/lib/types.ts, ProjectFile) keeps each file's name, size and
 // pin; this keeps the text, by file id. Same on the website and in the desktop app (one origin).
 import { readFile } from "./attachments";
 import type { ProjectFile } from "./types";

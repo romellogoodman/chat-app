@@ -27,7 +27,8 @@ import { exportAllChats, importChatsFile } from "@/lib/files";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
 import { chatModels, type ModelInfo } from "@/lib/openai";
 import { PROMPT_PRESETS } from "@/lib/prompts";
-import { actions, keysInKeychain, useChatList } from "@/lib/store";
+import { actions, keysInKeychain, storageKind, useChatList } from "@/lib/store";
+import { storageEstimate } from "@/lib/storage/indexeddb";
 import {
   ANTHROPIC_DEFAULT_MODEL,
   PROVIDERS,
@@ -731,7 +732,9 @@ function useChatRows(startImport?: boolean): RowSpec[] {
     started.current = true;
     void run(importChatsFile, setImported);
   }, [startImport]);
+  const kept = useKeptRow();
   return [
+    ...(kept ? [kept] : []),
     {
       id: "export",
       label: "Export all chats",
@@ -767,6 +770,34 @@ function useChatRows(startImport?: boolean): RowSpec[] {
     },
   ];
 }
+
+/** Where the chats are kept, and how much room they use there. */
+function useKeptRow(): RowSpec | null {
+  const kind = storageKind();
+  const [used, setUsed] = useState<number | null>(null);
+  useEffect(() => {
+    if (kind === "sqlite") return;
+    let live = true;
+    void storageEstimate().then((e) => live && e && setUsed(e.usage));
+    return () => {
+      live = false;
+    };
+  }, [kind]);
+  if (!kind) return null;
+  const where = kind === "sqlite" ? "Chats are kept on this Mac" : "Chats are kept in this browser";
+  return {
+    id: "kept",
+    label: used === null ? where : `${where} · ${megabytes(used)} used`,
+    hint:
+      kind === "localStorage"
+        ? "This browser's small storage (about 5 MB): export your chats now and then."
+        : undefined,
+    keywords: "storage space room database indexeddb sqlite where saved",
+  };
+}
+
+const megabytes = (bytes: number) =>
+  bytes < 100_000 ? "under 0.1 MB" : `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`;
 
 function appearanceRows(settings: Settings, change: Change): RowSpec[] {
   const themes: { value: Theme; label: string }[] = [
