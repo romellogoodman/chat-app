@@ -457,6 +457,50 @@ handle("open-chats-file", async (win) => {
   return { name: path.basename(file), text: await fs.readFile(file, "utf8") };
 });
 
+// Chat's own export is a .zip (chats.json and its pictures), saved and opened as bytes: the page
+// writes it and reads it. ChatGPT and Claude .zips still go through conversationsFromZip.
+const CHATS_ZIP_MAX_BYTES = 2 ** 31 - 1; // fs.readFile's most
+handle("save-bytes", async (win, name, bytes) => {
+  if (typeof name !== "string" || !ArrayBuffer.isView(bytes)) throw new Error(NOT_ALLOWED);
+  const base = path.basename(name).slice(-200);
+  if (path.extname(base).toLowerCase() !== ".zip") throw new Error("Only .zip files.");
+  if (bytes.byteLength > CHATS_ZIP_MAX_BYTES) throw new Error("Too large to save.");
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath("downloads"), base),
+    filters: [{ name: "Zip archive", extensions: ["zip"] }],
+  });
+  if (canceled || !filePath) return null;
+  await fs.writeFile(filePath, bytes);
+  return path.basename(filePath);
+});
+
+handle("open-import-file", async (win) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: "Import chats",
+    message: "A chats file from Chat (.zip or .json), or a ChatGPT or Claude data export (.zip or conversations.json)",
+    buttonLabel: "Import",
+    properties: ["openFile"],
+    filters: [{ name: "Chats", extensions: ["json", "zip"] }],
+  });
+  if (canceled || !filePaths[0]) return null;
+  const file = filePaths[0];
+  const name = path.basename(file);
+  const { size } = await fs.stat(file);
+  if (path.extname(file).toLowerCase() === ".zip") {
+    let listing = "";
+    try {
+      listing = (await execFileAsync("/usr/bin/unzip", ["-Z1", file], { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" })).stdout;
+    } catch {
+      throw new Error("This .zip file is damaged or isn't a zip file.");
+    }
+    if (!listing.split("\n").includes("chats.json")) return { name, text: await conversationsFromZip(file) };
+    if (size > CHATS_ZIP_MAX_BYTES) throw new Error("This file is too large to import.");
+    return { name, bytes: new Uint8Array(await fs.readFile(file)) };
+  }
+  if (size > CHATS_FILE_MAX_BYTES) throw new Error("This file is too large to import.");
+  return { name, text: await fs.readFile(file, "utf8") };
+});
+
 // 16 · Quick entry (lib/quick-entry.mjs): the floating box sends its words here; they start a new
 // chat in the main window and are sent.
 const PROMPT_MAX = 100_000;
