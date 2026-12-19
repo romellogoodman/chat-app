@@ -8,7 +8,8 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 
 - `src/components/chat/chat-app.tsx` — the whole screen: sidebar, thread, composer, settings; `respond` (line 77) streams a reply into a chat
 - `src/lib/store.ts` — chats and projects in memory via `useSyncExternalStore`, saved through `src/lib/storage/` (only what changed); settings in localStorage; no accounts
-- `src/lib/storage/` — where chats are kept: `indexeddb.ts` on the website (database `chat-app-chats`, tombstones on delete, other tabs told over a BroadcastChannel), `sqlite.ts` on desktop, `local.ts` (localStorage) only where neither opens; `pictures.ts` keeps each picture once, by hash, apart from its chat
+- `src/lib/storage/` — where chats are kept: `sqlite.ts` on desktop (`userData/chats.db`, owned by `desktop/lib/db.mjs` in main, reached through `chatAppDesktop.db`), `indexeddb.ts` on the website (database `chat-app-chats`, other tabs told over a BroadcastChannel), `local.ts` (localStorage) only where neither opens; both databases keep tombstones on delete; `pictures.ts` stores each picture once, by hash, as bytes
+- `src/lib/chats-zip.ts` + `src/lib/zip-writer.ts` — Export all chats as a .zip: `chats.json` plus `pictures/<hash>.<ext>`; importing it puts the pictures back
 - `src/lib/portable.ts` — the chats file (`chat-app.chats` v1, checked with zod) and Markdown for one chat; `src/lib/files.ts` saves/opens files (native dialogs on desktop) and merges imports by id, newer wins
 - `src/lib/client.ts` — picks the route for a request: through `/api/*` or straight from the browser (`streamChat`, line 66)
 - `src/lib/model.ts` — OpenAI-compatible servers through the AI SDK (`streamText` runs in the page); its `fetch` goes through `/api/chat` or straight to the server

@@ -21,6 +21,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { agentsBusy, registerAgents, stopAllAgents, windowClosed } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
+import { closeChatsDb, registerChatsDb } from "./lib/db-main.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
 import { captureScreen } from "./lib/screenshot.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
@@ -646,6 +647,9 @@ handle("open-project-folder", async (_win, projectId) => {
 // 15 · Agent chats (pi), approvals, checkpoints and review: lib/agents-main.mjs.
 registerAgents({ handle, send });
 
+// 18 · Chats and projects in userData/chats.db (SQLite): lib/db-main.mjs.
+registerChatsDb({ handle, send, windows });
+
 // ── Quit guard ─────────────────────────────────────────────────────────────────────────────────
 
 const askBeforeClosing = () => prefs.get("confirmQuitWhileBusy", true);
@@ -860,4 +864,5 @@ app.on("will-quit", () => {
   stopOwnModelServers();
   void stopAllAgents();
   stopOwnServer();
+  closeChatsDb();
 });

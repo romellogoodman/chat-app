@@ -200,6 +200,39 @@ export interface ChatAppDesktop {
   agentUndo?(projectId: string, sha: string, dryRun?: boolean): Promise<{ files: { path: string; action: "restore" | "delete" }[] }>;
   /** Opens a file of the project in its default app, or shows it in Finder with reveal. */
   openProjectPath?(projectId: string, relPath: string, reveal?: boolean): Promise<void>;
+
+  // 18 · Chats and projects in userData/chats.db (SQLite, desktop/lib/db.mjs); only the app opens
+  // it. Older app builds have no `db`, and keep chats in the page's localStorage.
+  db?: ChatsDb;
+}
+
+/** A chat or project as chats.db keeps it: the page's own object, pictures as `picture:<hash>`. */
+export type DbItem = { id: string; updatedAt: number } & Record<string, unknown>;
+
+export interface DbPicture {
+  /** SHA-256 of the bytes, hex. */
+  hash: string;
+  mime: string;
+  bytes: Uint8Array;
+}
+
+export interface DbChanges {
+  chats: DbItem[];
+  projects: DbItem[];
+  deletedChats: string[];
+  deletedProjects: string[];
+}
+
+export interface ChatsDb {
+  /** Chats and projects that aren't deleted, and the pictures the chats refer to. */
+  load(): Promise<{ chats: DbItem[]; projects: DbItem[]; pictures: DbPicture[] }>;
+  /** All or nothing, in one transaction. `pictures`: ones the database may not have yet (checked
+   *  against their hash). Deletes leave tombstones. The app's other windows get the changes. */
+  save(changes: DbChanges, pictures?: DbPicture[]): Promise<void>;
+  /** The pictures it has, of those asked for. */
+  pictures(hashes: string[]): Promise<DbPicture[]>;
+  /** Another window saved. */
+  onChange(cb: (changes: DbChanges) => void): Unsubscribe;
 }
 
 export type AgentAnswer = "Allow once" | "Allow in this chat" | "Deny";

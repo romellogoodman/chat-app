@@ -9,7 +9,12 @@ Read this before changing anything under `desktop/` or how the page behaves insi
   (`PORT`, line 11), else runs the checkout's production build with `next start` under Electron's own
   Node (`ELECTRON_RUN_AS_NODE`), run from the `Chat Helper.app` binary: the main binary run as Node
   gets its own "exec" icon in the Dock, the helper (LSUIElement) doesn't. It only stops a server it started. The port is fixed on purpose:
-  localStorage is per origin, so a new port would lose everyone's chats.
+  localStorage is per origin, and settings live there (chats too, before `chats.db`: the page moves
+  them into it on first open), so a new port would lose them. Chats and projects live in
+  `userData/chats.db` (see the bridge table), which no port change touches.
+- Test the database without the app: `lib/db.mjs` doesn't need Electron when given a path, so
+  `ELECTRON_RUN_AS_NODE=1 desktop/node_modules/.bin/electron script.mjs` can open a temp file.
+  A copy run with `CHAT_APP_USER_DATA` has its own `chats.db`.
 - The packaged app runs from the checkout recorded in `desktop/checkout.json` (written at build
   time). It needs `.next/` from `npm run build` at the root; `npm run build:mac` does that first.
 - `npm run install:mac` builds and moves `Chat.app` into `/Applications` (unsigned, `target: dir`).
@@ -34,6 +39,7 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Dock badge | `setBadge(text \| null)` | `app.dock.setBadge`, one bounce if unfocused; cleared when a window is focused |
 | File paths | `getPathForFile(file)` | `webUtils` in the preload; `""` for files with no path (a dropped folder's path) |
 | Attach | `pickAttachments()` | `dialog.showOpenDialog` for files and folders together; files ≤ 20 MB come back as bytes, folders as path + top-level names (≤ 200) |
+| Chats and projects | `db.load()`, `db.save(changes, pictures)`, `db.pictures(hashes)`, `db.onChange(cb)` | `lib/db-main.mjs` → `lib/db.mjs`: `userData/chats.db`, SQLite through Node's built-in `node:sqlite` (WAL). Rows of JSON with `changed_at` and tombstones (`deleted_at`) for a later sync; pictures once each by SHA-256 in `pictures`, dropped at open when no live chat uses them. A save is one transaction and goes to the app's other windows (not quick entry) |
 | Window places | — | `lib/window-state.mjs` → `userData/window-state.json`, one slot per open window, pulled back on screen |
 | Secrets | `getSecret(name)`, `setSecret(name, value \| null)` | `lib/secrets.mjs`: `safeStorage` (Keychain key), ciphertext in `userData/secrets.json` |
 | Menus, theme | `onMenuAction(cb)`, `setThemeSource(src)` | menu in `main.mjs`; right-click menu in `lib/context-menu.mjs` (spelling, links, images) |
