@@ -15,15 +15,9 @@ function readList<T>(key: string): T[] {
   }
 }
 
-/** What localStorage holds: the chats to move into a database on its first open. */
+/** What localStorage holds. */
 export function readLocal(): Snapshot {
   return { chats: readList<Chat>(CHATS_KEY), projects: readList<Project>(PROJECTS_KEY) };
-}
-
-/** Once a database holds them, localStorage lets them go. */
-export function clearLocal() {
-  localStorage.removeItem(CHATS_KEY);
-  localStorage.removeItem(PROJECTS_KEY);
 }
 
 export function localStorageStore(): ChatStorage {

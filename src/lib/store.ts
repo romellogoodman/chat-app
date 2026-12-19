@@ -8,7 +8,6 @@ import type {} from "../../desktop/bridge";
 import { setStanding } from "./notices";
 import { PROMPT_PRESETS } from "./prompts";
 import { openStorage, type ChatStorage } from "./storage";
-import { clearLocal, readLocal } from "./storage/local";
 import { isEmpty, noChanges, type Changes } from "./storage/types";
 import { DEFAULT_SETTINGS, inferProvider, type Chat, type Project, type Provider, type Settings } from "./types";
 
@@ -57,18 +56,6 @@ const whenReady = new Promise<void>((resolve) => (markReady = resolve));
 
 const byUpdated = (a: Chat, b: Chat) => b.updatedAt - a.updatedAt;
 
-/** Copies b's entries into a by id, a newer updatedAt winning. Returns what was taken. */
-function newerOf<T extends { id: string; updatedAt: number }>(into: Map<string, T>, from: T[]) {
-  const taken: T[] = [];
-  for (const item of from) {
-    const here = into.get(item.id);
-    if (here && here.updatedAt >= item.updatedAt) continue;
-    into.set(item.id, item);
-    taken.push(item);
-  }
-  return taken;
-}
-
 async function openChats() {
   try {
     storage = await openStorage();
@@ -77,18 +64,6 @@ async function openChats() {
     const projects = new Map(snap.projects.map((p) => [p.id, p]));
     for (const c of snap.chats) savedChatById.set(c.id, c);
     for (const p of snap.projects) savedProjectById.set(p.id, p);
-    // First open of a database: move what localStorage held into it, then let localStorage go.
-    // A copy already moved (the app quit before the clear) is matched by id, not added twice.
-    if (storage.kind !== "localStorage") {
-      const old = readLocal();
-      if (old.chats.length || old.projects.length) {
-        const moving: Changes = { ...noChanges(), chats: newerOf(chats, old.chats), projects: newerOf(projects, old.projects) };
-        if (!isEmpty(moving)) await storage.save(moving);
-        for (const c of moving.chats) savedChatById.set(c.id, c);
-        for (const p of moving.projects) savedProjectById.set(p.id, p);
-        clearLocal();
-      }
-    }
     // Anything made before the database answered (a chat started at once) stays.
     for (const c of state.chats) if (!chats.has(c.id)) chats.set(c.id, c);
     for (const p of state.projects) if (!projects.has(p.id)) projects.set(p.id, p);

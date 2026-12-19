@@ -9,8 +9,8 @@ Read this before changing anything under `desktop/` or how the page behaves insi
   (`PORT`, line 11), else runs the checkout's production build with `next start` under Electron's own
   Node (`ELECTRON_RUN_AS_NODE`), run from the `Chat Helper.app` binary: the main binary run as Node
   gets its own "exec" icon in the Dock, the helper (LSUIElement) doesn't. It only stops a server it started. The port is fixed on purpose:
-  localStorage is per origin, and settings live there (chats too, before `chats.db`: the page moves
-  them into it on first open), so a new port would lose them. Chats and projects live in
+  localStorage is per origin, and settings live there, so a new port would lose them. (Chats kept
+  in localStorage before `chats.db` aren't moved by the app.) Chats and projects live in
   `userData/chats.db` (see the bridge table), which no port change touches.
 - Test the database without the app: `lib/db.mjs` doesn't need Electron when given a path, so
   `ELECTRON_RUN_AS_NODE=1 desktop/node_modules/.bin/electron script.mjs` can open a temp file.
