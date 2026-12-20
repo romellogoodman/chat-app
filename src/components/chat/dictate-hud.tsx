@@ -145,7 +145,7 @@ export function DictateHud() {
           c.mode !== "ask"
             ? `Couldn't transcribe: ${said}`
             : /couldn't reach|isn't answering/i.test(said)
-              ? "Tried to write it, but couldn't reach your model."
+              ? "Your model isn't answering. Start it and try again."
               : `Tried to write it, but the model ran into a problem: ${said}`;
         finish(c.take, { error });
       } finally {
