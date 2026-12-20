@@ -221,6 +221,9 @@ const FIELD_WORDS: Record<string, string> = {
   attachments: "attachments",
 };
 
+/** Words that take no "a" or "an" ("has instructions Chat can't read"). */
+const PLURAL_WORDS = new Set(["instructions", "attachments"]);
+
 /** The first thing wrong with a chat, a project or the file itself, in plain words: which message
  *  or file, and what about it. Never the field path ("messages.0.role"). */
 function describe(error: z.ZodError, what: "chat" | "project" | "envelope") {
@@ -230,7 +233,8 @@ function describe(error: z.ZodError, what: "chat" | "project" | "envelope") {
   const say = (owner: string, field: PropertyKey | undefined) => {
     const word = typeof field === "string" ? FIELD_WORDS[field] : undefined;
     if (!word) return `${owner} has a part Chat can't read`;
-    return missing ? `${owner} has no ${word}` : `${owner} has ${/^[aeiou]/.test(word) ? "an" : "a"} ${word} Chat can't read`;
+    const article = PLURAL_WORDS.has(word) ? "" : /^[aeiou]/.test(word) ? "an " : "a ";
+    return missing ? `${owner} has no ${word}` : `${owner} has ${article}${word} Chat can't read`;
   };
   if (what === "envelope") return issue.path.length ? say("the file", first) : "it isn't in the form Chat writes";
   if (!issue.path.length) return `it isn't a ${what}`;

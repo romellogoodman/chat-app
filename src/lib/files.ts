@@ -67,6 +67,7 @@ export function fileSlug(title: string) {
     title
       .toLowerCase()
       .normalize("NFKD")
+      .replace(/\p{M}/gu, "") // accents NFKD split off: "é" → "e", not "e-"
       .replace(/[^\p{L}\p{N}]+/gu, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 60)
