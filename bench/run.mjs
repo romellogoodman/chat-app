@@ -30,7 +30,7 @@ const args = Object.fromEntries(
 const label = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "run";
 const REPS = Number(args.reps ?? 5);
 const CPU = Number(args.cpu ?? 4);
-const ONLY = (args.only ?? "bundle,load,stream,type,search").split(",");
+const ONLY = (args.only ?? "bundle,load,stream,type,switch,search").split(",");
 const SPLIT = args.split ?? "train";
 const APP_PORT = Number(args.port ?? 3999);
 const MODEL_PORT = APP_PORT - 1;
@@ -54,6 +54,9 @@ const SCENARIOS = [
   // Typing in the composer of a long chat: per-keystroke latency (Event Timing) and script time.
   { kind: "type", name: "type-long", split: "train", seed: 31, history: 120, chats: 300, text: "Can you explain the second code block again, more slowly?" },
   { kind: "type", name: "type-heldout", split: "test", seed: 61, history: 400, short: true, chats: 1000, text: "ok and what about the table above; does it hold up" },
+  // Opening chats from the sidebar, one after another: per-click latency (Event Timing).
+  { kind: "switch", name: "switch-chats", split: "train", seed: 9, chats: 300, picks: [1, 4, 2, 9, 3, 12, 6, 0] },
+  { kind: "switch", name: "switch-heldout", split: "test", seed: 83, chats: 1000, picks: [2, 7, 1, 15, 4, 30, 0, 5] },
   // Search (⌘K): opening it (indexes every chat) and typing a query.
   { kind: "search", name: "search-many", split: "train", seed: 5, chats: 500, query: "stream buffer" },
   { kind: "search", name: "search-heldout", split: "test", seed: 77, chats: 1500, query: "async latency ma" },
@@ -303,6 +306,38 @@ async function typeRun(browser, sc) {
   };
 }
 
+async function switchRun(browser, sc) {
+  const chats = chatsFor(sc);
+  const { context, page, cdp } = await openApp(browser, chats, { expectTitle: chats[0].title });
+  await page.waitForFunction(() => window.__listed, null, { timeout: 60000 });
+  await page.waitForTimeout(800);
+  // Find the rows before measuring: Playwright's role queries run in the page and would count.
+  const nav = page.locator('nav[aria-label="Chats"]');
+  const rows = [];
+  for (const k of sc.picks) rows.push(await nav.getByRole("button", { name: chats[k].title, exact: true }).first().elementHandle());
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU });
+  const since = await page.evaluate(() => performance.now());
+  const before = await metrics(cdp);
+  await profileStart(cdp);
+  for (const [i, k] of sc.picks.entries()) {
+    await rows[i].click();
+    await page.waitForFunction((t) => document.querySelector("header")?.textContent.includes(t), chats[k].title);
+    await page.waitForTimeout(400);
+  }
+  const after = await metrics(cdp);
+  await profileStop(cdp);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  const ev = await page.evaluate(() => window.__events);
+  await context.close();
+  const lat = interactions(ev, since);
+  return {
+    clickP50Ms: pct(lat, 0.5),
+    clickMaxMs: Math.max(0, ...lat),
+    scriptPerClickMs: delta(before, after, "ScriptDuration") / sc.picks.length,
+    taskPerClickMs: delta(before, after, "TaskDuration") / sc.picks.length,
+  };
+}
+
 async function searchRun(browser, sc) {
   const chats = chatsFor(sc);
   const { context, page, cdp } = await openApp(browser, chats, { expectTitle: chats[0].title });
@@ -363,9 +398,11 @@ async function loadRun(browser, sc) {
     allBytes += e.encodedDataLength;
     if (scripts.has(e.requestId)) jsBytes += e.encodedDataLength;
   });
+  await profileStart(cdp);
   await page.goto(APP, { waitUntil: "load" });
   await page.waitForFunction(() => window.__hydrated, null, { timeout: 60000 });
   if (chats.length) await page.waitForFunction(() => window.__listed, null, { timeout: 60000 });
+  await profileStop(cdp);
   await page.waitForTimeout(1500);
   const r = await page.evaluate((seeded) => {
     const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
@@ -410,6 +447,7 @@ const SHOW = {
   stream: ["scriptPerCommitMs", "commits", "scriptMs", "blockingMs", "maxTaskMs", "lagMs", "saveMs"],
   type: ["keyP50Ms", "keyP90Ms", "keyMeanMs", "scriptPerKeyMs"],
   search: ["openMs", "keyP50Ms", "keyMeanMs", "taskMs"],
+  switch: ["clickP50Ms", "clickMaxMs", "scriptPerClickMs", "taskPerClickMs"],
 };
 const fmt = (k, s) => `${k.replace(/Ms$/, "")} ${s.median.toFixed(s.median < 50 ? 1 : 0)} [${s.min.toFixed(0)}–${s.max.toFixed(0)}]`;
 
@@ -441,7 +479,7 @@ async function main() {
       const b = await chromium.launch({ headless: true, ...(args.channel ? { channel: args.channel } : {}) });
       try { return await fn(b); } finally { await b.close(); }
     };
-    const run = { load: (b, sc) => loadRun(b, sc), stream: (b, sc) => streamRun(b, ctl, sc), type: typeRun, search: searchRun };
+    const run = { load: (b, sc) => loadRun(b, sc), stream: (b, sc) => streamRun(b, ctl, sc), type: typeRun, search: searchRun, switch: switchRun };
     const chosen = SCENARIOS.filter(
       (s) => ONLY.includes(s.kind) && (SPLIT === "all" || s.split === SPLIT) && (!args.scenario || args.scenario.split(",").includes(s.name)),
     );
