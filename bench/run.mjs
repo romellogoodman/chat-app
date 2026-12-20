@@ -367,6 +367,8 @@ async function searchRun(browser, sc) {
   const lat = interactions(ev, typeFrom);
   return {
     openMs: Math.max(opened - t0, openLat[0] ?? 0),
+    // The key's own latency (to the next paint), apart from Playwright noticing the box.
+    openPaintMs: openLat[0] ?? 0,
     keyP50Ms: pct(lat, 0.5),
     keyMaxMs: Math.max(0, ...lat),
     keyMeanMs: (lat.reduce((a, b) => a + b, 0) + (sc.query.length - lat.length) * 16) / sc.query.length,
@@ -446,7 +448,7 @@ const SHOW = {
   load: ["fcpMs", "lcpMs", "hydratedMs", "listedMs", "tbtMs", "jsKB"],
   stream: ["scriptPerCommitMs", "commits", "scriptMs", "blockingMs", "maxTaskMs", "lagMs", "saveMs"],
   type: ["keyP50Ms", "keyP90Ms", "keyMeanMs", "scriptPerKeyMs"],
-  search: ["openMs", "keyP50Ms", "keyMeanMs", "taskMs"],
+  search: ["openMs", "openPaintMs", "keyP50Ms", "keyMeanMs", "taskMs"],
   switch: ["clickP50Ms", "clickMaxMs", "scriptPerClickMs", "taskPerClickMs"],
 };
 const fmt = (k, s) => `${k.replace(/Ms$/, "")} ${s.median.toFixed(s.median < 50 ? 1 : 0)} [${s.min.toFixed(0)}–${s.max.toFixed(0)}]`;

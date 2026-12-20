@@ -1,0 +1,187 @@
+{
+  "label": "r5b",
+  "cpu": 4,
+  "reps": 3,
+  "split": "train",
+  "at": "2026-12-20T23:45:43.124Z",
+  "sides": {
+    "A": {
+      "dir": "/private/tmp/claude-501/s/469186775922/scratchpad/A",
+      "scenarios": {
+        "search-many": {
+          "kind": "search",
+          "split": "train",
+          "runs": [
+            {
+              "openMs": 141.79999995231628,
+              "openPaintMs": 72,
+              "keyP50Ms": 32,
+              "keyMaxMs": 88,
+              "keyMeanMs": 35.69230769230769,
+              "taskMs": 592.074,
+              "hits": 50
+            },
+            {
+              "openMs": 146,
+              "openPaintMs": 80,
+              "keyP50Ms": 24,
+              "keyMaxMs": 80,
+              "keyMeanMs": 33.23076923076923,
+              "taskMs": 563.501,
+              "hits": 50
+            },
+            {
+              "openMs": 128.89999997615814,
+              "openPaintMs": 72,
+              "keyP50Ms": 32,
+              "keyMaxMs": 88,
+              "keyMeanMs": 35.07692307692308,
+              "taskMs": 562.452,
+              "hits": 50
+            }
+          ],
+          "summary": {
+            "openMs": {
+              "median": 141.79999995231628,
+              "mean": 138.89999997615814,
+              "ci95": 10.084004766372697,
+              "min": 128.89999997615814,
+              "max": 146
+            },
+            "openPaintMs": {
+              "median": 72,
+              "mean": 74.66666666666667,
+              "ci95": 5.226666666666667,
+              "min": 72,
+              "max": 80
+            },
+            "keyP50Ms": {
+              "median": 32,
+              "mean": 29.333333333333332,
+              "ci95": 5.2266666666666675,
+              "min": 24,
+              "max": 32
+            },
+            "keyMaxMs": {
+              "median": 88,
+              "mean": 85.33333333333333,
+              "ci95": 5.226666666666667,
+              "min": 80,
+              "max": 88
+            },
+            "keyMeanMs": {
+              "median": 35.07692307692308,
+              "mean": 34.66666666666667,
+              "ci95": 1.4496165128019316,
+              "min": 33.23076923076923,
+              "max": 35.69230769230769
+            },
+            "taskMs": {
+              "median": 563.501,
+              "mean": 572.6756666666666,
+              "ci95": 19.01962975037221,
+              "min": 562.452,
+              "max": 592.074
+            },
+            "hits": {
+              "median": 50,
+              "mean": 50,
+              "ci95": 0,
+              "min": 50,
+              "max": 50
+            }
+          }
+        }
+      }
+    },
+    "B": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/agent-a18f55cafecb28899",
+      "scenarios": {
+        "search-many": {
+          "kind": "search",
+          "split": "train",
+          "runs": [
+            {
+              "openMs": 117.29999995231628,
+              "openPaintMs": 40,
+              "keyP50Ms": 32,
+              "keyMaxMs": 88,
+              "keyMeanMs": 35.07692307692308,
+              "taskMs": 551.479,
+              "hits": 50
+            },
+            {
+              "openMs": 132.29999995231628,
+              "openPaintMs": 48,
+              "keyP50Ms": 32,
+              "keyMaxMs": 88,
+              "keyMeanMs": 34.46153846153846,
+              "taskMs": 558.492,
+              "hits": 50
+            },
+            {
+              "openMs": 130.70000004768372,
+              "openPaintMs": 48,
+              "keyP50Ms": 32,
+              "keyMaxMs": 88,
+              "keyMeanMs": 34.46153846153846,
+              "taskMs": 551.812,
+              "hits": 50
+            }
+          ],
+          "summary": {
+            "openMs": {
+              "median": 130.70000004768372,
+              "mean": 126.7666666507721,
+              "ci95": 9.321397727350465,
+              "min": 117.29999995231628,
+              "max": 132.29999995231628
+            },
+            "openPaintMs": {
+              "median": 48,
+              "mean": 45.333333333333336,
+              "ci95": 5.2266666666666675,
+              "min": 40,
+              "max": 48
+            },
+            "keyP50Ms": {
+              "median": 32,
+              "mean": 32,
+              "ci95": 0,
+              "min": 32,
+              "max": 32
+            },
+            "keyMaxMs": {
+              "median": 88,
+              "mean": 88,
+              "ci95": 0,
+              "min": 88,
+              "max": 88
+            },
+            "keyMeanMs": {
+              "median": 34.46153846153846,
+              "mean": 34.666666666666664,
+              "ci95": 0.4020512820512853,
+              "min": 34.46153846153846,
+              "max": 35.07692307692308
+            },
+            "taskMs": {
+              "median": 551.812,
+              "mean": 553.9276666666667,
+              "ci95": 4.4770130385534275,
+              "min": 551.479,
+              "max": 558.492
+            },
+            "hits": {
+              "median": 50,
+              "mean": 50,
+              "ci95": 0,
+              "min": 50,
+              "max": 50
+            }
+          }
+        }
+      }
+    }
+  }
+}
