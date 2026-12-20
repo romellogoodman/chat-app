@@ -140,7 +140,9 @@ export function DictateHud() {
         finish(c.take, text ? { text } : { error: "The model didn't write anything." });
       } catch (e) {
         if ((e as Error)?.name === "AbortError" || take.current !== c.take) return;
-        finish(c.take, { error: `Couldn't ${c.mode === "ask" ? "write that" : "transcribe"}: ${plain(e)}` });
+        // Shift made this an ask, which needs the model; say so, since plain dictation doesn't.
+        const why = c.mode === "ask" ? "Shift was held, so Chat tried to write with your model" : "Couldn't transcribe";
+        finish(c.take, { error: `${why}: ${plain(e)}` });
       } finally {
         writing.current = null;
       }
