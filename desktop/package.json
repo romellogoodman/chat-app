@@ -7,9 +7,11 @@
   "type": "module",
   "main": "main.mjs",
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/build-helper.mjs && electron .",
+    "helper": "node scripts/build-helper.mjs",
+    "test": "node --test \"test/*.mjs\"",
     "icons": "node scripts/make-icons.mjs",
-    "build:mac": "node scripts/write-checkout.mjs && npm --prefix .. run build && electron-builder --mac --dir",
+    "build:mac": "node scripts/write-checkout.mjs && node scripts/build-helper.mjs && npm --prefix .. run build && electron-builder --mac --dir",
     "install:mac": "npm run build:mac && node scripts/install-mac.mjs"
   },
   "devDependencies": {

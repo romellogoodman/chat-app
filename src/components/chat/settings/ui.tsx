@@ -199,3 +199,36 @@ export function Kbd({ children }: { children: ReactNode }) {
     </kbd>
   );
 }
+
+/** On or off (Dictate anywhere). */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="relative h-[22px] w-[38px] shrink-0 rounded-full bg-foreground/15 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 aria-checked:bg-primary"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "absolute top-[2px] left-[2px] size-[18px] rounded-full bg-background shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform motion-reduce:transition-none",
+          checked && "translate-x-4",
+        )}
+      />
+    </button>
+  );
+}

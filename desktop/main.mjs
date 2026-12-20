@@ -22,6 +22,15 @@ import { promisify } from "node:util";
 import { agentsBusy, registerAgents, stopAllAgents, windowClosed } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
 import { closeChatsDb, registerChatsDb } from "./lib/db-main.mjs";
+import {
+  dictateDone,
+  dictateStatus,
+  isDictateHud,
+  openAccessibilitySettings,
+  setDictateAnywhere,
+  setUpDictateAnywhere,
+  stopDictateAnywhere,
+} from "./lib/dictate-anywhere.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
 import { captureScreen } from "./lib/screenshot.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
@@ -47,6 +56,15 @@ const APP_ID = "com.romellogoodman.chat";
 // The installed app and `npm start` share userData, and so one single-instance lock: a second copy
 // only brings the first forward. CHAT_APP_USER_DATA gives a dev copy its own folder to run alongside.
 if (process.env.CHAT_APP_USER_DATA) app.setPath("userData", path.resolve(process.env.CHAT_APP_USER_DATA));
+
+// Testing only (agent_docs/desktop.md): CHAT_APP_FAKE_MIC=<file.wav> records that file instead of
+// the microphone, and never asks macOS for it.
+const FAKE_MIC = process.env.CHAT_APP_FAKE_MIC;
+if (FAKE_MIC) {
+  app.commandLine.appendSwitch("use-fake-device-for-media-stream");
+  app.commandLine.appendSwitch("use-file-for-fake-audio-capture", path.resolve(FAKE_MIC));
+  app.commandLine.appendSwitch("disable-features", "AudioServiceSandbox"); // so it can read the file
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -235,7 +253,7 @@ function menuAction(action) {
 
 function senderWindow(event) {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || !(windows.has(win) || isQuickEntry(win))) return null;
+  if (!win || !(windows.has(win) || isQuickEntry(win) || isDictateHud(win))) return null;
   const frame = event.senderFrame;
   if (!frame || frame !== event.sender.mainFrame) return null;
   try {
@@ -521,6 +539,23 @@ on("quick-resize", (win, height) => {
 });
 handle("quick-entry-shortcut", () => quickEntryShortcut());
 
+// 20 · Dictate anywhere (lib/dictate-anywhere.mjs): the switch and Accessibility from Settings, and
+// each take's result from the pill's page.
+handle("dictate-anywhere", () => dictateStatus());
+handle("set-dictate-anywhere", (_win, on) => {
+  if (!isBool(on)) throw new Error(NOT_ALLOWED);
+  return setDictateAnywhere(on);
+});
+handle("open-accessibility-settings", () => openAccessibilitySettings());
+const DICTATE_TEXT_MAX = 100_000;
+on("dictate-done", (win, take, result) => {
+  if (!isDictateHud(win) || !Number.isInteger(take) || !result || typeof result !== "object") return;
+  const { text, error } = result;
+  if (text !== undefined && (typeof text !== "string" || text.length > DICTATE_TEXT_MAX)) return;
+  if (error !== undefined && typeof error !== "string") return;
+  void dictateDone(take, { text, error });
+});
+
 // 17 · Finder: Send to Chat (lib/services.mjs adds the Quick Actions; files arrive as open-file,
 // text as a chat:// prompt link), and files dropped on the Dock icon or opened with Chat.
 handle("finder-services", () => servicesInstalled(APP_ID));
@@ -546,7 +581,7 @@ function openFiles(paths) {
 
 // 12 · Microphone.
 handle("ask-microphone", async () => {
-  if (process.platform !== "darwin") return true;
+  if (process.platform !== "darwin" || FAKE_MIC) return true;
   const status = systemPreferences.getMediaAccessStatus("microphone");
   if (status === "granted") return true;
   if (status === "not-determined") return systemPreferences.askForMediaAccess("microphone");
@@ -854,6 +889,15 @@ app.whenReady().then(() => {
   bringUp();
   for (const url of [...earlyLinks.splice(0), linkInArgv(process.argv)].filter(Boolean)) openPromptLink(url);
   if (earlyFiles.length) openFiles(earlyFiles.splice(0));
+  setUpDictateAnywhere({
+    url: `${BASE}/dictate`,
+    ready: ensureReady,
+    webPreferences: webPreferences(),
+    here,
+    onStatus: (status) => {
+      for (const win of windows.keys()) send(win, "dictate-status", status);
+    },
+  });
   // Load the quick entry box once the main window is up, so ⌥Space shows it at once.
   setTimeout(() => prepareQuickEntry()?.catch(() => {}), 1500);
   app.on("activate", () => {
@@ -867,6 +911,7 @@ app.on("window-all-closed", () => {
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   stopOwnModelServers();
+  stopDictateAnywhere();
   void stopAllAgents();
   stopOwnServer();
   closeSync();

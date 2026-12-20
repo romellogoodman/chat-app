@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Chat Dictation.app: the helper behind Dictate anywhere (ChatDictation.swift). No version keys
+     on purpose: the signature seals this file, and macOS keeps the Accessibility grant only while
+     the signature stays the same (see agent_docs/desktop.md). -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.romellogoodman.chat.dictation</string>
+	<key>CFBundleName</key>
+	<string>Chat Dictation</string>
+	<key>CFBundleDisplayName</key>
+	<string>Chat Dictation</string>
+	<key>CFBundleExecutable</key>
+	<string>chat-dictation</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>Chat Dictation watches the Right Option key, reads the selected text when you ask Chat to write, and pastes what you said where you're typing.</string>
+</dict>
+</plist>

@@ -78,6 +78,28 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
     return () => ipcRenderer.off("chat:quick-shown", listener);
   },
 
+  // Dictate anywhere: the switch and Accessibility (Settings), and the pill's page (BASE/dictate).
+  dictateAnywhere: () => invoke("dictate-anywhere"),
+  setDictateAnywhere: (on) => invoke("set-dictate-anywhere", Boolean(on)),
+  openAccessibilitySettings: () => invoke("open-accessibility-settings"),
+  onDictateAnywhereStatus: (cb) => {
+    if (typeof cb !== "function") throw new TypeError("Pass a function.");
+    const listener = (_event, status) => cb(status);
+    ipcRenderer.on("chat:dictate-status", listener);
+    return () => ipcRenderer.off("chat:dictate-status", listener);
+  },
+  onDictate: (cb) => {
+    if (typeof cb !== "function") throw new TypeError("Pass a function.");
+    const listener = (_event, command) => cb(command);
+    ipcRenderer.on("chat:dictate", listener);
+    return () => ipcRenderer.off("chat:dictate", listener);
+  },
+  dictateDone: (take, result) =>
+    send("dictate-done", Number(take), {
+      ...(typeof result?.text === "string" && { text: result.text }),
+      ...(typeof result?.error === "string" && { error: result.error }),
+    }),
+
   finderServices: () => invoke("finder-services"),
   setFinderServices: (on) => invoke("set-finder-services", Boolean(on)),
 

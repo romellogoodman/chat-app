@@ -229,3 +229,5 @@ html[data-desktop] .web-only, html:not([data-desktop]) .desktop-only { display: 
 
 /* Desktop quick entry (/quick): the window is transparent around the card. */
 html:has(.quick-entry), html:has(.quick-entry) body { background: transparent; }
+/* Desktop dictate-anywhere pill (/dictate): the same. */
+html:has(.dictate-hud), html:has(.dictate-hud) body { background: transparent; }
