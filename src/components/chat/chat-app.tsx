@@ -546,6 +546,9 @@ export function ChatApp() {
     navRef.current = "push";
     setSettingsSection(section);
   }, []);
+  // The sidebar's Settings row: a stable function, so the memoized sidebar skips the renders
+  // that every keystroke and streamed frame cause here.
+  const openSidebarSettings = useCallback(() => openSettings(), [openSettings]);
   const showSection = useCallback((section: SectionId) => setSettingsSection(section), []);
   const closeSettings = useCallback(() => {
     setSettingsSection(null);
@@ -875,7 +878,7 @@ export function ChatApp() {
               activeProjectId={page ? null : projectId}
               onProjectsPage={onProjectsPage}
               onSelect={selectChat}
-              onSettings={() => openSettings()}
+              onSettings={openSidebarSettings}
               onNewChat={newChat}
               onSearch={openSearch}
               onProjects={openProjects}
