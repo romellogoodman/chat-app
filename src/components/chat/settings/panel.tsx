@@ -42,9 +42,9 @@ import {
   type Theme,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import type { ModelServer, ModelServerId, UpdateCheck } from "../../../../desktop/bridge";
+import type { DictateAnywhereStatus, ModelServer, ModelServerId, UpdateCheck } from "../../../../desktop/bridge";
 import { useSyncRows } from "./sync";
-import { Kbd, Row, Segmented, Select, button, field, rowMatches, type RowSpec } from "./ui";
+import { Kbd, Row, Segmented, Select, Switch, button, field, rowMatches, type RowSpec } from "./ui";
 
 const SECTIONS = [
   { id: "model", name: "Model", icon: Cpu, group: 0 },
@@ -174,7 +174,7 @@ function Body({
           },
         ]
       : [],
-    shortcuts: useShortcutRows(desktop),
+    shortcuts: [...useShortcutRows(desktop), ...useDictateRows(desktop)],
     updates: useUpdateRows(desktop),
   };
   const visible = SECTIONS.filter((s) => rows[s.id].length > 0);
@@ -1007,6 +1007,80 @@ function useShortcutRows(desktop: Desktop): RowSpec[] {
         </button>
       ),
     });
+  return rows;
+}
+
+/** Dictate anywhere (desktop/lib/dictate-anywhere.mjs): the switch, its keys, and Accessibility. */
+function useDictateRows(desktop: Desktop): RowSpec[] {
+  const [status, setStatus] = useState<DictateAnywhereStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    desktop?.dictateAnywhere?.().then(setStatus, () => setStatus(null));
+    return desktop?.onDictateAnywhereStatus?.(setStatus);
+  }, [desktop]);
+  if (!desktop?.setDictateAnywhere || !status?.available) return [];
+
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setStatus(await desktop.setDictateAnywhere!(on));
+    } catch (e) {
+      setError(plain(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const keywords = "dictate dictation voice speak microphone type paste anywhere any app right option accessibility";
+  const rows: RowSpec[] = [
+    {
+      id: "dictate-anywhere",
+      sub: "Dictate anywhere",
+      label: "Dictate anywhere",
+      hint: `Hold ${status.shortcut.dictate} in any app and speak; let go and the words are typed where you're typing.`,
+      keywords,
+      note: error ?? status.problem,
+      noteTone: "error",
+      control: <Switch label="Dictate anywhere" checked={status.on} disabled={busy} onChange={toggle} />,
+    },
+  ];
+  if (!status.on) return rows;
+  rows.push(
+    {
+      id: "dictate-keys",
+      label: "Dictate",
+      hint: "A shorter press, or one with another key or a click, does nothing.",
+      keywords,
+      control: <Kbd>Hold {status.shortcut.dictate}</Kbd>,
+    },
+    {
+      id: "dictate-ask",
+      label: "Ask Chat to write",
+      hint: "Say what to write. Chat reads the text selected in the app, writes with your model, and types the result.",
+      keywords: `${keywords} ask write draft reply shift`,
+      control: <Kbd>Hold {status.shortcut.ask}</Kbd>,
+    },
+    {
+      id: "dictate-accessibility",
+      label: "Accessibility",
+      hint: "Chat Dictation, a small helper inside Chat, needs it to watch the key and type for you.",
+      keywords: `${keywords} permission privacy system settings`,
+      note:
+        status.trusted === null
+          ? "Checking…"
+          : status.trusted
+            ? "Allowed."
+            : "Not allowed yet. Turn on Chat Dictation in Privacy & Security › Accessibility.",
+      noteTone: status.trusted === false ? "error" : "ok",
+      control:
+        status.trusted === false && desktop.openAccessibilitySettings ? (
+          <button type="button" className={button} onClick={() => void desktop.openAccessibilitySettings!().catch(() => {})}>
+            Open System Settings
+          </button>
+        ) : undefined,
+    },
+  );
   return rows;
 }
 

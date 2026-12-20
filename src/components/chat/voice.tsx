@@ -15,7 +15,7 @@ import { controlButton } from "./control";
 type Meter = { read: () => number; close: () => void };
 
 /** A level meter on the recorder's stream; null without Web Audio (the bars then rest). */
-function openMeter(stream: MediaStream): Meter | null {
+export function openMeter(stream: MediaStream): Meter | null {
   try {
     const context = new AudioContext();
     const source = context.createMediaStreamSource(stream);
@@ -184,7 +184,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, i) => i);
  * The red bars and the time while recording. Each frame writes the bars' scale and the time
  * straight to the DOM, so nothing re-renders while you talk. Reduced motion holds them still.
  */
-function Listening({ level, since }: { level: () => number; since: number }) {
+export function Listening({ level, since, label = "Listening" }: { level: () => number; since: number; label?: string }) {
   const bars = useRef<HTMLSpanElement>(null);
   const time = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -216,7 +216,7 @@ function Listening({ level, since }: { level: () => number; since: number }) {
           <i key={i} className="block h-[15px] w-[3px] rounded-[2px] bg-current" style={{ transform: `scaleY(${REST})` }} />
         ))}
       </span>
-      <span className="text-foreground">Listening</span>
+      <span className="text-foreground">{label}</span>
       <span ref={time} className="text-faint tabular-nums">
         0:00
       </span>

@@ -13,6 +13,11 @@ files:
   - lib/**
   - agent/**
   - checkout.json
+# Dictate anywhere's helper (scripts/build-helper.mjs), next to the app's resources: its own
+# bundle and signature, so its Accessibility grant outlives rebuilds of Chat (agent_docs/desktop.md).
+extraResources:
+  - from: "helper-build/Chat Dictation.app"
+    to: "Chat Dictation.app"
 protocols:
   - name: Chat prompt link
     schemes:

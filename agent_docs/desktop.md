@@ -48,6 +48,7 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Model servers | `modelServers()`, `startModelServer(id)`, `stopModelServer(id)` | `lib/model-servers.mjs`: `ollama serve` (stopped on quit) / `lms server start\|stop`, found on the login shell's PATH |
 | Prompt links | `onOpenPrompt(cb)` | `chat://new?prompt=…&model=…` via `open-url` / `second-instance`; held until the page subscribes |
 | Quick entry | `quickEntryShortcut()`, `quickSubmit(text)`, `quickHide()`, `quickResize(h)`, `onQuickShown(cb)` | `lib/quick-entry.mjs`: global ⌥Space (⌃⌥Space if taken) toggles a frameless, transparent `panel` window on `BASE/quick` (`src/components/chat/quick-entry.tsx`, the composer alone); Enter → `open-prompt` with `send: true` in the main window; Esc or blur hides |
+| Dictate anywhere | `dictateAnywhere()`, `setDictateAnywhere(on)`, `openAccessibilitySettings()`, `onDictateAnywhereStatus(cb)`; the pill's page: `onDictate(cb)`, `dictateDone(take, result)` | `lib/dictate-anywhere.mjs` (switch in `prefs.json`, the pill window) → `lib/dictate-flow.mjs` (one take) → `lib/dictate-helper.mjs` → `Chat Dictation.app` (`helper/ChatDictation.swift`): hold Right ⌥ in any app, the pill on `BASE/dictate` (`src/components/chat/dictate-hud.tsx`) records and transcribes through `/api/transcribe`, the helper pastes (clipboard, ⌘V, clipboard back after 500 ms; not if another app came forward); Right ⌥ ⇧ writes with the person's model from the spoken instruction and the selected text |
 | Finder, Dock | `onOpenFiles(cb)`, `finderServices()`, `setFinderServices(on)` | `open-file` (Dock drop, Open With, Send to Chat) → `readPicks` → a new chat's draft; `lib/services.mjs` writes two Quick Actions to `~/Library/Services` from Settings › App |
 | Windows | `openWindow(chatId?)` | `BASE/?chat=<id>` or `BASE/` in a new window |
 | Find | `find(text, opts)`, `stopFind()`, `onFindResult(cb)` | `webContents.findInPage` |
@@ -98,6 +99,32 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 - Quick entry: the page at `/quick` sends its height (`quickResize`); the window keeps its top edge.
   Under Playwright, pages are pinned to light: `emulateMedia({ colorScheme: null })` to follow the
   app's theme.
+- Dictate anywhere: Electron can't watch a lone modifier, read another app's selection or post ⌘V,
+  so `helper/ChatDictation.swift` does (JSON lines over stdio; the protocol is at the top of the
+  file). `npm run helper` builds it into `helper-build/Chat Dictation.app` (also run by `npm start`
+  and `build:mac`; electron-builder copies it to `Chat.app/Contents/Resources`). The hold's rules are
+  `Hold` in the Swift file: down at once (recording starts on key-down), < 300 ms or a key, click or
+  other modifier during the hold → cancel, Shift at any point → "ask". `npm test` here runs
+  `test/dictate-anywhere.mjs`: the flow with fakes, the helper's `--self-test`, its protocol.
+- Accessibility (TCC) and the helper: macOS asks about the *responsible* process, which for a child
+  of Electron's main is Chat.app (and under `npm start` from a terminal, the terminal). The helper
+  re-execs itself at start with `responsibility_spawnattrs_setdisclaim` (private; Chromium, Qt and
+  LLDB use it), so it is judged on its own and gets its own row, "Chat Dictation". Chat.app is
+  ad-hoc "linker-signed" with id `Electron` and an unbound Info.plist, so a grant to Chat would hold
+  only until the next Electron upgrade, and would give the whole app Accessibility. The helper is
+  ad-hoc signed with a fixed identifier (`com.romellogoodman.chat.dictation`), and its CDHash is the
+  binary's: `build-helper.mjs` rebuilds only when the source, Info.plist, the script or the compiler
+  changed (`helper-build/stamp.json`), and swiftc's output is byte-for-byte the same for the same
+  input, so reinstalling Chat keeps the grant. Changing the Swift file (or Xcode) means granting
+  again: in System Settings remove the old Chat Dictation row and turn the new one on. Check the
+  disclaim with `chat-dictation --probe` (`"responsible": true`).
+- Testing Dictate anywhere without a person: `CHAT_DICTATION_DRY_PASTE=1` (the helper says what it
+  would paste and touches nothing), `CHAT_DICTATION_NO_DISCLAIM=1` (the helper borrows the launching
+  terminal's Accessibility, so synthetic Right ⌥ events posted with `CGEvent` reach its tap),
+  `CHAT_APP_FAKE_MIC=<file.wav>` (Chromium's fake capture device plays the file, e.g. one made with
+  `say -o x.wav --data-format=LEI16@48000 "…"`; the microphone is never asked for),
+  `CHAT_DICTATION_DEBUG=1` (events and outcomes, never the words, on stdout). Synthetic holds are
+  cut short by real key presses at the same time.
 - Screenshots of other apps' windows need Screen Recording permission for Chat; without it macOS
   returns only the desktop. Installing updates needs a signed build (Squirrel.Mac), which this
   project doesn't make yet; checking works unsigned.

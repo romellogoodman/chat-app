@@ -41,6 +41,30 @@ export interface UpdateCheck {
   message?: string;
 }
 
+export interface DictateAnywhereStatus {
+  /** The switch in Settings (off by default). */
+  on: boolean;
+  /** This copy of Chat has its helper (Chat Dictation.app). */
+  available: boolean;
+  /** Chat Dictation has Accessibility; null while off or starting. */
+  trusted: boolean | null;
+  /** The key is being watched. */
+  listening: boolean;
+  shortcut: { dictate: string; ask: string };
+  /** Why it can't run, in a sentence. */
+  problem?: string;
+}
+
+/** What the app tells the pill's page, one take (`take`) at a time. */
+export type DictateCommand =
+  | { type: "start"; take: number; mode: "dictate" | "ask" }
+  | { type: "mode"; take: number; mode: "ask" }
+  | { type: "cancel"; take: number }
+  /** Let go: transcribe, and for "ask" write with the words as the instruction and `selection`
+   *  (the front app's selected text, when it says) as what they're about. */
+  | { type: "stop"; take: number; mode: "dictate" | "ask"; selection: string | null; app: string | null }
+  | { type: "notice"; take: number; text: string };
+
 /** Call it to stop listening. */
 export type Unsubscribe = () => void;
 
@@ -121,6 +145,21 @@ export interface ChatAppDesktop {
   quickResize?(height: number): void;
   /** The quick entry box was shown (focus the field). */
   onQuickShown?(cb: () => void): Unsubscribe;
+
+  // 20 · Dictate anywhere (desktop/lib/dictate-anywhere.mjs, helper/ChatDictation.swift)
+  /** Whether it's on, and whether its helper has Accessibility. */
+  dictateAnywhere?(): Promise<DictateAnywhereStatus>;
+  /** Turns it on or off; turning it on asks macOS for Accessibility (once). */
+  setDictateAnywhere?(on: boolean): Promise<DictateAnywhereStatus>;
+  /** Adds Chat Dictation to the Accessibility list and opens that pane of System Settings. */
+  openAccessibilitySettings?(): Promise<void>;
+  /** The status changed (Accessibility granted or taken away, the helper restarted). */
+  onDictateAnywhereStatus?(cb: (status: DictateAnywhereStatus) => void): Unsubscribe;
+  /** The pill's page (BASE/dictate) only: what to do for a take. */
+  onDictate?(cb: (command: DictateCommand) => void): Unsubscribe;
+  /** The pill's page only: take `take` is done. `text` is typed into the app that was in front;
+   *  `error` (already on the pill) or neither ends the take with nothing typed. */
+  dictateDone?(take: number, result: { text?: string; error?: string }): void;
 
   // 17 · Finder: Send to Chat (two Quick Actions in ~/Library/Services, desktop/lib/services.mjs)
   /** Whether both are there. */

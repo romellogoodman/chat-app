@@ -246,6 +246,31 @@ function saveKeys() {
   });
 }
 
+/**
+ * The saved settings as they are now, keys included, read without this page's store: for a page
+ * that only borrows them (the desktop app's dictate-anywhere pill), so a change made in another
+ * window counts at once and nothing is loaded or written back.
+ */
+export async function readSavedSettings(): Promise<Settings> {
+  let settings = DEFAULT_SETTINGS;
+  try {
+    const saved = localStorage.getItem(SETTINGS_KEY);
+    if (saved) settings = migrate(JSON.parse(saved));
+  } catch {}
+  const app = keychain();
+  if (!app) return settings;
+  try {
+    const raw = await app.getSecret!(KEYS_SECRET);
+    if (!raw) return settings;
+    const stored: Keys = { ...noKeys, ...JSON.parse(raw) };
+    // As loadKeys: a key still in localStorage wins over the stored one.
+    const here = keysOf(settings);
+    return withKeys(settings, { apiKey: here.apiKey || stored.apiKey, providers: { ...stored.providers, ...here.providers } });
+  } catch {
+    return settings;
+  }
+}
+
 /** Where API keys are saved: true in the desktop app (encrypted with a Keychain key). */
 export function keysInKeychain() {
   return keysAt !== "off";

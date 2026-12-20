@@ -32,6 +32,7 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 - `src/lib/agent.ts` + `src/components/chat/agent-*.tsx`, `review-pane.tsx` — agent chats (desktop): pi events → message `steps`, approvals, review and undo
 - `src/lib/importers/` — ChatGPT and Claude data exports (conversations.json, or the .zip via `zip.ts`) → chats with ids `chatgpt-…` / `claude-…`; `parseImport` in `portable.ts` picks the reader
 - `src/app/quick` + `src/components/chat/quick-entry.tsx` — the desktop app's ⌥Space floating composer
+- Dictate anywhere (desktop, off by default; Settings › Shortcuts): hold Right ⌥ in any app to type by voice, Right ⌥ ⇧ to have the model write. `desktop/helper/ChatDictation.swift` (key, selection, paste; built by `desktop/scripts/build-helper.mjs`), `desktop/lib/dictate-*.mjs`, the pill `src/app/dictate` + `src/components/chat/dictate-hud.tsx`, the writing prompt `src/lib/dictate-anywhere.ts`; tests: `cd desktop && npm test`
 - `desktop/` — Electron shell with its own `package.json`
 
 ## More docs
