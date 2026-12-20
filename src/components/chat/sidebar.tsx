@@ -27,7 +27,7 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,8 +76,9 @@ const rowButton =
 const menuTrigger =
   "absolute right-1 flex size-7 items-center justify-center rounded-md text-faint opacity-0 outline-none group-hover:opacity-100 group-focus-within:opacity-100 hover:text-foreground focus-visible:opacity-100 data-[popup-open]:opacity-100";
 
-/** A chat in Pinned (with an icon) or Recents (without). Its ⋯ menu shows on hover. */
-function ChatRow({
+/** A chat in Pinned (with an icon) or Recents (without). Its ⋯ menu shows on hover. Memoized,
+ *  with only stable props, so opening a chat or a new message in one redraws that row alone. */
+const ChatRow = memo(function ChatRow({
   chat,
   active,
   onSelect,
@@ -87,7 +88,7 @@ function ChatRow({
 }: {
   chat: Chat;
   active: boolean;
-  onSelect: () => void;
+  onSelect: (id: string) => void;
   projects: Project[];
   icon?: boolean;
   status?: AgentStatus;
@@ -118,7 +119,7 @@ function ChatRow({
           className="h-full w-full rounded-lg bg-background px-2.5 outline-none ring-1 ring-ring"
         />
       ) : (
-        <button onClick={onSelect} aria-current={active ? "page" : undefined} className={rowButton}>
+        <button onClick={() => onSelect(chat.id)} aria-current={active ? "page" : undefined} className={rowButton}>
           {icon &&
             (chat.agent ? (
               <Bot className="size-4 shrink-0 text-muted-foreground" />
@@ -216,7 +217,7 @@ function ChatRow({
       )}
     </div>
   );
-}
+});
 
 /** A pinned project: its mark and name; opens its page. */
 function ProjectRow({
@@ -339,7 +340,7 @@ export function Sidebar({
       status={agentStatus[c.id]}
       projects={projects}
       active={c.id === activeId}
-      onSelect={() => onSelect(c.id)}
+      onSelect={onSelect}
     />
   );
   return (
