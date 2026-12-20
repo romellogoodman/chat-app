@@ -35,7 +35,8 @@ import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stop
 import { captureScreen } from "./lib/screenshot.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
 import { closeSync, registerSync } from "./lib/sync-main.mjs";
-import { BASE, ensureServer, stopOwnServer } from "./lib/server.mjs";
+import { forwardBase } from "./lib/port-forward.mjs";
+import { BASE, ensureServer, PORT, stopOwnServer } from "./lib/server.mjs";
 import { folderFor, forgetFolder, listFolder, PROJECT_ID, readInside, setFolder } from "./lib/projects.mjs";
 import { hideQuickEntry, isQuickEntry, prepareQuickEntry, quickEntryShortcut, resizeQuickEntry, setUpQuickEntry } from "./lib/quick-entry.mjs";
 import { installServices, removeServices, servicesInstalled } from "./lib/services.mjs";
@@ -149,10 +150,19 @@ function webPreferences() {
 let serverReady = null;
 
 function ensureReady() {
-  serverReady ??= ensureServer().catch((error) => {
-    serverReady = null; // let the next window try again
-    throw error;
-  });
+  serverReady ??= ensureServer()
+    .then((server) => {
+      // Port taken by something else: the server runs elsewhere, the windows still show BASE.
+      if (server.port !== PORT) {
+        console.warn(`[chat-app] port ${PORT} is taken; the server runs on ${server.port}`);
+        forwardBase(BASE, server.port);
+      }
+      return server;
+    })
+    .catch((error) => {
+      serverReady = null; // let the next window try again
+      throw error;
+    });
   return serverReady;
 }
 
@@ -713,6 +723,9 @@ async function confirmBusy(parent, message) {
     asking = false;
   }
 }
+
+// Killed from outside (kill, a closing terminal): quit properly, so what the app started stops too.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.once(signal, () => app.quit());
 
 app.on("before-quit", (event) => {
   if (quitting) return;

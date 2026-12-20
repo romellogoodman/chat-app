@@ -8,7 +8,7 @@ Read this before changing anything under `desktop/` or how the page behaves insi
 - `desktop/lib/server.mjs` attaches to a chat-app already answering `/api/health` on `127.0.0.1:4848`
   (`PORT`, line 11), else runs the checkout's production build with `next start` under Electron's own
   Node (`ELECTRON_RUN_AS_NODE`), run from the `Chat Helper.app` binary: the main binary run as Node
-  gets its own "exec" icon in the Dock, the helper (LSUIElement) doesn't. It only stops a server it started. The port is fixed on purpose:
+  gets its own "exec" icon in the Dock, the helper (LSUIElement) doesn't. It only stops a server it started, and stops it however the app ends (quit, SIGTERM/SIGINT/SIGHUP, exit). If something else holds 4848, the server starts on a free port (remembered in `~/Library/Logs/chat-app-server.port`, so a server left from a crash is found again) and `lib/port-forward.mjs` intercepts `http` in the app's session to send requests for `BASE` there: the windows still load `127.0.0.1:4848`. The page's address is fixed on purpose:
   localStorage is per origin, and settings live there, so a new port would lose them. (Chats kept
   in localStorage before `chats.db` aren't moved by the app.) Chats and projects live in
   `userData/chats.db` (see the bridge table), which no port change touches.
