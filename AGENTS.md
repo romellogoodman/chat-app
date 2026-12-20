@@ -47,10 +47,12 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 ## Verify a change
 
 ```sh
-npx tsc --noEmit && npm run lint && npm run build
+npx tsc --noEmit && npm run lint && npm test && npm run build
 ```
 
-There are no tests yet. For UI changes, run `npm run dev` and use the app against a local model server (LM Studio on :1234 or Ollama on :11434).
+Tests: Vitest (`npm test`, well under a second), in `test/` mirroring what they cover (`test/lib/` for `src/lib`, `test/desktop/` for `desktop/lib`, which runs `chats.db` on temp files and sync against an in-memory Postgres stand-in). Node environment; `@/` resolves as in the app. They cover the pure logic (chats file, importers, zip, search, context, compaction, store merges, error sentences), not components. A known bug can sit as `it.fails` until it's fixed.
+
+For UI changes, run `npm run dev` and use the app against a local model server (LM Studio on :1234 or Ollama on :11434).
 
 <!-- BEGIN:nextjs-agent-rules -->
 
