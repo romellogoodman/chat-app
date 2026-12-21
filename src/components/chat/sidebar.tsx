@@ -28,6 +28,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { memo, useState } from "react";
+import { Menu } from "@base-ui/react/menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -82,21 +83,26 @@ const ChatRow = memo(function ChatRow({
   chat,
   active,
   onSelect,
-  projects,
+  menu,
+  renaming,
+  onRenamed,
   icon,
   status,
 }: {
   chat: Chat;
   active: boolean;
   onSelect: (id: string) => void;
-  projects: Project[];
+  /** The sidebar's one chat menu, which this row's ⋯ button opens for its chat. */
+  menu: ChatMenuHandle;
+  /** Rename was picked in the menu: the title is an input until Enter, Escape or a click away. */
+  renaming: boolean;
+  onRenamed: () => void;
   icon?: boolean;
   status?: AgentStatus;
 }) {
-  const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState(chat.title);
   const finish = () => {
-    setRenaming(false);
+    onRenamed();
     const t = title.trim();
     if (t && t !== chat.title) actions.updateChat(chat.id, (c) => ({ ...c, title: t }));
     else setTitle(chat.title);
@@ -113,7 +119,7 @@ const ChatRow = memo(function ChatRow({
             if (e.key === "Enter") finish();
             if (e.key === "Escape") {
               setTitle(chat.title);
-              setRenaming(false);
+              onRenamed();
             }
           }}
           className="h-full w-full rounded-lg bg-background px-2.5 outline-none ring-1 ring-ring"
@@ -152,12 +158,37 @@ const ChatRow = memo(function ChatRow({
         </span>
       )}
       {!renaming && (
-        <DropdownMenu>
-          <DropdownMenuTrigger aria-label="Chat options" className={menuTrigger}>
-            <MoreHorizontal className="size-4" />
-          </DropdownMenuTrigger>
+        <DropdownMenuTrigger handle={menu} payload={chat.id} aria-label="Chat options" className={menuTrigger}>
+          <MoreHorizontal className="size-4" />
+        </DropdownMenuTrigger>
+      )}
+    </div>
+  );
+});
+
+type ChatMenuHandle = Menu.Handle<string>;
+
+/** The ⋯ menu of the chat a row's button opened it for. One menu serves every row (Base UI's
+ *  detached triggers): a closed menu per row cost more to mount than the rows themselves. */
+function ChatMenu({
+  menu,
+  chats,
+  projects,
+  onRename,
+}: {
+  menu: ChatMenuHandle;
+  chats: Chat[];
+  projects: Project[];
+  onRename: (id: string) => void;
+}) {
+  return (
+    <DropdownMenu handle={menu}>
+      {({ payload }) => {
+        const chat = payload === undefined ? undefined : chats.find((c) => c.id === payload);
+        if (!chat) return null;
+        return (
           <DropdownMenuContent align="start" className="w-auto whitespace-nowrap">
-            <DropdownMenuItem onClick={() => setRenaming(true)}>
+            <DropdownMenuItem onClick={() => onRename(chat.id)}>
               <Pencil className="size-4" /> Rename
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => actions.pinChat(chat.id, !chat.pinnedAt)}>
@@ -213,11 +244,11 @@ const ChatRow = memo(function ChatRow({
               <Trash2 className="size-4" /> Delete
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    </div>
+        );
+      }}
+    </DropdownMenu>
   );
-});
+}
 
 /** A pinned project: its mark and name; opens its page. */
 function ProjectRow({
@@ -332,13 +363,18 @@ export function Sidebar({
   // One row is highlighted: a pinned project's own row on its page, otherwise Projects.
   const projectRowActive = activeId === null && projects.some((p) => p.id === activeProjectId && p.pinnedAt);
   const projectsActive = onProjectsPage && !projectRowActive;
+  const [menu] = useState(() => Menu.createHandle<string>());
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [onRenamed] = useState(() => () => setRenamingId(null));
   const chatRow = (c: Chat, icon?: boolean) => (
     <ChatRow
       key={c.id}
       chat={c}
       icon={icon}
       status={agentStatus[c.id]}
-      projects={projects}
+      menu={menu}
+      renaming={renamingId === c.id}
+      onRenamed={onRenamed}
       active={c.id === activeId}
       onSelect={onSelect}
     />
@@ -406,6 +442,7 @@ export function Sidebar({
           pinned.length === 0 && <p className="px-2.5 py-4 text-sm text-faint">Your chats will show up here.</p>
         )}
       </nav>
+      {chats.length > 0 && <ChatMenu menu={menu} chats={chats} projects={projects} onRename={setRenamingId} />}
       <div className="px-2.5 pt-2 pb-2.5">
         <button onClick={onSettings} className={actionRow}>
           <SettingsIcon /> Settings
