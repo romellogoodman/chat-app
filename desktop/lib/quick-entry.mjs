@@ -66,7 +66,9 @@ function create() {
     webPreferences: options.webPreferences,
   });
   win.setAlwaysOnTop(true, "floating");
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // A panel shows over full-screen apps as it is; letting Electron switch the process type
+  // (its default) knocks Chat out of the Dock: no running dot once the windows close.
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   // Clicking elsewhere hides it; not in the moment it takes focus (macOS can blur it once then).
   win.on("blur", () => {
     if (Date.now() - shownAt > 400) hideQuickEntry();

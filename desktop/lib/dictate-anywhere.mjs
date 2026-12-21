@@ -83,7 +83,9 @@ function createHud() {
     webPreferences: { ...options.webPreferences, backgroundThrottling: false },
   });
   win.setAlwaysOnTop(true, "screen-saver");
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // A panel shows over full-screen apps as it is; letting Electron switch the process type
+  // (its default) knocks Chat out of the Dock: no running dot once the windows close.
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   win.setIgnoreMouseEvents(true);
   win.on("closed", () => {
     win = null;
