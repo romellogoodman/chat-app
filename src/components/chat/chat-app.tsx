@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { hasProxy, listModels, streamChat, type ReplySoFar } from "@/lib/client";
+import { hasProxy, listModels, preloadStream, streamChat, type ReplySoFar } from "@/lib/client";
 import { chatModels } from "@/lib/openai";
 import { CANT_OPEN_FOLDER, NO_MODEL } from "@/lib/messages";
 import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
@@ -138,9 +138,14 @@ export function ChatApp() {
     localTranscriber().then(setLocalVoice);
     listenForAgents();
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
-    // Fetch the markdown renderer after the first screen is up, before any chat needs it.
-    if ("requestIdleCallback" in window) requestIdleCallback(preloadMarkdown, { timeout: 2000 });
-    else setTimeout(preloadMarkdown, 1000);
+    // Fetch the markdown renderer and the model libraries after the first screen is up, before
+    // any chat needs them.
+    const preload = () => {
+      preloadMarkdown();
+      preloadStream();
+    };
+    if ("requestIdleCallback" in window) requestIdleCallback(preload, { timeout: 2000 });
+    else setTimeout(preload, 1000);
   }, []);
 
   // No model chosen on a server that needs a name (Ollama): use the one it has loaded.
@@ -546,6 +551,9 @@ export function ChatApp() {
     navRef.current = "push";
     setSettingsSection(section);
   }, []);
+  // The sidebar's Settings row: a stable function, so the memoized sidebar skips the renders
+  // that every keystroke and streamed frame cause here.
+  const openSidebarSettings = useCallback(() => openSettings(), [openSettings]);
   const showSection = useCallback((section: SectionId) => setSettingsSection(section), []);
   const closeSettings = useCallback(() => {
     setSettingsSection(null);
@@ -875,7 +883,7 @@ export function ChatApp() {
               activeProjectId={page ? null : projectId}
               onProjectsPage={onProjectsPage}
               onSelect={selectChat}
-              onSettings={() => openSettings()}
+              onSettings={openSidebarSettings}
               onNewChat={newChat}
               onSearch={openSearch}
               onProjects={openProjects}

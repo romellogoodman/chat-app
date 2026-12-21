@@ -6,7 +6,7 @@ import { Bot, MessageSquare, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { savedChats } from "@/lib/store";
-import { indexChats, searchChats, type SearchHit } from "@/lib/search";
+import { indexChats, searchChats, type SearchEntry, type SearchHit } from "@/lib/search";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "./project-mark";
@@ -48,13 +48,27 @@ function SearchBody({ projects, onSelect }: { projects: Project[]; onSelect: (ch
   const list = useRef<HTMLUListElement>(null);
   // The chats as they are when the box opens; its text is lower-cased and joined once.
   const [chats] = useState(() => savedChats());
-  const entries = useMemo(() => indexChats(chats), [chats]);
+  // Their searchable text, made once per opening: on the first search, or just after the box paints.
+  const [made] = useState(() => ({ entries: null as SearchEntry[] | null }));
+  const entries = () => (made.entries ??= indexChats(chats));
+  // The box opens without waiting for the index (it lists recent chats until something is typed);
+  // the index is made just after it paints, usually before the first key.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => (timer = setTimeout(entries)));
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- entries reads the same chats
+  }, [chats]);
   const hits: SearchHit[] = useMemo(
     () =>
       q.trim()
-        ? searchChats(entries, q)
+        ? searchChats(entries(), q)
         : [...chats].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12).map((chat) => ({ chat, inTitle: false })),
-    [q, entries, chats],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- entries reads the same chats
+    [q, chats],
   );
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const current = Math.min(index, Math.max(0, hits.length - 1));

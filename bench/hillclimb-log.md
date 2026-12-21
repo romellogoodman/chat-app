@@ -1,5 +1,8 @@
 # Performance hillclimb log
 
+An earlier session, with the previous harness (chats seeded into localStorage, system Chrome).
+The current method and numbers are in `bench/RESULTS.md`.
+
 Benchmark: `npm run build && node bench/run.mjs <label>` (5 reps, CPU throttled 4x, system Chrome).
 Stream scenarios: `long-reply` and `long-history` are tuning ("train"); `heldout` (tables, reasoning,
 different seed) is checked only in aggregate. Numbers are medians (±95% CI) in ms unless noted.

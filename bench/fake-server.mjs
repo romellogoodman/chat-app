@@ -31,6 +31,7 @@ export function startFakeServer(port) {
         res.write(chunk);
         await new Promise((r) => setTimeout(r, ctl.tickMs));
       }
+      if (!closed) res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);
       res.end("data: [DONE]\n\n");
       ctl.doneAt = Date.now();
       return;

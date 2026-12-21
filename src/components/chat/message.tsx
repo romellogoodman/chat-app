@@ -1,5 +1,5 @@
 "use client";
-import { lazy, memo, Suspense, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useState } from "react";
 import {
   Check,
   Copy,
@@ -125,6 +125,12 @@ export const MessageView = memo(function MessageView({
     };
     copyText(message.content).then((ok) => done(ok ? "yes" : "no"));
   };
+  // One object for the reply's widgets while it streams: a new one each render would make React
+  // search the whole reply for context readers on every streamed frame.
+  const host = useMemo(
+    () => ({ messageId: message.id, state: message.widgetState, streaming }),
+    [message.id, message.widgetState, streaming],
+  );
   const copyLabel = copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy";
   const copyIcon =
     copied === "yes" ? <Check className="size-4" /> : copied === "no" ? <X className="size-4" /> : <Copy className="size-4" />;
@@ -170,7 +176,7 @@ export const MessageView = memo(function MessageView({
       )}
       {message.steps ? (
         // An agent's run: its steps and tool cards in order.
-        <WidgetHostContext value={{ messageId: message.id, state: message.widgetState, streaming }}>
+        <WidgetHostContext value={host}>
           <AgentSteps
             message={message}
             streaming={streaming}
@@ -184,7 +190,7 @@ export const MessageView = memo(function MessageView({
       ) : message.parts ? (
         // A reply that showed widgets: its text and widgets in the order they came.
         <WidgetHostContext
-          value={{ messageId: message.id, state: message.widgetState, streaming }}
+          value={host}
         >
           {message.parts.map((part, i) =>
             part.type === "text" ? (
@@ -204,7 +210,7 @@ export const MessageView = memo(function MessageView({
       ) : (
         message.content && (
           <WidgetHostContext
-            value={{ messageId: message.id, state: message.widgetState, streaming }}
+            value={host}
           >
             <Suspense
               fallback={

@@ -92,3 +92,20 @@ export function makeHistory(seed, n, tokensPerReply = 300) {
 }
 
 export const END = "Zqx end of reply.";
+
+/** `n` saved chats of mixed size, newest first: most a few short turns, every tenth a longer one.
+ *  Titles and text come from the seed, so two scenarios with different seeds share no chat. */
+export function makeChats(seed, n) {
+  const r = rng(seed);
+  const now = Date.now();
+  return Array.from({ length: n }, (_, i) => {
+    const turns = i % 10 === 0 ? 12 + Math.floor(r() * 12) : 2 + Math.floor(r() * 6);
+    const at = now - (i + 1) * 3_600_000;
+    const messages = makeHistory(seed * 7919 + i, turns, 60 + Math.floor(r() * 200)).map((m, j) => ({
+      ...m,
+      id: `c${seed}-${i}-${j}`,
+      createdAt: at - (turns - j) * 1000,
+    }));
+    return { id: `c${seed}-${i}`, title: sentence(r, 3 + Math.floor(r() * 4)).slice(0, -1), messages, createdAt: at - 60_000, updatedAt: at };
+  });
+}

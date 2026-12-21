@@ -1,0 +1,727 @@
+{
+  "label": "r6b",
+  "cpu": 4,
+  "reps": 5,
+  "split": "train",
+  "at": "2026-12-21T00:01:17.018Z",
+  "sides": {
+    "A": {
+      "dir": "/private/tmp/claude-501/s/469186775922/scratchpad/A",
+      "scenarios": {
+        "load-empty": {
+          "kind": "load",
+          "split": "train",
+          "runs": [
+            {
+              "fcpMs": 212,
+              "lcpMs": 212,
+              "hydratedMs": 649.4000000953674,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 212,
+              "lcpMs": 212,
+              "hydratedMs": 646.5,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 212,
+              "lcpMs": 212,
+              "hydratedMs": 641.7000000476837,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 208,
+              "lcpMs": 208,
+              "hydratedMs": 648.7000000476837,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 220,
+              "lcpMs": 220,
+              "hydratedMs": 645.2999999523163,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            }
+          ],
+          "summary": {
+            "fcpMs": {
+              "median": 212,
+              "mean": 212.8,
+              "ci95": 3.840799916684023,
+              "min": 208,
+              "max": 220
+            },
+            "lcpMs": {
+              "median": 212,
+              "mean": 212.8,
+              "ci95": 3.840799916684023,
+              "min": 208,
+              "max": 220
+            },
+            "hydratedMs": {
+              "median": 646.5,
+              "mean": 646.3200000286103,
+              "ci95": 2.686272795248426,
+              "min": 641.7000000476837,
+              "max": 649.4000000953674
+            },
+            "listedMs": {
+              "median": 0,
+              "mean": 0,
+              "ci95": 0,
+              "min": 0,
+              "max": 0
+            },
+            "tbtMs": {
+              "median": 0,
+              "mean": 0,
+              "ci95": 0,
+              "min": 0,
+              "max": 0
+            },
+            "jsKB": {
+              "median": 747.7578125,
+              "mean": 747.7578125,
+              "ci95": 0,
+              "min": 747.7578125,
+              "max": 747.7578125
+            },
+            "allKB": {
+              "median": 823.59765625,
+              "mean": 823.59765625,
+              "ci95": 0,
+              "min": 823.59765625,
+              "max": 823.59765625
+            }
+          }
+        },
+        "load-seeded": {
+          "kind": "load",
+          "split": "train",
+          "runs": [
+            {
+              "fcpMs": 212,
+              "lcpMs": 900,
+              "hydratedMs": 645.7999999523163,
+              "listedMs": 884.8999999761581,
+              "tbtMs": 97,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 212,
+              "lcpMs": 896,
+              "hydratedMs": 642.7999999523163,
+              "listedMs": 881.5,
+              "tbtMs": 95,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 204,
+              "lcpMs": 892,
+              "hydratedMs": 642,
+              "listedMs": 878.2999999523163,
+              "tbtMs": 95,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 208,
+              "lcpMs": 896,
+              "hydratedMs": 641.8999999761581,
+              "listedMs": 882.3000000715256,
+              "tbtMs": 97,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            },
+            {
+              "fcpMs": 208,
+              "lcpMs": 884,
+              "hydratedMs": 637.4000000953674,
+              "listedMs": 870.1000000238419,
+              "tbtMs": 92,
+              "jsKB": 747.7578125,
+              "allKB": 823.59765625
+            }
+          ],
+          "summary": {
+            "fcpMs": {
+              "median": 208,
+              "mean": 208.8,
+              "ci95": 2.93345939123077,
+              "min": 204,
+              "max": 212
+            },
+            "lcpMs": {
+              "median": 896,
+              "mean": 893.6,
+              "ci95": 5.317346706770209,
+              "min": 884,
+              "max": 900
+            },
+            "hydratedMs": {
+              "median": 642,
+              "mean": 641.9799999952317,
+              "ci95": 2.6386579141567204,
+              "min": 637.4000000953674,
+              "max": 645.7999999523163
+            },
+            "listedMs": {
+              "median": 881.5,
+              "mean": 879.4200000047683,
+              "ci95": 5.011777868590783,
+              "min": 870.1000000238419,
+              "max": 884.8999999761581
+            },
+            "tbtMs": {
+              "median": 95,
+              "mean": 95.2,
+              "ci95": 1.796369672422689,
+              "min": 92,
+              "max": 97
+            },
+            "jsKB": {
+              "median": 747.7578125,
+              "mean": 747.7578125,
+              "ci95": 0,
+              "min": 747.7578125,
+              "max": 747.7578125
+            },
+            "allKB": {
+              "median": 823.59765625,
+              "mean": 823.59765625,
+              "ci95": 0,
+              "min": 823.59765625,
+              "max": 823.59765625
+            }
+          }
+        },
+        "long-reply": {
+          "kind": "stream",
+          "split": "train",
+          "runs": [
+            {
+              "wallMs": 14647,
+              "lagMs": 32,
+              "taskMs": 7645.409,
+              "scriptMs": 3198.029,
+              "layoutMs": 694.727,
+              "commits": 1558,
+              "scriptPerCommitMs": 2.052650192554557,
+              "blockingMs": 159,
+              "maxTaskMs": 187,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14749,
+              "lagMs": 90,
+              "taskMs": 7130.669,
+              "scriptMs": 3005.618,
+              "layoutMs": 627.931,
+              "commits": 1560,
+              "scriptPerCommitMs": 1.926678205128205,
+              "blockingMs": 155,
+              "maxTaskMs": 187,
+              "saveMs": 0.10000002384185791,
+              "saves": 1
+            },
+            {
+              "wallMs": 14738,
+              "lagMs": 47,
+              "taskMs": 6700.057999999999,
+              "scriptMs": 2785.806,
+              "layoutMs": 564.676,
+              "commits": 1570,
+              "scriptPerCommitMs": 1.7743987261146497,
+              "blockingMs": 167,
+              "maxTaskMs": 188,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14820,
+              "lagMs": 103,
+              "taskMs": 10631.657000000001,
+              "scriptMs": 4496.3460000000005,
+              "layoutMs": 956.293,
+              "commits": 1536,
+              "scriptPerCommitMs": 2.9273085937500003,
+              "blockingMs": 178,
+              "maxTaskMs": 204,
+              "saveMs": 0.10000002384185791,
+              "saves": 1
+            },
+            {
+              "wallMs": 14745,
+              "lagMs": 88,
+              "taskMs": 9787.065,
+              "scriptMs": 4155.32,
+              "layoutMs": 894.9689999999999,
+              "commits": 1536,
+              "scriptPerCommitMs": 2.705286458333333,
+              "blockingMs": 247,
+              "maxTaskMs": 247,
+              "saveMs": 0,
+              "saves": 1
+            }
+          ],
+          "summary": {
+            "wallMs": {
+              "median": 14745,
+              "mean": 14739.8,
+              "ci95": 53.960191845470675,
+              "min": 14647,
+              "max": 14820
+            },
+            "lagMs": {
+              "median": 88,
+              "mean": 72,
+              "ci95": 26.895599640089824,
+              "min": 32,
+              "max": 103
+            },
+            "taskMs": {
+              "median": 7645.409,
+              "mean": 8378.9716,
+              "ci95": 1516.4652414082784,
+              "min": 6700.057999999999,
+              "max": 10631.657000000001
+            },
+            "scriptMs": {
+              "median": 3198.029,
+              "mean": 3528.2237999999998,
+              "ci95": 659.4227472242434,
+              "min": 2785.806,
+              "max": 4496.3460000000005
+            },
+            "layoutMs": {
+              "median": 694.727,
+              "mean": 747.7192,
+              "ci95": 149.17115177715903,
+              "min": 564.676,
+              "max": 956.293
+            },
+            "commits": {
+              "median": 1558,
+              "mean": 1552,
+              "ci95": 13.408462999165863,
+              "min": 1536,
+              "max": 1570
+            },
+            "scriptPerCommitMs": {
+              "median": 2.052650192554557,
+              "mean": 2.277264435176149,
+              "ci95": 0.44522564733880965,
+              "min": 1.7743987261146497,
+              "max": 2.9273085937500003
+            },
+            "blockingMs": {
+              "median": 167,
+              "mean": 181.2,
+              "ci95": 33.14892553311494,
+              "min": 155,
+              "max": 247
+            },
+            "maxTaskMs": {
+              "median": 188,
+              "mean": 202.6,
+              "ci95": 22.659837951759492,
+              "min": 187,
+              "max": 247
+            },
+            "saveMs": {
+              "median": 0,
+              "mean": 0.04000000953674317,
+              "ci95": 0.048010010405026025,
+              "min": 0,
+              "max": 0.10000002384185791
+            },
+            "saves": {
+              "median": 1,
+              "mean": 0.6,
+              "ci95": 0.480099989585503,
+              "min": 0,
+              "max": 1
+            }
+          }
+        }
+      }
+    },
+    "B": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/agent-a18f55cafecb28899",
+      "scenarios": {
+        "load-empty": {
+          "kind": "load",
+          "split": "train",
+          "runs": [
+            {
+              "fcpMs": 208,
+              "lcpMs": 208,
+              "hydratedMs": 645.5,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 204,
+              "lcpMs": 204,
+              "hydratedMs": 624.3999999761581,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 208,
+              "lcpMs": 208,
+              "hydratedMs": 625.9000000953674,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 208,
+              "lcpMs": 208,
+              "hydratedMs": 621.7999999523163,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 212,
+              "lcpMs": 212,
+              "hydratedMs": 627.5,
+              "listedMs": 0,
+              "tbtMs": 0,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            }
+          ],
+          "summary": {
+            "fcpMs": {
+              "median": 208,
+              "mean": 208,
+              "ci95": 2.4792256855720094,
+              "min": 204,
+              "max": 212
+            },
+            "lcpMs": {
+              "median": 208,
+              "mean": 208,
+              "ci95": 2.4792256855720094,
+              "min": 204,
+              "max": 212
+            },
+            "hydratedMs": {
+              "median": 625.9000000953674,
+              "mean": 629.0200000047683,
+              "ci95": 8.28210750354442,
+              "min": 621.7999999523163,
+              "max": 645.5
+            },
+            "listedMs": {
+              "median": 0,
+              "mean": 0,
+              "ci95": 0,
+              "min": 0,
+              "max": 0
+            },
+            "tbtMs": {
+              "median": 0,
+              "mean": 0,
+              "ci95": 0,
+              "min": 0,
+              "max": 0
+            },
+            "jsKB": {
+              "median": 748.3994140625,
+              "mean": 748.3994140625,
+              "ci95": 0,
+              "min": 748.3994140625,
+              "max": 748.3994140625
+            },
+            "allKB": {
+              "median": 824.2392578125,
+              "mean": 824.2392578125,
+              "ci95": 0,
+              "min": 824.2392578125,
+              "max": 824.2392578125
+            }
+          }
+        },
+        "load-seeded": {
+          "kind": "load",
+          "split": "train",
+          "runs": [
+            {
+              "fcpMs": 208,
+              "lcpMs": 868,
+              "hydratedMs": 625.2000000476837,
+              "listedMs": 854.5,
+              "tbtMs": 69,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 208,
+              "lcpMs": 864,
+              "hydratedMs": 624.5,
+              "listedMs": 851,
+              "tbtMs": 65,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 208,
+              "lcpMs": 868,
+              "hydratedMs": 623.3999999761581,
+              "listedMs": 855.3999999761581,
+              "tbtMs": 68,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 212,
+              "lcpMs": 868,
+              "hydratedMs": 623.1000000238419,
+              "listedMs": 853.5,
+              "tbtMs": 67,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            },
+            {
+              "fcpMs": 212,
+              "lcpMs": 880,
+              "hydratedMs": 623.4000000953674,
+              "listedMs": 865.7000000476837,
+              "tbtMs": 74,
+              "jsKB": 748.3994140625,
+              "allKB": 824.2392578125
+            }
+          ],
+          "summary": {
+            "fcpMs": {
+              "median": 208,
+              "mean": 209.6,
+              "ci95": 1.9203999583420115,
+              "min": 208,
+              "max": 212
+            },
+            "lcpMs": {
+              "median": 868,
+              "mean": 869.6,
+              "ci95": 5.317346706770209,
+              "min": 864,
+              "max": 880
+            },
+            "hydratedMs": {
+              "median": 623.4000000953674,
+              "mean": 623.9200000286103,
+              "ci95": 0.7825286203383472,
+              "min": 623.1000000238419,
+              "max": 625.2000000476837
+            },
+            "listedMs": {
+              "median": 854.5,
+              "mean": 856.0200000047683,
+              "ci95": 4.9574441018531505,
+              "min": 851,
+              "max": 865.7000000476837
+            },
+            "tbtMs": {
+              "median": 68,
+              "mean": 68.6,
+              "ci95": 2.9465260901610897,
+              "min": 65,
+              "max": 74
+            },
+            "jsKB": {
+              "median": 748.3994140625,
+              "mean": 748.3994140625,
+              "ci95": 0,
+              "min": 748.3994140625,
+              "max": 748.3994140625
+            },
+            "allKB": {
+              "median": 824.2392578125,
+              "mean": 824.2392578125,
+              "ci95": 0,
+              "min": 824.2392578125,
+              "max": 824.2392578125
+            }
+          }
+        },
+        "long-reply": {
+          "kind": "stream",
+          "split": "train",
+          "runs": [
+            {
+              "wallMs": 14746,
+              "lagMs": 50,
+              "taskMs": 6683.435,
+              "scriptMs": 2775.7239999999997,
+              "layoutMs": 594.318,
+              "commits": 1555,
+              "scriptPerCommitMs": 1.7850315112540192,
+              "blockingMs": 143,
+              "maxTaskMs": 173,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14738,
+              "lagMs": 32,
+              "taskMs": 6304.562,
+              "scriptMs": 2563.327,
+              "layoutMs": 540.236,
+              "commits": 1560,
+              "scriptPerCommitMs": 1.6431583333333335,
+              "blockingMs": 156,
+              "maxTaskMs": 179,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14648,
+              "lagMs": 36,
+              "taskMs": 8307.797,
+              "scriptMs": 3502.663,
+              "layoutMs": 778.2180000000001,
+              "commits": 1556,
+              "scriptPerCommitMs": 2.251068766066838,
+              "blockingMs": 139,
+              "maxTaskMs": 174,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14643,
+              "lagMs": 52,
+              "taskMs": 10036.58,
+              "scriptMs": 4310.218000000001,
+              "layoutMs": 921.9849999999999,
+              "commits": 1562,
+              "scriptPerCommitMs": 2.759422535211268,
+              "blockingMs": 154,
+              "maxTaskMs": 184,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14747,
+              "lagMs": 99,
+              "taskMs": 8931.003999999999,
+              "scriptMs": 3802.531,
+              "layoutMs": 817.47,
+              "commits": 1547,
+              "scriptPerCommitMs": 2.4580032320620555,
+              "blockingMs": 154,
+              "maxTaskMs": 181,
+              "saveMs": 0.2999999523162842,
+              "saves": 1
+            }
+          ],
+          "summary": {
+            "wallMs": {
+              "median": 14738,
+              "mean": 14704.4,
+              "ci95": 47.2542952121815,
+              "min": 14643,
+              "max": 14747
+            },
+            "lagMs": {
+              "median": 50,
+              "mean": 53.8,
+              "ci95": 23.40866984687511,
+              "min": 32,
+              "max": 99
+            },
+            "taskMs": {
+              "median": 8307.797,
+              "mean": 8052.6756000000005,
+              "ci95": 1365.2033400543903,
+              "min": 6304.562,
+              "max": 10036.58
+            },
+            "scriptMs": {
+              "median": 3502.663,
+              "mean": 3390.8926,
+              "ci95": 633.6585143421632,
+              "min": 2563.327,
+              "max": 4310.218000000001
+            },
+            "layoutMs": {
+              "median": 778.2180000000001,
+              "mean": 730.4454,
+              "ci95": 139.45865238334784,
+              "min": 540.236,
+              "max": 921.9849999999999
+            },
+            "commits": {
+              "median": 1556,
+              "mean": 1556,
+              "ci95": 5.073334209373556,
+              "min": 1547,
+              "max": 1562
+            },
+            "scriptPerCommitMs": {
+              "median": 2.251068766066838,
+              "mean": 2.179336875585503,
+              "ci95": 0.40696886194277954,
+              "min": 1.6431583333333335,
+              "max": 2.759422535211268
+            },
+            "blockingMs": {
+              "median": 154,
+              "mean": 149.2,
+              "ci95": 6.715681946012631,
+              "min": 139,
+              "max": 156
+            },
+            "maxTaskMs": {
+              "median": 179,
+              "mean": 178.2,
+              "ci95": 4.083202664575932,
+              "min": 173,
+              "max": 184
+            },
+            "saveMs": {
+              "median": 0,
+              "mean": 0.05999999046325684,
+              "ci95": 0.1175999813079834,
+              "min": 0,
+              "max": 0.2999999523162842
+            },
+            "saves": {
+              "median": 0,
+              "mean": 0.2,
+              "ci95": 0.392,
+              "min": 0,
+              "max": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}
