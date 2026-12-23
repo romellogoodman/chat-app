@@ -85,6 +85,8 @@ export type AgentRun = {
   checkpoint?: { sha: string; at: number } | null;
   /** With `checkpoint: null`: the folder is a git repository, but taking the checkpoint failed. */
   checkpointFailed?: boolean;
+  /** A second checkpoint taken when the run ended, so its review shows that run alone. */
+  end?: { sha: string; at: number };
   /** What changed in the folder during the run (since the checkpoint), once it's done. */
   changes?: { path: string; added: number; removed: number; status: "added" | "modified" | "deleted" }[];
   /** Undone to the checkpoint. */
