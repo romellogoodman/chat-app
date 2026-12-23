@@ -1,0 +1,13 @@
+/* What a search or the list of your messages landed on (landing.ts). */
+::highlight(chat-match) {
+  background-color: color-mix(in oklab, var(--color-amber-300, #fcd34d) 55%, transparent);
+  color: var(--foreground);
+}
+.dark ::highlight(chat-match) {
+  background-color: color-mix(in oklab, var(--color-amber-400, #fbbf24) 35%, transparent);
+}
+[data-landed] {
+  border-radius: 12px;
+  outline: 2px solid color-mix(in oklab, var(--color-amber-400, #fbbf24) 70%, transparent);
+  outline-offset: 4px;
+}

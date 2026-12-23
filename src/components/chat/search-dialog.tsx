@@ -6,7 +6,8 @@ import { Bot, MessageSquare, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { savedChats } from "@/lib/store";
-import { indexChats, searchChats, type SearchEntry, type SearchHit } from "@/lib/search";
+import { requestJump } from "@/lib/jump";
+import { indexChats, queryTerms, searchChats, type SearchEntry, type SearchHit } from "@/lib/search";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "./project-mark";
@@ -70,6 +71,11 @@ function SearchBody({ projects, onSelect }: { projects: Project[]; onSelect: (ch
     // eslint-disable-next-line react-hooks/exhaustive-deps -- entries reads the same chats
     [q, chats],
   );
+  // A hit found in a message opens there: the thread reads this once the chat is drawn.
+  const choose = (hit: SearchHit) => {
+    if (hit.messageId) requestJump({ chatId: hit.chat.id, messageId: hit.messageId, terms: queryTerms(q) });
+    onSelect(hit.chat.id);
+  };
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const current = Math.min(index, Math.max(0, hits.length - 1));
 
@@ -99,7 +105,7 @@ function SearchBody({ projects, onSelect }: { projects: Project[]; onSelect: (ch
             } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               const hit = hits[current];
-              if (hit) onSelect(hit.chat.id);
+              if (hit) choose(hit);
             }
           }}
           placeholder="Search chats"
@@ -130,7 +136,7 @@ function SearchBody({ projects, onSelect }: { projects: Project[]; onSelect: (ch
                   role="option"
                   aria-selected={i === current}
                   onMouseMove={() => i !== current && setIndex(i)}
-                  onClick={() => onSelect(hit.chat.id)}
+                  onClick={() => choose(hit)}
                   className={cn(
                     "flex cursor-default items-start gap-3 rounded-lg px-2.5 py-2",
                     i === current && "bg-foreground/6",

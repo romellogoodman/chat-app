@@ -1,5 +1,5 @@
 "use client";
-import { lazy, memo, Suspense, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, use, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Check,
   ChevronLeft,
@@ -24,7 +24,8 @@ import { WidgetHostContext } from "@/components/gen-ui/context";
 import { ToolPartView } from "@/components/gen-ui/tool-part";
 import { SentAttachments } from "./attachments";
 import { Reasoning } from "./reasoning";
-import { AgentSteps, duration } from "./agent-reply";
+import { AgentSteps, AgentUIContext, duration } from "./agent-reply";
+import { subscribeRuns, workingReplyId } from "@/lib/agent";
 
 // The markdown renderer (react-markdown, remark-gfm, highlight.js) is the largest part of the page's
 // JavaScript and the first screen doesn't need it, so it loads on its own; ChatApp preloads it once
@@ -204,6 +205,17 @@ function ReplyError({ error, onRetry, onSettings }: { error: string; onRetry?: (
   );
 }
 
+/** An agent can still be writing a reply that isn't the last message: one sent while it works
+ *  waits below until it's read. */
+function useStillWorking(message: Message) {
+  const chatId = use(AgentUIContext)?.chatId;
+  return useSyncExternalStore(
+    subscribeRuns,
+    () => Boolean(message.run && chatId && workingReplyId(chatId) === message.id),
+    () => false,
+  );
+}
+
 // Memoized: while a reply streams, only that message's props change, so the rest of the thread
 // skips rendering.
 export const MessageView = memo(function MessageView({
@@ -223,6 +235,7 @@ export const MessageView = memo(function MessageView({
   lastSent?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const working = useStillWorking(message);
   const editButton = useRef<HTMLButtonElement>(null);
   const stopEditing = () => {
     setEditing(false);
@@ -250,7 +263,7 @@ export const MessageView = memo(function MessageView({
 
   if (message.role === "user") {
     return (
-      <div className="group flex flex-col items-end gap-1">
+      <div data-message={message.id} data-role="user" className="group flex flex-col items-end gap-1">
         {message.attachments?.length ? (
           <SentAttachments items={message.attachments} />
         ) : null}
@@ -279,11 +292,11 @@ export const MessageView = memo(function MessageView({
         ) : (
           <>
             {message.content && (
-              <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[20px] bg-muted px-4 py-2.5 text-base leading-normal">
+              <div data-bubble className="max-w-[78%] whitespace-pre-wrap break-words rounded-[20px] bg-muted px-4 py-2.5 text-base leading-normal">
                 {message.content}
               </div>
             )}
-            <div className="-mr-1 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+            <div data-footer className="-mr-1 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
               <IconAction label={copyLabel} onClick={copy}>
                 {copyIcon}
               </IconAction>
@@ -299,13 +312,15 @@ export const MessageView = memo(function MessageView({
     );
   }
 
+  const idle = !message.run?.tools && Math.round((message.run?.ms ?? 0) / 1000) === 0;
   const waiting = streaming && !message.content && !message.reasoning && !message.steps;
   // A plain reply that ended with nothing to read: stopped before the first word, or the model
   // sent nothing. (A failed one has its error box; an agent's run says its own.)
+  const unfinished = streaming || working;
   const empty =
-    !streaming && !message.content.trim() && !message.error && !message.steps && !message.parts?.some(isToolPart);
+    !unfinished && !message.content.trim() && !message.error && !message.steps && !message.parts?.some(isToolPart);
   return (
-    <div className="group flex flex-col gap-1" aria-busy={streaming || undefined}>
+    <div data-message={message.id} data-role="assistant" className="group flex flex-col gap-1" aria-busy={unfinished || undefined}>
       {message.reasoning && (
         <Reasoning
           text={message.reasoning}
@@ -372,8 +387,8 @@ export const MessageView = memo(function MessageView({
       {message.error && (
         <ReplyError error={message.error} onRetry={onRetry} onSettings={onSettings} />
       )}
-      {!streaming && (
-        <div className="mt-1 -ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
+      {!unfinished && (
+        <div data-footer className="mt-1 -ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
           {actions && versionCount(message) > 1 && (
             <div className={cn("flex items-center", notWhileReplying)} role="group" aria-label="Versions of this reply">
               <IconAction
@@ -416,8 +431,9 @@ export const MessageView = memo(function MessageView({
                 ? [
                     "pi",
                     message.model,
-                    message.run.tools !== undefined && `${message.run.tools} tool ${message.run.tools === 1 ? "call" : "calls"}`,
-                    message.run.ms !== undefined && duration(message.run.ms),
+                    // The reply to a message sent mid-run can have neither: "0 tool calls · 0s" says nothing.
+                    !idle && message.run.tools !== undefined && `${message.run.tools} tool ${message.run.tools === 1 ? "call" : "calls"}`,
+                    !idle && message.run.ms !== undefined && duration(message.run.ms),
                     message.run.aborted && "stopped",
                   ]
                     .filter(Boolean)

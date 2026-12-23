@@ -1,11 +1,16 @@
 "use client";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
-import { useStickToBottom } from "use-stick-to-bottom";
-import type { Chat } from "@/lib/types";
+import { workingReplyId } from "@/lib/agent";
+import { clearJump, useJump } from "@/lib/jump";
+import type { Chat, Message } from "@/lib/types";
 import { MessageView, type MessageActions } from "./message";
 import { lastSentId } from "@/lib/branch";
 import { ReplyGuard } from "./reply-guard";
+import { MessageList } from "./message-list";
+import { QuoteButton } from "./quote-button";
+import { useThreadScroll } from "./use-thread-scroll";
+import "./thread.css";
 
 const note = "text-center text-xs text-faint";
 
@@ -37,11 +42,17 @@ function SummaryLine({ text }: { text: string }) {
   );
 }
 
+/** A reply nothing has arrived for yet: it was asked for just now. */
+const justAsked = (m?: Message) => m?.role === "assistant" && !m.content && !m.reasoning && !m.steps?.length;
+
+/** The reply an agent is waiting on the person's answer in, if one is near the end. */
+function askingIn(messages: Message[]) {
+  return messages.slice(-4).find((m) => m.steps?.some((s) => s.type === "tool" && s.approval))?.id;
+}
+
 /**
  * The scrolling message list. Mount it with `key={chat.id}` so each chat opens at its newest
- * message. use-stick-to-bottom follows the content's size (not the message list), so late height
- * changes like highlighting or a collapsing reasoning panel keep it pinned, and it lets go as soon
- * as the reader scrolls up, wheels up or selects text.
+ * message. How it scrolls after that is use-thread-scroll.ts.
  */
 export function Thread({
   chat,
@@ -62,20 +73,53 @@ export function Thread({
   /** Edit, branch and versions (plain chats only). Stays the same object while a reply streams. */
   actions?: MessageActions;
 }) {
-  const { scrollRef, contentRef, isAtBottom, scrollToBottom } =
-    useStickToBottom({ initial: "instant" });
+  const { scrollRef, contentRef, listRef, below, long, showSent, latest, land, reveal } = useThreadScroll();
   const messages = chat.messages;
   const last = messages.at(-1);
+  const sentId = () => messages.findLast((m) => m.role === "user")?.id;
 
-  // A new reply (send or retry) brings the reader back down, even if they had scrolled up.
-  // (A retry keeps the message's id; its time is new.)
+  // A chat made by this send (the first message, or an edit that branched) opens at that message.
+  useLayoutEffect(() => {
+    const id = sentId();
+    if (streaming && justAsked(last) && id) showSent(id, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only how the chat opened
+  }, []);
+
+  // A send or a retry: the message goes near the top. (A retry keeps the reply's id; its time is
+  // new.) One sent to a working agent waits under what's being written, so that keeps being shown.
   const lastId = last && `${last.id}:${last.createdAt}`;
   const followed = useRef(lastId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (followed.current === lastId) return;
     followed.current = lastId;
-    if (streaming) scrollToBottom();
-  }, [lastId, streaming, scrollToBottom]);
+    const id = sentId();
+    if (!streaming || !id) return;
+    const working = workingReplyId(chat.id);
+    if (working && working !== last?.id) latest("instant");
+    else showSent(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rest is read when the last message changes
+  }, [lastId]);
+
+  const asking = streaming ? askingIn(messages) : undefined;
+  useEffect(() => {
+    if (asking) reveal(asking);
+  }, [asking, reveal]);
+
+  // Search asked for one of these messages.
+  const jump = useJump();
+  useEffect(() => {
+    if (!jump || jump.chatId !== chat.id) return;
+    clearJump();
+    const found = chat.messages.find((m) => m.id === jump.messageId);
+    if (!found) return;
+    land(found.id, jump.terms, found.content);
+  }, [jump, chat, land]);
+
+  // For the list of your messages, which reads them only when it opens.
+  const latestMessages = useRef(messages);
+  useEffect(() => {
+    latestMessages.current = messages;
+  });
 
   // Announce the end of a reply once, rather than every streamed token.
   const [announce, setAnnounce] = useState("");
@@ -89,45 +133,47 @@ export function Thread({
 
   return (
     // While it replies, edit, branch and the version arrows hide (by CSS, so no message redraws).
-    <div className="group/thread relative min-h-0 flex-1" data-replying={streaming || undefined}>
+    <div className="group/thread @container relative min-h-0 flex-1" data-replying={streaming || undefined}>
       <div
         ref={scrollRef}
         className="h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]"
       >
-        <div
-          ref={contentRef}
-          className="mx-auto flex w-full max-w-[768px] flex-col gap-7 px-6 pt-4 pb-10"
-        >
-          {messages.map((m, i) => (
-            <Fragment key={m.id}>
-              {summarizing && i === messages.length - 1 && i > 0 && (
-                <p className={note} role="status">
-                  Making room: summarizing earlier messages…
-                </p>
-              )}
-              {/* Another version starts fresh: its widgets keep none of the last one's state. */}
-              <ReplyGuard key={m.createdAt}>
-                <MessageView
-                  message={m}
-                  streaming={streaming && i === messages.length - 1}
-                  onRetry={
-                    i === messages.length - 1 && m.role === "assistant"
-                      ? onRetry
-                      : undefined
-                  }
-                  onSettings={onSettings}
-                  actions={actions}
-                  lastSent={m.id === lastSent}
-                />
-              </ReplyGuard>
-              {chat.summary?.upTo === m.id && <SummaryLine text={chat.summary.text} />}
-            </Fragment>
-          ))}
+        <div ref={contentRef} className="mx-auto w-full max-w-[768px] px-6 pt-4 pb-10">
+          <div ref={listRef} className="flex flex-col gap-7">
+            {messages.map((m, i) => (
+              <Fragment key={m.id}>
+                {summarizing && i === messages.length - 1 && i > 0 && (
+                  <p className={note} role="status">
+                    Making room: summarizing earlier messages…
+                  </p>
+                )}
+                {/* Another version starts fresh: its widgets keep none of the last one's state. */}
+                <ReplyGuard key={m.createdAt}>
+                  <MessageView
+                    message={m}
+                    streaming={streaming && i === messages.length - 1}
+                    onRetry={
+                      i === messages.length - 1 && m.role === "assistant"
+                        ? onRetry
+                        : undefined
+                    }
+                    onSettings={onSettings}
+                    actions={actions}
+                    lastSent={m.id === lastSent}
+                  />
+                </ReplyGuard>
+                {chat.summary?.upTo === m.id && <SummaryLine text={chat.summary.text} />}
+              </Fragment>
+            ))}
+          </div>
         </div>
       </div>
-      {!isAtBottom && (
+      {/* Four exchanges and two screens of them: less than that is quicker to scroll. */}
+      {long && messages.length >= 8 && <MessageList messages={latestMessages} onPick={land} />}
+      <QuoteButton scroller={scrollRef} />
+      {below && (
         <button
-          onClick={() => scrollToBottom()}
+          onClick={() => latest()}
           className="absolute bottom-3 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-card px-3 text-sm text-muted-foreground shadow-[0_0_0_1px_var(--raise-line),0_4px_14px_var(--lift)] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <ArrowDown className="size-3.5" />
