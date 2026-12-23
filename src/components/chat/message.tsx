@@ -1,9 +1,13 @@
 "use client";
-import { lazy, memo, Suspense, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useRef, useState } from "react";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
+  Pencil,
   RotateCcw,
+  Split,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -13,7 +17,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { Message } from "@/lib/types";
-import { copyText } from "@/lib/utils";
+import { cn, copyText } from "@/lib/utils";
+import { versionCount, versionIndex } from "@/lib/versions";
 import { isToolPart } from "@/lib/gen-ui/parts";
 import { WidgetHostContext } from "@/components/gen-ui/context";
 import { ToolPartView } from "@/components/gen-ui/tool-part";
@@ -30,13 +35,32 @@ export function preloadMarkdown() {
   void loadMarkdown();
 }
 
+/** What can be done to a plain chat's messages besides copying them. */
+export type MessageActions = {
+  /** Incognito: an edit of an earlier message leaves this chat, which forgets it. */
+  incognito: boolean;
+  /** Saves an edited message and asks for a reply; says why if it can't. */
+  edit: (messageId: string, text: string) => string | null;
+  branch: (messageId: string) => void;
+  showVersion: (messageId: string, index: number) => void;
+};
+
+// Hidden while this chat replies (Thread sets data-replying).
+const notWhileReplying = "group-data-replying/thread:invisible";
+
 function IconAction({
   label,
   onClick,
+  disabled,
+  className,
+  ref,
   children,
 }: {
   label: string;
   onClick: () => void;
+  disabled?: boolean;
+  className?: string;
+  ref?: React.Ref<HTMLButtonElement>;
   children: React.ReactNode;
 }) {
   return (
@@ -44,9 +68,15 @@ function IconAction({
       <TooltipTrigger
         render={
           <button
+            ref={ref}
+            type="button"
             onClick={onClick}
+            disabled={disabled}
             aria-label={label}
-            className="flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            className={cn(
+              "flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-35 disabled:hover:bg-transparent",
+              className,
+            )}
           />
         }
       >
@@ -54,6 +84,77 @@ function IconAction({
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/** A sent message being rewritten, where it stands. Enter saves, Esc cancels. */
+function Editor({
+  text,
+  note,
+  canBeEmpty,
+  onSave,
+  onCancel,
+}: {
+  text: string;
+  /** Which of the two things saving will do. */
+  note: string;
+  /** It has attachments, so it can go without words. */
+  canBeEmpty: boolean;
+  /** Says why if it can't be saved. */
+  onSave: (text: string) => string | null;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(text);
+  const [why, setWhy] = useState<string | null>(null);
+  const composing = useRef(false);
+  const empty = !draft.trim() && !canBeEmpty;
+  const save = () => {
+    if (!empty) setWhy(onSave(draft.trim()));
+  };
+  return (
+    <form
+      className="w-full rounded-[20px] bg-muted px-4 py-3 focus-within:ring-2 focus-within:ring-ring/50"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }}
+    >
+      <textarea
+        autoFocus
+        aria-label="Edit message"
+        value={draft}
+        onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setWhy(null);
+        }}
+        onCompositionStart={() => (composing.current = true)}
+        onCompositionEnd={() => (composing.current = false)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.shiftKey || composing.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          save();
+        }}
+        className="block max-h-80 min-h-12 w-full resize-none bg-transparent text-base leading-normal outline-none [field-sizing:content]"
+      />
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+        <p className="mr-auto text-xs text-muted-foreground" role={why ? "alert" : undefined}>
+          {why ?? note}
+        </p>
+        <button type="button" className={actionButton} onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" disabled={empty} className={cn(actionButton, "disabled:opacity-40", notWhileReplying)}>
+          Save
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -110,12 +211,24 @@ export const MessageView = memo(function MessageView({
   streaming,
   onRetry,
   onSettings,
+  actions,
+  lastSent,
 }: {
   message: Message;
   streaming: boolean;
   onRetry?: () => void;
   onSettings?: () => void;
+  actions?: MessageActions;
+  /** The last message the person sent: editing it changes this chat. */
+  lastSent?: boolean;
 }) {
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const stopEditing = () => {
+    setEditing(false);
+    // Back to where the person was, once the button is drawn again.
+    requestAnimationFrame(() => editButton.current?.focus());
+  };
   // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const copy = () => {
@@ -141,16 +254,47 @@ export const MessageView = memo(function MessageView({
         {message.attachments?.length ? (
           <SentAttachments items={message.attachments} />
         ) : null}
-        {message.content && (
-          <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[20px] bg-muted px-4 py-2.5 text-base leading-normal">
-            {message.content}
-          </div>
+        {editing && actions ? (
+          <Editor
+            text={message.content}
+            canBeEmpty={Boolean(message.attachments?.length)}
+            note={
+              lastSent
+                ? "Saving replaces this message and gets a new reply."
+                : actions.incognito
+                  ? "Saving starts a new incognito chat from here. This one is forgotten."
+                  : "Saving starts a new chat from here. This one stays as it is."
+            }
+            onSave={(text) => {
+              if (text === message.content) {
+                stopEditing();
+                return null;
+              }
+              const why = actions.edit(message.id, text);
+              if (!why) setEditing(false);
+              return why;
+            }}
+            onCancel={stopEditing}
+          />
+        ) : (
+          <>
+            {message.content && (
+              <div className="max-w-[78%] whitespace-pre-wrap break-words rounded-[20px] bg-muted px-4 py-2.5 text-base leading-normal">
+                {message.content}
+              </div>
+            )}
+            <div className="-mr-1 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+              <IconAction label={copyLabel} onClick={copy}>
+                {copyIcon}
+              </IconAction>
+              {actions && (
+                <IconAction ref={editButton} label="Edit" onClick={() => setEditing(true)} className={notWhileReplying}>
+                  <Pencil className="size-4" />
+                </IconAction>
+              )}
+            </div>
+          </>
         )}
-        <div className="-mr-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          <IconAction label={copyLabel} onClick={copy}>
-            {copyIcon}
-          </IconAction>
-        </div>
       </div>
     );
   }
@@ -230,6 +374,27 @@ export const MessageView = memo(function MessageView({
       )}
       {!streaming && (
         <div className="mt-1 -ml-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 group-last:opacity-100">
+          {actions && versionCount(message) > 1 && (
+            <div className={cn("flex items-center", notWhileReplying)} role="group" aria-label="Versions of this reply">
+              <IconAction
+                label="Previous version"
+                disabled={versionIndex(message) === 0}
+                onClick={() => actions.showVersion(message.id, versionIndex(message) - 1)}
+              >
+                <ChevronLeft className="size-4" />
+              </IconAction>
+              <span className="text-xs text-faint tabular-nums" aria-live="polite">
+                {versionIndex(message) + 1}/{versionCount(message)}
+              </span>
+              <IconAction
+                label="Next version"
+                disabled={versionIndex(message) === versionCount(message) - 1}
+                onClick={() => actions.showVersion(message.id, versionIndex(message) + 1)}
+              >
+                <ChevronRight className="size-4" />
+              </IconAction>
+            </div>
+          )}
           {message.content && (
             <IconAction label={copyLabel} onClick={copy}>
               {copyIcon}
@@ -238,6 +403,11 @@ export const MessageView = memo(function MessageView({
           {onRetry && (
             <IconAction label="Retry" onClick={onRetry}>
               <RotateCcw className="size-4" />
+            </IconAction>
+          )}
+          {actions && (
+            <IconAction label="Continue in a new chat" onClick={() => actions.branch(message.id)} className={notWhileReplying}>
+              <Split className="size-4" />
             </IconAction>
           )}
           {message.model && (

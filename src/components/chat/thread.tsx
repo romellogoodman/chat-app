@@ -3,7 +3,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import type { Chat } from "@/lib/types";
-import { MessageView } from "./message";
+import { MessageView, type MessageActions } from "./message";
+import { lastSentId } from "@/lib/branch";
 import { ReplyGuard } from "./reply-guard";
 
 const note = "text-center text-xs text-faint";
@@ -48,6 +49,7 @@ export function Thread({
   summarizing = false,
   onRetry,
   onSettings,
+  actions,
 }: {
   chat: Chat;
   streaming: boolean;
@@ -57,6 +59,8 @@ export function Thread({
   onRetry?: () => void;
   /** Opens Settings, from a failed reply whose fix is there. */
   onSettings?: () => void;
+  /** Edit, branch and versions (plain chats only). Stays the same object while a reply streams. */
+  actions?: MessageActions;
 }) {
   const { scrollRef, contentRef, isAtBottom, scrollToBottom } =
     useStickToBottom({ initial: "instant" });
@@ -64,7 +68,8 @@ export function Thread({
   const last = messages.at(-1);
 
   // A new reply (send or retry) brings the reader back down, even if they had scrolled up.
-  const lastId = last?.id;
+  // (A retry keeps the message's id; its time is new.)
+  const lastId = last && `${last.id}:${last.createdAt}`;
   const followed = useRef(lastId);
   useEffect(() => {
     if (followed.current === lastId) return;
@@ -80,8 +85,11 @@ export function Thread({
     setAnnounce(streaming ? "" : "Reply finished");
   }
 
+  const lastSent = actions && lastSentId(messages);
+
   return (
-    <div className="relative min-h-0 flex-1">
+    // While it replies, edit, branch and the version arrows hide (by CSS, so no message redraws).
+    <div className="group/thread relative min-h-0 flex-1" data-replying={streaming || undefined}>
       <div
         ref={scrollRef}
         className="h-full overflow-y-auto [scrollbar-gutter:stable_both-edges]"
@@ -97,7 +105,8 @@ export function Thread({
                   Making room: summarizing earlier messages…
                 </p>
               )}
-              <ReplyGuard>
+              {/* Another version starts fresh: its widgets keep none of the last one's state. */}
+              <ReplyGuard key={m.createdAt}>
                 <MessageView
                   message={m}
                   streaming={streaming && i === messages.length - 1}
@@ -107,6 +116,8 @@ export function Thread({
                       : undefined
                   }
                   onSettings={onSettings}
+                  actions={actions}
+                  lastSent={m.id === lastSent}
                 />
               </ReplyGuard>
               {chat.summary?.upTo === m.id && <SummaryLine text={chat.summary.text} />}

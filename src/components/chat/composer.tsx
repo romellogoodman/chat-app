@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Square } from "lucide-react";
+import { insertIntoDraft, setDraft, useDraft } from "@/lib/drafts";
 import type { Dictation } from "@/lib/transcribe";
 import { cn } from "@/lib/utils";
 import { DictateControls, useVoice } from "./voice";
@@ -21,12 +22,34 @@ function joinDraft(draft: string, words: string) {
   return draft + (/\s$/.test(draft) ? "" : " ") + words;
 }
 
+/** The composer on a saved draft (src/lib/drafts.ts). It alone reads the text, so a keystroke
+ *  redraws the box and nothing else. */
+export function DraftComposer({
+  draftKey,
+  onType,
+  ...props
+}: Omit<React.ComponentProps<typeof Composer>, "value" | "onChange"> & { draftKey: string; onType?: () => void }) {
+  const value = useDraft(draftKey);
+  return (
+    <Composer
+      {...props}
+      draftKey={draftKey}
+      value={value}
+      onChange={(v) => {
+        setDraft(draftKey, v);
+        onType?.();
+      }}
+    />
+  );
+}
+
 /**
  * The message box: the page's one raised card. Attachments, then the words, then a row of quiet
  * controls (`controls`: Attach and the model; Dictate, or the recording state) and a round Send.
  * The empty state and the thread use this same component.
  */
 export function Composer({
+  draftKey = "",
   value,
   onChange,
   onSend,
@@ -43,6 +66,8 @@ export function Composer({
   steer,
   onPaste,
 }: {
+  /** Which draft the box holds, so dictated words go to the one they were spoken into. */
+  draftKey?: string;
   value: string;
   onChange: (v: string) => void;
   /** Sends the draft. Return false if it couldn't be sent; the draft stays either way until the
@@ -87,18 +112,28 @@ export function Composer({
     ref.current?.focus();
   }, []);
 
+  // The draft a take was started in: follows the box only while nothing is being recorded.
+  const [spokenInto, setSpokenInto] = useState(draftKey);
   // Done puts the words after the draft as ordinary, editable text; nothing is sent.
   const voice = useVoice(
     dictation,
     (text) => {
+      // Still transcribing when the person moved on: the words stay with their own chat.
+      if (spokenInto !== draftKey) return insertIntoDraft(spokenInto, text);
       onChange(joinDraft(value, text));
       onNotice(null);
       ref.current?.focus();
     },
     onNotice,
   );
+  // Opening another chat drops a take that's still recording.
+  const { state: voiceState, discard } = voice;
+  if (voiceState === "idle" && spokenInto !== draftKey) setSpokenInto(draftKey);
+  useEffect(() => {
+    if (voiceState === "recording" && spokenInto !== draftKey) discard();
+  }, [draftKey, spokenInto, voiceState, discard]);
   // While recording (and the last pass), the words so far show muted after the draft.
-  const live = voice.state !== "idle";
+  const live = voice.state !== "idle" && spokenInto === draftKey;
   const shown = live && voice.live ? joinDraft(value, voice.live) : value;
 
   const running = status === "submitted" || status === "streaming";

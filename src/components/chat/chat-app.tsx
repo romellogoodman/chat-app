@@ -1,5 +1,6 @@
 "use client";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { Bot, ChevronRight, FolderOpen, Folders, Ghost, GitBranch, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
 import {
   DropdownMenu,
@@ -22,7 +23,22 @@ import {
   type Chat,
   type Message,
 } from "@/lib/types";
-import { toChatMessage, type ChatMessage } from "@/lib/attachments";
+import { MAX_ATTACHMENTS, toChatMessage, type ChatMessage } from "@/lib/attachments";
+import { branchChat, editMessage } from "@/lib/branch";
+import {
+  clearDraft,
+  draftKey,
+  getDraft,
+  getDraftFiles,
+  INCOGNITO_DRAFT,
+  insertIntoDraft,
+  moveDraft,
+  NEW_DRAFT,
+  setDraftFiles,
+  setShownDraftKey,
+  useDraftFiles,
+} from "@/lib/drafts";
+import { addVersion, hasReply, selectChatVersion } from "@/lib/versions";
 import { exportAllChats } from "@/lib/files";
 import { historyText } from "@/lib/gen-ui/parts";
 import { withWidgetChanges } from "@/lib/gen-ui/bridge";
@@ -31,9 +47,9 @@ import { projectContext } from "@/lib/projects";
 import type { RefusedFile } from "@/lib/project-files";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from "./attachments";
-import { Composer, type ComposerStatus } from "./composer";
+import { DraftComposer, type ComposerStatus } from "./composer";
 import { FindBar } from "./find-bar";
-import { preloadMarkdown } from "./message";
+import { preloadMarkdown, type MessageActions } from "./message";
 import { defaultModel, ModelPicker } from "./model-picker";
 import { ProjectForm } from "./project-form";
 import { ProjectMark } from "./project-mark";
@@ -91,12 +107,13 @@ export function ChatApp() {
   const [refusedOnCreate, setRefusedOnCreate] = useState<{ id: string; refused: RefusedFile[] } | null>(null);
   const clearRefused = useCallback(() => setRefusedOnCreate(null), []);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [input, setInput] = useState("");
   const [runningId, setRunningId] = useState<string | null>(null);
   // The chat whose oldest messages are being summarized, to make room before its reply.
   const [summarizingId, setSummarizingId] = useState<string | null>(null);
-  // Why the draft couldn't be sent; the draft stays in the box.
-  const [sendError, setSendError] = useState<string | null>(null);
+  // Why the draft couldn't be sent (the draft stays in the box), shown with that draft only.
+  const [sendProblem, setSendProblem] = useState<{ key: string; text: string } | null>(null);
+  const keyRef = useRef(NEW_DRAFT);
+  const setSendError = useCallback((text: string | null) => setSendProblem(text ? { key: keyRef.current, text } : null), []);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Settings, open on one section (?settings=<section>), or closed.
   const [settingsSection, setSettingsSection] = useState<SectionId | null>(null);
@@ -121,6 +138,58 @@ export function ChatApp() {
   const agentState = chat ? agentStatus[chat.id] : undefined;
   // Also on a project's page, whose Folder panel shows the git status.
   const preflight = usePreflight(project, settings, isAgent || (!chat && Boolean(project)));
+
+  // The draft on screen (src/lib/drafts.ts). Its text is read by the composer alone.
+  const key = draftKey({ chatId: chat?.id, projectId: project?.id, incognito });
+  const sendError = sendProblem?.key === key ? sendProblem.text : null;
+  useEffect(() => {
+    setShownDraftKey(page ? null : key);
+  }, [key, page]);
+
+  // Attached files stay with their draft. `attach` holds the ones added since it came on screen;
+  // the rest wait in the drafts store.
+  const waitingFiles = useDraftFiles(key);
+  const files = useMemo(
+    () => (waitingFiles.length ? [...waitingFiles, ...attach.items].slice(0, MAX_ATTACHMENTS) : attach.items),
+    [waitingFiles, attach.items],
+  );
+  // Which draft the files being read are for: reading can outlast a change of chat.
+  const readingFor = useRef(NEW_DRAFT);
+  const forThisDraft = () => {
+    readingFor.current = keyRef.current;
+  };
+  // The new chat's incognito button moves what's in the box along with it.
+  const toggledIncognito = useRef(false);
+  useLayoutEffect(() => {
+    const from = keyRef.current;
+    keyRef.current = key;
+    if (from === key) return;
+    if (toggledIncognito.current) {
+      toggledIncognito.current = false;
+      readingFor.current = key;
+      return;
+    }
+    if (attach.items.length) setDraftFiles(from, [...getDraftFiles(from), ...attach.items]);
+    attach.clear();
+    if (from === INCOGNITO_DRAFT) clearDraft(INCOGNITO_DRAFT);
+    // Only a change of draft does this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const { items: added, clear: clearAttached } = attach;
+  useEffect(() => {
+    const owner = readingFor.current;
+    if (!added.length || owner === keyRef.current) return;
+    setDraftFiles(owner, [...getDraftFiles(owner), ...added]);
+    clearAttached();
+  }, [added, clearAttached]);
+  const removeFile = (id: string) => {
+    attach.remove(id);
+    if (waitingFiles.some((f) => f.id === id)) setDraftFiles(key, waitingFiles.filter((f) => f.id !== id));
+  };
+  const addFiles = (list: File[]) => {
+    forThisDraft();
+    void attach.addFiles(list);
+  };
 
   useEffect(() => {
     hasProxy().then(async (proxy) => {
@@ -210,36 +279,33 @@ export function ChatApp() {
     window.chatAppDesktop?.setBusy?.(runningId !== null);
   }, [runningId]);
 
-  /** Streams an assistant reply onto the end of `chatId`'s messages. */
-  const respond = useCallback(async (chatId: string) => {
+  /** Streams an assistant reply onto the end of `chatId`'s messages, or (retrying) a new version
+   *  of the reply `again`, which is the last of them. */
+  const respond = useCallback(async (chatId: string, again?: Message) => {
     const { settings } = getState();
     const current = getState().chats.find((c) => c.id === chatId);
     if (!current) return;
     // What goes to the model: the summary of the oldest messages, if the chat has outgrown the
     // model's context before, and every message after it.
-    const visible = sendable(current.messages);
+    const before = again ? current.messages.slice(0, -1) : current.messages;
+    const visible = sendable(before);
     let history: ChatMessage[] = visible.map((m) => {
       const message = toChatMessage(m);
       if (m.role !== "assistant") return message;
       return { ...message, content: historyText(m, message.content), ...(m.parts && { reply: m }) };
     });
     // What the person changed in this chat's widgets since the last turn, in a few words.
-    history = withWidgetChanges(history, current.messages);
+    history = withWidgetChanges(history, before);
     let summary = current.summary;
     let from = summary ? visible.findIndex((m) => m.id === summary!.upTo) + 1 : 0;
     if (!from) summary = undefined;
     const project = getState().projects.find((p) => p.id === current.projectId);
 
-    const reply: Message = {
-      id: uid(),
-      role: "assistant",
-      content: "",
-      createdAt: Date.now(),
-      model: settings.model,
-    };
+    const fresh = { content: "", createdAt: Date.now(), model: settings.model };
+    const reply: Message = again ? addVersion(again, fresh) : { id: uid(), role: "assistant", ...fresh };
     actions.updateChat(chatId, (c) => ({
       ...c,
-      messages: [...c.messages, reply],
+      messages: again ? c.messages.map((m) => (m.id === again.id ? reply : m)) : [...c.messages, reply],
       updatedAt: Date.now(),
     }));
     const edit = (fn: (m: Message) => Message) =>
@@ -361,6 +427,15 @@ export function ChatApp() {
     } finally {
       abortRef.current = null;
       setRunningId(null);
+      // A retry that brought nothing back leaves the good answer showing.
+      const made = getState().chats.find((c) => c.id === chatId)?.messages.find((m) => m.id === reply.id);
+      if (again && hasReply(again) && made && !hasReply(made)) {
+        actions.updateChat(chatId, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === again.id ? again : m)) }));
+        if (!stopped) {
+          const why = (made.error ?? "The model sent nothing back.").split(/\s(?:The server said|Details): /)[0];
+          setSendProblem({ key: chatId, text: `Retry didn't work, so the last reply is still here. ${why}` });
+        }
+      }
       if (!stopped) {
         noteFinished();
         actions.noteReply(chatId);
@@ -424,28 +499,33 @@ export function ChatApp() {
     respond(id!);
   };
 
-  const send = () => {
-    const text = input.trim();
-    const attachments = attach.items;
+  /** Sends the draft; or `words` (quick entry's), leaving the draft as it is. */
+  const send = (words?: string) => {
+    const text = (words ?? getDraft(key)).trim();
+    const attachments = words === undefined ? files : [];
+    const refused = (why: string | null) => {
+      // Quick entry's words were never in the box: put them there.
+      if (words !== undefined) insertIntoDraft(key, words);
+      if (why) setSendError(why);
+      return false;
+    };
+    const sent = () => {
+      setSendError(null);
+      if (words !== undefined) return;
+      clearDraft(key);
+      attach.clear();
+    };
     if (isAgent) {
       if (!text) return false;
-      if (agentState === "waiting") {
-        setSendError("Answer the card above first, or press Stop.");
-        return false;
-      }
-      setSendError(null);
-      setInput("");
+      if (agentState === "waiting") return refused("Answer the card above first, or press Stop.");
+      sent();
       submit(text);
       return true;
     }
-    if ((!text && !attachments.length) || runningId) return false;
-    if (needsModel(settings) && !settings.model) {
-      setSendError(NO_MODEL);
-      return false;
-    }
-    setSendError(null);
-    setInput("");
-    attach.clear();
+    if (!text && !attachments.length) return false;
+    if (runningId) return refused(null);
+    if (needsModel(settings) && !settings.model) return refused(NO_MODEL);
+    sent();
     submit(text, attachments);
     return true;
   };
@@ -473,6 +553,9 @@ export function ChatApp() {
     [runningId, activeId],
   );
 
+  // Whether the next change of address adds a history entry (see newChat below).
+  const navRef = useRef<"push" | "replace" | "pop">("replace");
+
   // Stable across streamed tokens (it reads the chat from the store), so MessageView's memo holds.
   const chatId = chat?.id;
   const running = runningId !== null;
@@ -481,12 +564,57 @@ export function ChatApp() {
     if (!current || running) return;
     const last = current.messages.at(-1);
     if (last?.role !== "assistant") return;
-    actions.updateChat(current.id, (c) => ({
-      ...c,
-      messages: c.messages.slice(0, -1),
-    }));
-    respond(current.id);
+    // The open long block belongs to the version on screen: put it away (and save it) first.
+    flushSync(closeBlock);
+    setSendProblem(null);
+    respond(current.id, getState().chats.find((c) => c.id === current.id)?.messages.at(-1));
   }, [chatId, running, respond]);
+
+  // Edit, branch and versions (plain chats). The same object while a reply streams, so no
+  // message redraws for it; each one reads the chat from the store when it's used.
+  const runningRef = useRef(runningId);
+  useEffect(() => {
+    runningRef.current = runningId;
+  }, [runningId]);
+  const isPrivate = Boolean(chat?.private);
+  const messageActions = useMemo<MessageActions>(() => {
+    const here = () => getState().chats.find((c) => c.id === chatId);
+    const busy = () => runningRef.current === chatId;
+    const titles = () => getState().chats.map((c) => c.title);
+    const open = (id: string) => {
+      navRef.current = "push";
+      setActiveId(id);
+    };
+    return {
+      incognito: isPrivate,
+      edit: (messageId, text) => {
+        const current = here();
+        const { settings } = getState();
+        if (!current) return null;
+        if (runningRef.current) return "Wait for the reply to finish, then save.";
+        if (needsModel(settings) && !settings.model) return NO_MODEL;
+        const made = editMessage(current, messageId, text, { now: Date.now(), uid, titles: titles() });
+        if (!made) return null;
+        flushSync(closeBlock);
+        actions.upsertChat(made.chat);
+        if (made.branched) open(made.chat.id);
+        void respond(made.chat.id);
+        return null;
+      },
+      branch: (messageId) => {
+        const current = here();
+        const made = current && !busy() && branchChat(current, messageId, { now: Date.now(), uid, titles: titles() });
+        if (!made) return;
+        actions.upsertChat(made);
+        open(made.id);
+      },
+      showVersion: (messageId, index) => {
+        if (busy()) return;
+        flushSync(closeBlock);
+        actions.updateChat(chatId ?? "", (c) => selectChatVersion(c, messageId, index));
+      },
+    };
+  }, [chatId, isPrivate, respond]);
 
   const stop = () => abortRef.current?.abort();
   // Leaving an incognito chat forgets it, and stops its reply if one is still coming.
@@ -503,7 +631,6 @@ export function ChatApp() {
   // Opening a page (not sending, not streaming) adds a history entry, so Back and Forward (and
   // ⌘[ / ⌘] on desktop) step through Projects, a project, its form and chats. Set just before the
   // state changes; the address effect below reads it once.
-  const navRef = useRef<"push" | "replace" | "pop">("replace");
   const newChat = useCallback(() => {
     navRef.current = "push";
     setPage(null);
@@ -511,7 +638,6 @@ export function ChatApp() {
     setDraftProjectId(null);
     setDraftAgent(false);
     setIncognito(false);
-    setInput("");
     if (onPhone()) setSidebarOpen(false);
   }, []);
   const newChatIn = useCallback((projectId: string) => {
@@ -621,32 +747,32 @@ export function ChatApp() {
     });
   }, [newChat, openSettings]);
 
-  // Desktop: a prompt link (chat://new?prompt=…&model=…) fills a new chat's draft and picks its
-  // model. It's never sent for you; words from quick entry (⌥Space) are, once the new chat's
-  // draft holds them (the next render).
+  // Desktop: a prompt link (chat://new?prompt=…&model=…) adds to a new chat's draft and picks its
+  // model. It's never sent for you; words from quick entry (⌥Space) are, once the new chat is on
+  // screen (the next render), and leave its draft alone.
   const sendRef = useRef(send);
   useEffect(() => {
     sendRef.current = send;
   });
-  const sendQueued = useRef(false);
+  const sendQueued = useRef<string | null>(null);
   const [sendTick, setSendTick] = useState(0);
   useEffect(() => {
-    if (!sendQueued.current) return;
-    sendQueued.current = false;
-    sendRef.current();
+    const words = sendQueued.current;
+    if (words === null) return;
+    sendQueued.current = null;
+    sendRef.current(words);
   }, [sendTick]);
   useEffect(() => {
     return window.chatAppDesktop?.onOpenPrompt?.(({ prompt, model, send }) => {
       newChat();
-      setInput(prompt);
       setSendError(null);
       if (model) actions.setSettings({ model });
       if (send) {
-        sendQueued.current = true;
+        sendQueued.current = prompt;
         setSendTick((t) => t + 1);
-      }
+      } else if (prompt) insertIntoDraft(NEW_DRAFT, prompt);
     });
-  }, [newChat]);
+  }, [newChat, setSendError]);
 
   // Desktop: files and folders from Finder's Send to Chat, the Dock icon or Open With go into a
   // new chat's draft.
@@ -654,6 +780,7 @@ export function ChatApp() {
   useEffect(() => {
     return window.chatAppDesktop?.onOpenFiles?.((picks) => {
       newChat();
+      readingFor.current = NEW_DRAFT;
       void addPicked(picks);
     });
   }, [newChat, addPicked]);
@@ -661,7 +788,10 @@ export function ChatApp() {
   // Desktop: a screenshot taken with the app's ⌘⇧2 lands in the draft.
   const { addScreenshot } = attach;
   useEffect(() => {
-    return window.chatAppDesktop?.onScreenshot?.((dataUrl) => void addScreenshot(dataUrl));
+    return window.chatAppDesktop?.onScreenshot?.((dataUrl) => {
+      forThisDraft();
+      void addScreenshot(dataUrl);
+    });
   }, [addScreenshot]);
 
   // Every view has an address (web and desktop): ?chat=<id>, ?projects (the list), ?projects=new,
@@ -777,19 +907,16 @@ export function ChatApp() {
             onNotice: setSendError,
           }
         : null,
-    [chat?.id, chat?.agent, chat?.projectId, project?.folder],
+    [chat?.id, chat?.agent, chat?.projectId, project?.folder, setSendError],
   );
 
   // The app's own controls stay out of the agent bridge's sight (src/lib/gen-ui/bridge.ts).
   const composer = (
     <div className="contents" data-agent-hidden>
-      <Composer
-        value={input}
-        onChange={(v) => {
-          setInput(v);
-          if (sendError) setSendError(null);
-        }}
-        onSend={send}
+      <DraftComposer
+        draftKey={key}
+        onType={sendError ? () => setSendError(null) : undefined}
+        onSend={() => send()}
         onStop={() => (chat?.agent ? stopAgentRun(chat.id) : stop())}
         status={status}
         steer={isAgent}
@@ -812,16 +939,16 @@ export function ChatApp() {
                 : "Write a message"
         }
         attachments={
-          <DraftAttachments items={attach.items} onRemove={attach.remove} />
+          <DraftAttachments items={files} onRemove={removeFile} />
         }
-        hasAttachments={attach.items.length > 0}
+        hasAttachments={files.length > 0}
         dictation={dictation}
         onNotice={attach.setError}
         onPaste={(e) => {
-          const files = [...e.clipboardData.files];
-          if (!files.length) return;
+          const pasted = [...e.clipboardData.files];
+          if (!pasted.length) return;
           e.preventDefault();
-          void attach.addFiles(files);
+          addFiles(pasted);
         }}
         controls={
           isAgent && project ? (
@@ -842,8 +969,20 @@ export function ChatApp() {
             </>
           ) : (
             <>
-              <AttachButton onFiles={attach.addFiles} onPickDesktop={attach.pickDesktop} />
-              <ScreenshotButton onShot={attach.addScreenshot} onError={attach.setError} />
+              <AttachButton
+                onFiles={addFiles}
+                onPickDesktop={() => {
+                  forThisDraft();
+                  void attach.pickDesktop();
+                }}
+              />
+              <ScreenshotButton
+                onShot={(shot) => {
+                  forThisDraft();
+                  void attach.addScreenshot(shot);
+                }}
+                onError={attach.setError}
+              />
               <ModelPicker settings={settings} onOpenSettings={() => openSettings()} />
               {!chat && canAgent && <ChatAgentSwitch agent={false} onChange={setDraftAgent} />}
             </>
@@ -914,6 +1053,7 @@ export function ChatApp() {
           if (!e.dataTransfer.types.includes("Files")) return;
           e.preventDefault();
           setDragging(false);
+          forThisDraft();
           void attach.addDrop(e.dataTransfer);
         }}
       >
@@ -990,7 +1130,11 @@ export function ChatApp() {
           <span className="flex-1" />
           {!page && !chat && !project && (
             <button
-              onClick={() => setIncognito((v) => !v)}
+              onClick={() => {
+                toggledIncognito.current = true;
+                moveDraft(incognito ? INCOGNITO_DRAFT : NEW_DRAFT, incognito ? NEW_DRAFT : INCOGNITO_DRAFT);
+                setIncognito(!incognito);
+              }}
               aria-label="Incognito chat"
               aria-pressed={incognito}
               title={incognito ? "Incognito is on: this chat won't be saved" : "Incognito chat: not saved"}
@@ -1052,7 +1196,7 @@ export function ChatApp() {
             focusKey={findKey}
             onClose={() => {
               setFindKey(0);
-              document.querySelector<HTMLTextAreaElement>("main textarea")?.focus();
+              document.querySelector<HTMLTextAreaElement>("main textarea[name=message]")?.focus();
             }}
           />
         )}
@@ -1152,6 +1296,7 @@ export function ChatApp() {
                   summarizing={summarizingId === chat.id}
                   onRetry={chat.agent ? undefined : retry}
                   onSettings={openSettings}
+                  actions={chat.agent ? undefined : messageActions}
                 />
               </AgentUIContext>
             </GenUIContext>
