@@ -3,6 +3,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { workingReplyId } from "@/lib/agent";
 import { clearJump, useJump } from "@/lib/jump";
+import { takeSentByItself } from "@/lib/queue-run";
 import type { Chat, Message } from "@/lib/types";
 import { MessageView, type MessageActions } from "./message";
 import { lastSentId } from "@/lib/branch";
@@ -73,13 +74,14 @@ export function Thread({
   /** Edit, branch and versions (plain chats only). Stays the same object while a reply streams. */
   actions?: MessageActions;
 }) {
-  const { scrollRef, contentRef, listRef, below, long, showSent, latest, land, reveal } = useThreadScroll();
+  const { scrollRef, contentRef, listRef, below, long, showSent, showNext, latest, land, reveal } = useThreadScroll();
   const messages = chat.messages;
   const last = messages.at(-1);
   const sentId = () => messages.findLast((m) => m.role === "user")?.id;
 
   // A chat made by this send (the first message, or an edit that branched) opens at that message.
   useLayoutEffect(() => {
+    takeSentByItself(chat.id);
     const id = sentId();
     if (streaming && justAsked(last) && id) showSent(id, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only how the chat opened
@@ -92,10 +94,12 @@ export function Thread({
   useLayoutEffect(() => {
     if (followed.current === lastId) return;
     followed.current = lastId;
+    const byItself = takeSentByItself(chat.id);
     const id = sentId();
     if (!streaming || !id) return;
     const working = workingReplyId(chat.id);
     if (working && working !== last?.id) latest("instant");
+    else if (byItself) showNext(id);
     else showSent(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the rest is read when the last message changes
   }, [lastId]);

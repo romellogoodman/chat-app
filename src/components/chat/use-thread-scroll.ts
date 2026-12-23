@@ -23,6 +23,8 @@ export function useThreadScroll() {
     /** The person has scrolled or clicked since it was sent. */
     touched: false,
     pointer: false,
+    /** As of the last measure: the newest text was out of sight. */
+    below: false,
     landing: 0,
   });
   const [below, setBelow] = useState(false);
@@ -37,7 +39,8 @@ export function useThreadScroll() {
     const el = scrollRef.current;
     if (!el || !listRef.current) return;
     const height = natural();
-    setBelow(height - el.scrollTop - el.clientHeight > AWAY);
+    s.current.below = height - el.scrollTop - el.clientHeight > AWAY;
+    setBelow(s.current.below);
     setLong(height > el.clientHeight * 2);
   }, [natural]);
 
@@ -74,6 +77,15 @@ export function useThreadScroll() {
       measure();
     },
     [holdRoom, measure],
+  );
+
+  /** A waiting message went by itself: shown like one just sent, unless the person is still reading
+   *  further up. (The new message is drawn but not measured yet, so `below` is from before it.) */
+  const showNext = useCallback(
+    (messageId: string) => {
+      if (s.current.follow || !s.current.below) showSent(messageId);
+    },
+    [showSent],
   );
 
   const latest = useCallback(
@@ -207,5 +219,5 @@ export function useThreadScroll() {
     if (hidden > 0) el.scrollBy({ top: hidden, behavior: calm() ? "instant" : "smooth" });
   }, []);
 
-  return { scrollRef, contentRef, listRef, below, long, showSent, latest, land, reveal };
+  return { scrollRef, contentRef, listRef, below, long, showSent, showNext, latest, land, reveal };
 }

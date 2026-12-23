@@ -61,6 +61,19 @@ function page() {
 }
 
 describe("a plain chat's queue", () => {
+  it("tells the thread, once, when a message went by itself", () => {
+    const { run, add } = page();
+    run.replyStarted("a");
+    add("a", "one", "two");
+    run.replyEnded("a", true);
+    expect(r.takeSentByItself("a")).toBe(true);
+    expect(r.takeSentByItself("a")).toBe(false);
+    // Send now is the person's doing.
+    expect(run.sendNow("a", q.getQueue("a").items[0].id)).toBe("abort");
+    run.replyEnded("a", false);
+    expect(r.takeSentByItself("a")).toBe(false);
+  });
+
   it("sends in order, one reply at a time", () => {
     const { run, sent, add } = page();
     run.replyStarted("a");

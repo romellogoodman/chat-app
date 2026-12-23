@@ -4,6 +4,12 @@
 import { enqueue, getQueue, hold, nextWaiting, release, take, toFront, type Waiting } from "./queue";
 import type { Message } from "./types";
 
+/** Chats whose newest message went by itself, until the thread has asked. */
+const byItself = new Set<string>();
+/** Whether the chat's newest message left the queue on its own, so the person may be reading
+ *  something else. Asking clears it. */
+export const takeSentByItself = (chatId: string) => byItself.delete(chatId);
+
 export type QueueRunner = ReturnType<typeof queueRunner>;
 
 export function queueRunner(page: {
@@ -24,12 +30,17 @@ export function queueRunner(page: {
     return !q.held && q.items.length > 0;
   };
 
+  function goByItself(chatId: string, item: Waiting) {
+    byItself.add(chatId);
+    page.deliver(chatId, item);
+  }
+
   function pump() {
     while (!running) {
       const chatId = nextWaiting((id) => page.kind(id) === "plain");
       if (!chatId) return;
       const item = take(chatId);
-      if (item) page.deliver(chatId, item);
+      if (item) goByItself(chatId, item);
     }
   }
 
@@ -37,7 +48,7 @@ export function queueRunner(page: {
     if (page.kind(chatId) !== "agent") return hold(chatId);
     if (page.working(chatId) || !ready(chatId)) return;
     const item = take(chatId);
-    if (item) page.deliver(chatId, item);
+    if (item) goByItself(chatId, item);
   }
 
   return {
