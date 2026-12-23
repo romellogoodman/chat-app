@@ -23,9 +23,10 @@ const here = chat({ id: "here", title: "Here", updatedAt: 100 });
 const kept = chat({ id: "kept", title: "Kept", updatedAt: 500 });
 
 let store: typeof import("@/lib/store");
+const events: Record<string, () => void> = {};
 beforeAll(async () => {
   const local = new Map<string, string>();
-  vi.stubGlobal("window", {});
+  vi.stubGlobal("window", { addEventListener: (type: string, fn: () => void) => void (events[type] = fn) });
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => local.get(k) ?? null,
     setItem: (k: string, v: string) => void local.set(k, v),
@@ -108,5 +109,34 @@ describe("what gets saved", () => {
     expect(all).not.toContain("secret");
     expect(db.saves.flatMap((s) => s.deletedChats)).toEqual(["fresh"]);
     expect(store.savedChats().map((c) => c.id)).not.toContain("secret");
+  });
+});
+
+describe("when the page goes away", () => {
+  it("saves what was still waiting out its pause, without the incognito chat", async () => {
+    store.actions.upsertChat(chat({ id: "leaving", updatedAt: 2 }));
+    store.actions.upsertChat(chat({ id: "hidden", private: true, updatedAt: 3 }));
+    events.pagehide();
+    await vi.waitFor(() => expect(db.saves).toHaveLength(1), { timeout: 200 }); // under the 300ms pause
+    expect(db.saves[0].chats.map((c) => c.id)).toEqual(["leaving"]);
+  });
+});
+
+describe("a chat's waiting messages", () => {
+  it("go with it: dropped on delete, back on Undo, and gone with an incognito chat", async () => {
+    const queue = await import("@/lib/queue");
+    const c = chat({ id: "q", updatedAt: 1 });
+    store.actions.upsertChat(c);
+    queue.enqueue("q", { text: "waiting" });
+    store.actions.deleteChat("q");
+    expect(queue.getQueue("q").items).toEqual([]);
+    store.actions.restoreChat(c, 0);
+    expect(queue.getQueue("q")).toMatchObject({ held: true, items: [{ text: "waiting" }] });
+
+    store.actions.upsertChat(chat({ id: "quiet", private: true, updatedAt: 1 }));
+    queue.enqueue("quiet", { text: "secret words" });
+    expect(localStorage.getItem(queue.QUEUE_PREFIX + "quiet")).toBeNull();
+    store.actions.dropPrivateChats(null);
+    expect(queue.getQueue("quiet").items).toEqual([]);
   });
 });
