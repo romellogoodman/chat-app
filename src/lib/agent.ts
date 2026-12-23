@@ -46,6 +46,8 @@ const live = new Map<string, Run>();
 const ending = new Map<string, Promise<void>>();
 /** Chats whose approval mode changed during a run: their pi restarts before the next one. */
 const outdated = new Set<string>();
+/** The instructions each chat's pi was started with; it keeps them for as long as it runs. */
+const startedWith = new Map<string, string>();
 
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
@@ -497,12 +499,19 @@ async function startRun(chatId: string, text: string) {
     const model = agentModel(settings);
     if (!model.model) throw new Error(NO_MODEL);
     if (model.provider === "anthropic" && !model.apiKey) throw new Error(NO_ANTHROPIC_KEY);
-    if (outdated.delete(chatId)) await bridge.stopAgent?.(chatId);
-    if (!(await bridge.agentRunning?.(chatId))) {
+    const instructions = instructionsFor(chat);
+    let running = await bridge.agentRunning?.(chatId);
+    // A new approval mode, or instructions edited since (a cleared "About you" must really be gone).
+    if (outdated.delete(chatId) || (running && startedWith.get(chatId) !== instructions)) {
+      await bridge.stopAgent?.(chatId);
+      running = await bridge.agentRunning?.(chatId);
+    }
+    if (!running) {
+      startedWith.set(chatId, instructions);
       await bridge.startAgent!(chatId, {
         projectId,
         model,
-        instructions: instructionsFor(chat),
+        instructions,
         sessionFile: chat.agent!.sessionFile,
         mode: chat.agent!.mode,
         allowed: chat.agent!.allowed,

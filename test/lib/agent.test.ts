@@ -281,11 +281,37 @@ describe("changing the approval mode during a run", () => {
     Object.assign(bridge, { stopAgent });
     const id = agentChat();
     await agent.sendToAgent(id, "go");
+    // (The stand-in was "running" before this page started it, so it was restarted once.)
+    stopAgent.mockClear();
     send(id, { type: "start", at: Date.now() }, ...call(id, "t1"), { type: "approval", requestId: "a1", toolCallId: "t1", tool: "bash", options: [] });
     agent.setApprovalMode(id, "ask");
     expect(stopAgent).not.toHaveBeenCalled();
     send(id, done("t1"), settled(1));
     await agent.sendToAgent(id, "next");
     expect(stopAgent).toHaveBeenCalledWith(id);
+  });
+});
+
+describe("changing what the agent is told", () => {
+  it("restarts an agent that was started with other instructions, and only then", async () => {
+    let up = false;
+    const stopAgent = vi.fn(async () => void (up = false));
+    Object.assign(bridge, { stopAgent });
+    bridge.agentRunning.mockImplementation(async () => up);
+    bridge.startAgent.mockImplementation(async () => ((up = true), { pid: 1 }));
+    store.actions.setSettings({ memory: "I live in Lisbon." });
+    const id = agentChat();
+    const turn = async (text: string) => {
+      await agent.sendToAgent(id, text);
+      send(id, { type: "start", at: Date.now() }, settled(0));
+    };
+    await turn("one");
+    await turn("two");
+    expect(bridge.startAgent).toHaveBeenCalledTimes(1);
+    expect(stopAgent).not.toHaveBeenCalled();
+    store.actions.setSettings({ memory: "" });
+    await turn("three");
+    expect(stopAgent).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(bridge.startAgent.mock.calls.at(-1))).not.toContain("Lisbon");
   });
 });
