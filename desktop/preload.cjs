@@ -35,6 +35,14 @@ function subscribe(channel, callback) {
   };
 }
 
+// Events main sends whether or not anything listens, so it isn't told and holds none of them.
+function listen(channel, callback) {
+  if (typeof callback !== "function") throw new TypeError("Pass a function.");
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(`chat:${channel}`, listener);
+  return () => ipcRenderer.off(`chat:${channel}`, listener);
+}
+
 contextBridge.exposeInMainWorld("chatAppDesktop", {
   platform: process.platform,
   version: versionArg ? versionArg.slice("--chat-app-version=".length) : "",
@@ -45,7 +53,6 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   pickAttachments: () => invoke("pick-attachments"),
 
   saveFile: (name, text) => invoke("save-file", String(name), String(text)),
-  openChatsFile: () => invoke("open-chats-file"),
   saveBytes: (name, bytes) => {
     if (!ArrayBuffer.isView(bytes)) throw new TypeError("Pass a Uint8Array.");
     return invoke("save-bytes", String(name), new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
@@ -74,29 +81,14 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   onQuickReply: (cb) => subscribe("quick-reply", cb),
   quickHide: () => send("quick-hide"),
   quickResize: (height) => send("quick-resize", Number(height)),
-  onQuickShown: (cb) => {
-    if (typeof cb !== "function") throw new TypeError("Pass a function.");
-    const listener = () => cb();
-    ipcRenderer.on("chat:quick-shown", listener);
-    return () => ipcRenderer.off("chat:quick-shown", listener);
-  },
+  onQuickShown: (cb) => listen("quick-shown", cb),
 
   // Dictate anywhere: the switch and Accessibility (Settings), and the pill's page (BASE/dictate).
   dictateAnywhere: () => invoke("dictate-anywhere"),
   setDictateAnywhere: (on) => invoke("set-dictate-anywhere", Boolean(on)),
   openAccessibilitySettings: () => invoke("open-accessibility-settings"),
-  onDictateAnywhereStatus: (cb) => {
-    if (typeof cb !== "function") throw new TypeError("Pass a function.");
-    const listener = (_event, status) => cb(status);
-    ipcRenderer.on("chat:dictate-status", listener);
-    return () => ipcRenderer.off("chat:dictate-status", listener);
-  },
-  onDictate: (cb) => {
-    if (typeof cb !== "function") throw new TypeError("Pass a function.");
-    const listener = (_event, command) => cb(command);
-    ipcRenderer.on("chat:dictate", listener);
-    return () => ipcRenderer.off("chat:dictate", listener);
-  },
+  onDictateAnywhereStatus: (cb) => listen("dictate-status", cb),
+  onDictate: (cb) => listen("dictate", cb),
   dictateDone: (take, result) =>
     send("dictate-done", Number(take), {
       ...(typeof result?.text === "string" && { text: result.text }),
@@ -125,7 +117,6 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   installUpdate: () => invoke("install-update"),
 
   pickProjectFolder: (projectId) => invoke("pick-project-folder", String(projectId)),
-  projectFolder: (projectId) => invoke("project-folder", String(projectId)),
   forgetProjectFolder: (projectId) => invoke("forget-project-folder", String(projectId)),
   listProjectFiles: (projectId) => invoke("list-project-files", String(projectId)),
   readProjectFile: (projectId, relPath) => invoke("read-project-file", String(projectId), String(relPath)),
@@ -150,18 +141,12 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   openProjectPath: (projectId, relPath, reveal) =>
     invoke("open-project-path", String(projectId), String(relPath), Boolean(reveal)),
 
-  // Chats and projects in userData/chats.db. Changes from other windows come as they're saved,
-  // whether or not anything listens, so they aren't held.
+  // Chats and projects in userData/chats.db. Changes from other windows come as they're saved.
   db: {
     load: () => invoke("db-load"),
     save: (changes, pictures) => invoke("db-save", changes, pictures ?? []),
     pictures: (hashes) => invoke("db-pictures", Array.from(hashes, String)),
-    onChange: (cb) => {
-      if (typeof cb !== "function") throw new TypeError("Pass a function.");
-      const listener = (_event, changes) => cb(changes);
-      ipcRenderer.on("chat:db-change", listener);
-      return () => ipcRenderer.off("chat:db-change", listener);
-    },
+    onChange: (cb) => listen("db-change", cb),
   },
 
   // Sync with the person's own Postgres. The connection string goes to main and stays there.
@@ -171,11 +156,6 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
     connect: (url) => invoke("sync-connect", String(url)),
     disconnect: () => invoke("sync-disconnect"),
     now: () => invoke("sync-now"),
-    onStatus: (cb) => {
-      if (typeof cb !== "function") throw new TypeError("Pass a function.");
-      const listener = (_event, status) => cb(status);
-      ipcRenderer.on("chat:sync-status", listener);
-      return () => ipcRenderer.off("chat:sync-status", listener);
-    },
+    onStatus: (cb) => listen("sync-status", cb),
   },
 });

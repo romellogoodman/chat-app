@@ -34,6 +34,7 @@ import {
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
 import { captureScreen } from "./lib/screenshot.mjs";
 import { checkQuickReply, isPromptText, RECENT_CHATS } from "./lib/quick-send.mjs";
+import { CHAT_ID, NOT_ALLOWED } from "./lib/requests.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
 import { closeSync, registerSync } from "./lib/sync-main.mjs";
 import { forwardBase } from "./lib/port-forward.mjs";
@@ -51,7 +52,6 @@ const DEV_ICON = path.join(here, "build", "icon-dev.png");
 const ORIGIN = new URL(BASE).origin;
 const SCHEME = "chat";
 const SCREENSHOT_HOTKEY = "CommandOrControl+Shift+2";
-const MENU_ACTIONS = ["new-chat", "settings", "toggle-sidebar", "find", "open-chat-window"];
 // The packaged app's id (electron-builder.yml): what Finder's Send to Chat opens files with.
 const APP_ID = "com.romellogoodman.chat";
 
@@ -113,6 +113,8 @@ function createWindow() {
     windowClosed(win);
     windows.delete(win);
     if (lastFocused === win) lastFocused = null;
+    // Closed before its page was ready: the menu action it was opened for goes with it.
+    if (windows.size === 0) pending["menu-action"].length = 0;
   });
 
   const wc = win.webContents;
@@ -204,8 +206,6 @@ function bringUp() {
   return win;
 }
 
-const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-
 function openWindow(chatId) {
   const win = createWindow();
   loadInto(win, chatId ? `${BASE}/?chat=${encodeURIComponent(chatId)}` : `${BASE}/`);
@@ -219,7 +219,7 @@ function send(win, channel, payload) {
 }
 
 /** Events a page may not be listening for yet (it's still loading): held until it subscribes. */
-const pending = { "open-prompt": [], "quick-reply": [], "open-files": [], screenshot: [] };
+const pending = { "open-prompt": [], "quick-reply": [], "open-files": [], screenshot: [], "menu-action": [] };
 
 function deliver(channel, payload, win = target() ?? bringUp()) {
   if (windows.get(win)?.subs.has(channel)) send(win, channel, payload);
@@ -251,10 +251,16 @@ function step(delta) {
   else history.goForward();
 }
 
+// With every window closed: these open one, which is already a new chat…
+const OPENS_WINDOW = ["new-chat", "open-chat-window"];
+// …and these open one and then happen in it. The rest (Find, Toggle Sidebar) need a window to act on.
+const OPENS_WINDOW_FIRST = ["settings", "search", "export-chats", "import-chats"];
+
 function menuAction(action) {
   const win = target();
   if (!win) {
-    if (action === "new-chat" || action === "open-chat-window") bringUp();
+    if (OPENS_WINDOW.includes(action)) bringUp();
+    else if (OPENS_WINDOW_FIRST.includes(action)) deliver("menu-action", action, bringUp());
     return;
   }
   if (windows.get(win).subs.has("menu-action")) return send(win, "menu-action", action);
@@ -287,10 +293,6 @@ function on(channel, handler) {
     if (win) handler(win, ...args);
   });
 }
-
-// A request the app won't take (from a window it doesn't know, or not in the form it expects).
-// It can reach the screen, so it is a sentence a person can act on.
-const NOT_ALLOWED = "Chat couldn't do that: the request wasn't in a form it accepts. Reload the window and try again.";
 
 function handle(channel, handler) {
   ipcMain.handle(`chat:${channel}`, (event, ...args) => {
@@ -337,7 +339,11 @@ on("subscribe", (win, channel, listening) => {
   const { subs } = windows.get(win);
   if (listening) {
     subs.add(channel);
-    flush(win, channel);
+    if (channel !== "menu-action") flush(win, channel);
+    // The page listens for menu actions before its chats are read, but reading them sets the view
+    // from the address (closing Settings), and an export until then would be empty. It listens for
+    // quick replies only once they're read, so held menu actions wait for both.
+    if (subs.has("menu-action") && subs.has("quick-reply")) flush(win, "menu-action");
   } else {
     subs.delete(channel);
   }
@@ -479,21 +485,6 @@ async function conversationsFromZip(file) {
     throw new Error("Chat couldn't read conversations.json from this .zip file. Unzip it yourself, then import the conversations.json inside.");
   }
 }
-
-handle("open-chats-file", async (win) => {
-  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-    title: "Import chats",
-    message: "A chats file from Chat, or a ChatGPT or Claude data export (.zip or conversations.json)",
-    buttonLabel: "Import",
-    properties: ["openFile"],
-    filters: [{ name: "Chats", extensions: ["json", "zip"] }],
-  });
-  if (canceled || !filePaths[0]) return null;
-  const file = filePaths[0];
-  if (path.extname(file).toLowerCase() === ".zip") return { name: path.basename(file), text: await conversationsFromZip(file) };
-  if ((await fs.stat(file)).size > CHATS_FILE_MAX_BYTES) throw new Error("This file is too large to import.");
-  return { name: path.basename(file), text: await fs.readFile(file, "utf8") };
-});
 
 // Chat's own export is a .zip (chats.json and its pictures), saved and opened as bytes: the page
 // writes it and reads it. ChatGPT and Claude .zips still go through conversationsFromZip.
@@ -643,7 +634,7 @@ function allowPermissions() {
 
 // 13 · Updates.
 handle("check-for-updates", () => checkForUpdates());
-// From Settings › App: the same download and restart as the menu's dialog.
+// From Settings › Updates: the same download and restart as the menu's dialog.
 handle("install-update", () => downloadAndInstall());
 
 async function checkForUpdatesFromMenu() {
@@ -693,7 +684,6 @@ handle("pick-project-folder", async (win, projectId) => {
   setFolder(projectId, folder);
   return folder;
 });
-handle("project-folder", (_win, projectId) => projectFolder(projectId));
 handle("forget-project-folder", (_win, projectId) => {
   if (projectFolder(projectId)) forgetFolder(projectId);
 });

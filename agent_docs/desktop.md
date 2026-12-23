@@ -49,7 +49,7 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Prompt links | `onOpenPrompt(cb)` | `chat://new?prompt=…&model=…` via `open-url` / `second-instance`; held until the page subscribes |
 | Quick entry | `quickEntryShortcut()`, `quickSubmit(text)`, `quickHide()`, `quickResize(h)`, `onQuickShown(cb)` | `lib/quick-entry.mjs`: global ⌥Space (⌃⌥Space if taken) toggles a frameless, transparent `panel` window on `BASE/quick` (`src/components/chat/quick-entry.tsx`, the composer alone); Enter → `open-prompt` with `send: true` in the main window; Esc or blur hides |
 | Dictate anywhere | `dictateAnywhere()`, `setDictateAnywhere(on)`, `openAccessibilitySettings()`, `onDictateAnywhereStatus(cb)`; the pill's page: `onDictate(cb)`, `dictateDone(take, result)` | `lib/dictate-anywhere.mjs` (switch in `prefs.json`, the pill window) → `lib/dictate-flow.mjs` (one take) → `lib/dictate-helper.mjs` → `Chat Dictation.app` (`helper/ChatDictation.swift`): hold Right ⌥ in any app, the pill on `BASE/dictate` (`src/components/chat/dictate-hud.tsx`) records and transcribes through `/api/transcribe`, the helper pastes (clipboard, ⌘V, clipboard back after 500 ms; not if another app came forward); Right ⌥ ⇧ writes with the person's model from the spoken instruction and the selected text |
-| Finder, Dock | `onOpenFiles(cb)`, `finderServices()`, `setFinderServices(on)` | `open-file` (Dock drop, Open With, Send to Chat) → `readPicks` → a new chat's draft; `lib/services.mjs` writes two Quick Actions to `~/Library/Services` from Settings › App |
+| Finder, Dock | `onOpenFiles(cb)`, `finderServices()`, `setFinderServices(on)` | `open-file` (Dock drop, Open With, Send to Chat) → `readPicks` → a new chat's draft; `lib/services.mjs` writes two Quick Actions to `~/Library/Services` from Settings › Shortcuts |
 | Windows | `openWindow(chatId?)` | `BASE/?chat=<id>` or `BASE/` in a new window |
 | Find | `find(text, opts)`, `stopFind()`, `onFindResult(cb)` | `webContents.findInPage` |
 | Screenshot | `captureScreen()`, `onScreenshot(cb)` | `lib/screenshot.mjs`: `screencapture -i -x`; global hotkey ⌘⇧2 |
@@ -75,6 +75,9 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
   yourself (with your own log) and launch with `CHAT_APP_PORT=<port>`; the app attaches to it.
 - Menu actions go to the focused window. A page that hasn't called `onMenuAction` gets its own
   shortcuts as keystrokes instead (⌘⇧O, ⌘B, ⌘,), so the menu keeps working before the page is wired.
+  With every window closed, Settings, Search, Import and Export open one and are held (`pending`)
+  until its page listens for both `menu-action` and `quick-reply`: the second only starts once the
+  chats are read, and before that Settings would close again and an export would be empty.
 - Agents: pi must be on the login shell's PATH or under nvm (`npm i -g @earendil-works/pi-coding-agent`).
   `agent/chat-gate.ts` asks before `edit`/`write`/`bash` (modes ask | edits | all) and blocks writes
   outside the folder. It also swaps in pi's bash with a spawn hook that runs every command under
@@ -96,7 +99,7 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 - `chat://` belongs to the packaged app only (`protocols` in `electron-builder.yml`); under
   `npm start`, test links with `npx electron . "chat://new?prompt=hi"` while it's running.
 - Finder's Send to Chat: Electron has no NSServices provider, so it's two Automator Quick Actions
-  (written by `lib/services.mjs`, only when the person presses Add in Settings › App): **Send to
+  (written by `lib/services.mjs`, only when the person presses Add in Settings › Shortcuts): **Send to
   Chat** runs `open -b com.romellogoodman.chat <paths>` (→ `open-file`, attached to a new draft;
   folders as their top-level names), **New Chat with Text** opens `chat://new?prompt=…` (a draft,
   never sent). To turn them on: System Settings › Keyboard › Keyboard Shortcuts… › Services, tick

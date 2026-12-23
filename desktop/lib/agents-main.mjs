@@ -14,10 +14,8 @@ import { keepAwake, lookingAt, noticeFor } from "./agent-notices.mjs";
 import { changes, checkpoint, gitInfo, undo } from "./git.mjs";
 import { loginShellPath } from "./model-servers.mjs";
 import { folderFor, isInside, PROJECT_ID } from "./projects.mjs";
+import { CHAT_ID, NOT_ALLOWED } from "./requests.mjs";
 
-const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
-// A request not in the form the app expects. It can reach the screen (as desktop/main.mjs).
-const NOT_ALLOWED = "Chat couldn't do that: the request wasn't in a form it accepts. Reload the window and try again.";
 const MODES = ["ask", "edits", "all"];
 const ANSWERS = ["Allow once", "Allow in this chat", "Deny"];
 /** The longest answer to an agent's question. */

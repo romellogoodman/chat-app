@@ -90,8 +90,9 @@ export interface ChatAppDesktop {
   /** macOS's save dialog, starting in Downloads with `name` (.json or .md only), then writes
    *  `text` there. The saved file's name, or null when cancelled. */
   saveFile?(name: string, text: string): Promise<string | null>;
-  /** macOS's open dialog for one .json file (up to 200 MB) or a ChatGPT/Claude export .zip (its
-   *  conversations.json, read with unzip); its name and text, or null when cancelled. */
+  /** Older app builds only; openImportFile replaced it. macOS's open dialog for one .json file (up
+   *  to 200 MB) or a ChatGPT/Claude export .zip (its conversations.json, read with unzip); its name
+   *  and text, or null when cancelled. */
   openChatsFile?(): Promise<{ name: string; text: string } | null>;
   /** macOS's save dialog, starting in Downloads with `name` (.zip only), then writes `bytes` there
    *  (up to 2 GB). The saved file's name, or null when cancelled. */
@@ -107,7 +108,8 @@ export interface ChatAppDesktop {
 
   // 5 · Menus and theme
   /** Menu commands for this window. While nothing listens, the app sends the page's own
-   *  shortcuts instead (⌘⇧O, ⌘B, ⌘,), and "open-chat-window" opens a new empty window. */
+   *  shortcuts instead (⌘⇧O, ⌘B, ⌘,), and "open-chat-window" opens a new empty window. An action
+   *  chosen with every window closed comes once a new one listens here and for onQuickReply. */
   onMenuAction?(cb: (action: MenuAction) => void): Unsubscribe;
   /** Sets nativeTheme.themeSource, so menus, dialogs and the window background follow the page. */
   setThemeSource?(source: "system" | "light" | "dark"): void;
@@ -203,8 +205,6 @@ export interface ChatAppDesktop {
   // [A-Za-z0-9_-]{1,128}); the page only ever names the project.
   /** macOS's open dialog for one folder; its real path once remembered, or null when cancelled. */
   pickProjectFolder?(projectId: string): Promise<string | null>;
-  /** The folder remembered for the project, or null. */
-  projectFolder?(projectId: string): Promise<string | null>;
   forgetProjectFolder?(projectId: string): Promise<void>;
   /** Files under the folder (paths relative to it, "/"-separated; no hidden, .git, node_modules or
    *  build folders; at most 2000). Rejects if the project has no folder. */

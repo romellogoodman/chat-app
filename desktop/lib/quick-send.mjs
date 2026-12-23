@@ -1,6 +1,7 @@
 // What the quick entry box may send, checked in main before any of it goes to a page. Only the box
 // reaches this; a chat:// link has its own path and can't name a chat.
-const CHAT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+import { CHAT_ID } from "./requests.mjs";
+
 export const PROMPT_MAX = 100_000;
 /** How many recent chats the box offers. */
 export const RECENT_CHATS = 5;

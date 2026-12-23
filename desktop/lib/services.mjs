@@ -4,7 +4,7 @@
 //   Send to Chat           files and folders → `open -b <app id> <paths>` → app "open-file" →
 //                          attached to a new chat's draft
 //   New Chat with Text     selected text → chat://new?prompt=… → a new chat's draft (never sent)
-// They're added from Settings › App, never on their own, and turned on by the person in System
+// They're added from Settings › Shortcuts, never on their own, and turned on by the person in System
 // Settings › Keyboard › Keyboard Shortcuts › Services (Finder's Quick Actions menu shows them once
 // added). Nothing here imports Electron, so a Node script can write them somewhere to test.
 import { execFile } from "node:child_process";

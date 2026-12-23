@@ -11,9 +11,8 @@
 // - A pulled row is written to chats.db with its own changed_at, and only when newer than the copy
 //   there. Deletes are tombstones and travel like any row. Pictures go by hash: a push sends the ones
 //   the server lacks before the chats that use them; a pull fetches the ones chats.db lacks.
-import { createHash } from "node:crypto";
 import postgres from "postgres";
-import { pictureRefs } from "./db.mjs";
+import { pictureRefs, sha256 } from "./db.mjs";
 
 const REMOTE = { chats: "chat_app_chats", projects: "chat_app_projects" };
 const LOCK = 7_302_118; // pg_advisory_xact_lock key for pushes
@@ -164,8 +163,6 @@ export async function push(sql, local, seen = new Map()) {
   if (top > since) local.setMeta(PUSHED, top);
   return sent;
 }
-
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 async function fetchPictures(sql, hashes) {
   const out = [];
