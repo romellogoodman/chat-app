@@ -13,7 +13,9 @@ import { chatModels } from "@/lib/openai";
 import { CANT_OPEN_FOLDER, NO_MODEL } from "@/lib/messages";
 import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
 import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
+import { openingMessages, settingsForChat } from "@/lib/memory";
 import { isLocalAddress } from "@/lib/notices";
+import { QUICK_CHAT_GONE, quickReplyRoute } from "@/lib/quick-reply";
 import { actions, flushSave, getState, uid, useChatList, useStore } from "@/lib/store";
 import { getQueue, removeWaiting, release, type Waiting } from "@/lib/queue";
 import { queueRunner, runFailed } from "@/lib/queue-run";
@@ -332,9 +334,10 @@ export function ChatApp() {
   /** Streams an assistant reply onto the end of `chatId`'s messages, or (retrying) a new version
    *  of the reply `again`, which is the last of them. */
   const respond = useCallback(async (chatId: string, again?: Message) => {
-    const { settings } = getState();
     const current = getState().chats.find((c) => c.id === chatId);
     if (!current) return;
+    // An incognito chat's carry no memory (src/lib/memory.ts).
+    const settings = settingsForChat(getState().settings, current.private);
     // What goes to the model: the summary of the oldest messages, if the chat has outgrown the
     // model's context before, and every message after it.
     const before = again ? current.messages.slice(0, -1) : current.messages;
@@ -448,9 +451,10 @@ export function ChatApp() {
           setSummarizingId(null);
         }
       }
-      // In order: the global system prompt, the project, the summary, then the recent messages.
+      // In order: the global system prompt, the memory, the project, the summary, then the recent
+      // messages.
       const sent: ChatMessage[] = [
-        ...(settings.systemPrompt.trim() ? [{ role: "system", content: settings.systemPrompt.trim() }] : []),
+        ...openingMessages(settings),
         ...(planned?.text ? [{ role: "system", content: planned.text }] : []),
         ...(summary ? [summaryMessage()] : []),
         ...history.slice(from),
@@ -901,6 +905,43 @@ export function ChatApp() {
     });
   }, [newChat, setSendError]);
 
+  // Desktop: words quick entry sends to a chat that already exists. Listening waits until the
+  // chats are read, and the app holds the words until then.
+  const quickReplyRef = useRef<(p: { chatId: string; text: string }) => void>(null);
+  useEffect(() => {
+    quickReplyRef.current = ({ chatId, text }) => {
+      const { settings, chats } = getState();
+      const target = chats.find((c) => c.id === chatId);
+      const route = quickReplyRoute(target, {
+        hasModel: !needsModel(settings) || Boolean(settings.model),
+        mustWait: Boolean(target) && queue.mustWait(chatId),
+      });
+      if (route === "gone") {
+        newChat();
+        insertIntoDraft(NEW_DRAFT, text);
+        setSendProblem({ key: NEW_DRAFT, text: QUICK_CHAT_GONE });
+        return;
+      }
+      selectChat(chatId);
+      if (route === "no-model") {
+        insertIntoDraft(chatId, text);
+        setSendProblem({ key: chatId, text: NO_MODEL });
+      } else if (route === "queue") queue.add(chatId, { text });
+      else {
+        // The person sending is what un-pauses waiting messages.
+        release(chatId);
+        const now = Date.now();
+        const message: Message = { id: uid(), role: "user", content: text, createdAt: now };
+        actions.upsertChat({ ...target!, messages: [...target!.messages, message], updatedAt: now });
+        void respondRef.current?.(chatId);
+      }
+    };
+  });
+  useEffect(() => {
+    if (!ready) return;
+    return window.chatAppDesktop?.onQuickReply?.((p) => quickReplyRef.current?.(p));
+  }, [ready]);
+
   // Desktop: files and folders from Finder's Send to Chat, the Dock icon or Open With go into a
   // new chat's draft.
   const { addPicked } = attach;
@@ -1062,7 +1103,7 @@ export function ChatApp() {
           // Agent chats keep their own context (pi compacts it); a new chat without a project has
           // nothing to measure yet.
           !isAgent && (project || chat) ? (
-            <ContextMeter project={project} settings={settings} messages={chat?.messages ?? []} summary={chat?.summary} onOpenSettings={() => openSettings()} />
+            <ContextMeter project={project} settings={settingsForChat(settings, chat?.private ?? (incognito && !project))} messages={chat?.messages ?? []} summary={chat?.summary} onOpenSettings={() => openSettings()} />
           ) : undefined
         }
         placeholder={
@@ -1391,6 +1432,7 @@ export function ChatApp() {
               {incognito && !project && (
                 <p className="-mt-5 mb-7 text-center text-sm text-muted-foreground">
                   Not saved, not in Search or exports, and gone when you leave it.
+                  {settings.memory?.trim() && " Your “About you” note isn’t sent."}
                   {!providerInfo(settings.provider).local &&
                     ` ${providerInfo(settings.provider).name === "Custom" ? "The model server" : providerInfo(settings.provider).name} still receives what you send.`}
                 </p>
