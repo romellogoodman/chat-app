@@ -1,7 +1,7 @@
 "use client";
-// An agent's reply: its steps in order (text, thinking, tool cards), an approval card on the step
-// waiting for one, and after the run a card with what changed in the folder.
-import { createContext, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
+// An agent's reply: its steps in order, the work between two texts folded into one line, an approval
+// card on the step waiting for one, and after the run a card with what changed in the folder.
+import { createContext, memo, use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Check,
   ChevronRight,
@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Globe,
   Hand,
+  LoaderCircle,
   MessageCircleQuestion,
   Pencil,
   ShieldAlert,
@@ -22,12 +23,11 @@ import {
 import type { AgentAnswer } from "../../../desktop/bridge";
 import { answerApproval, answerQuestion, setAgentNetwork, subscribeRuns, unreadSteers, workingReplyId } from "@/lib/agent";
 import { CANT_OPEN_FOLDER, cantOpenFile } from "@/lib/messages";
+import { groupSteps, liveWords, summarize, type Tool } from "@/lib/step-groups";
 import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Counts, countDiff, Diff } from "./diff";
 import { Reasoning } from "./reasoning";
-
-type Tool = Extract<AgentStep, { type: "tool" }>;
 
 /** What agent cards need from the screen around them. */
 export type AgentUI = {
@@ -482,7 +482,8 @@ function AskedCard({ step }: { step: Tool }) {
 /** How the tool words an answer (desktop/agent/chat-gate.ts). */
 const ANSWERED = "The person answered: ";
 
-function ToolStep({ step, messageId }: { step: Tool; messageId: string }) {
+// Memoized: a run's events replace only the step they're about.
+const ToolStep = memo(function ToolStep({ step, messageId }: { step: Tool; messageId: string }) {
   if (step.name === "ask_user") {
     const open = step.question?.requestId && step.status === "running";
     return open ? <QuestionCard step={step} messageId={messageId} /> : <AskedCard step={step} />;
@@ -491,7 +492,105 @@ function ToolStep({ step, messageId }: { step: Tool; messageId: string }) {
   if (step.name === "bash") return <BashCard step={step} />;
   if (step.name === "edit" || step.name === "write") return <EditCard step={step} />;
   return <ToolLine step={step} />;
+});
+
+function Thought({ text, thinking }: { text: string; thinking: boolean }) {
+  return <Reasoning text={text} thinking={thinking} />;
 }
+
+/** Opening a fold at the end of a thread must not scroll its line away (the thread follows what
+ *  grows). This observer is newer than the thread's, so it runs after it, before the paint. */
+function holdInPlace(line: HTMLElement) {
+  const message = line.closest("[data-message]");
+  let scroller = line.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  if (!message || !scroller) return;
+  const top = line.getBoundingClientRect().top;
+  const observer = new ResizeObserver(() => {
+    observer.disconnect();
+    scroller.scrollTop += line.getBoundingClientRect().top - top;
+  });
+  observer.observe(message);
+}
+
+type WorkProps = {
+  /** A stretch of steps between two texts, none of which needs the person. */
+  steps: AgentStep[];
+  /** The index of the first, in the message. */
+  first: number;
+  messageId: string;
+  /** The agent is on this stretch. */
+  live: boolean;
+  /** Its last step is thinking that is still arriving. */
+  thinking: boolean;
+  open: boolean;
+  onOpen: (first: number, open: boolean) => void;
+};
+
+/** The one line a stretch of work folds into. Closed, its steps aren't mounted. Thinking alone
+ *  draws as it always has: it is one line already. */
+const Work = memo(
+  function Work({ steps, first, messageId, live, thinking, open, onOpen }: WorkProps) {
+    const folder = use(AgentUIContext)?.folder;
+    const tools = steps.some((s) => s.type === "tool");
+    const shown = (path: string) => shortPath(path, folder);
+    const words = !tools ? null : live ? liveWords(steps, shown) : { now: "", done: summarize(steps, shown) };
+    return (
+      <div
+        className="flex flex-col gap-3"
+        // Thinking opened while it was alone stays open once tools join it.
+        onClickCapture={(e) => {
+          const trigger = !tools && (e.target as Element).closest("button[aria-expanded]");
+          if (trigger) onOpen(first, trigger.getAttribute("aria-expanded") !== "true");
+        }}
+      >
+        {words && (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={(e) => {
+              holdInPlace(e.currentTarget);
+              onOpen(first, !open);
+            }}
+            className="flex max-w-full items-center gap-2 self-start rounded-md text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <ChevronRight className={cn("size-4 shrink-0 text-faint transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+            {live ? (
+              <>
+                <span className="min-w-0 truncate text-foreground">{words.now}</span>
+                <LoaderCircle aria-hidden className="size-3.5 shrink-0 animate-spin text-faint motion-reduce:animate-none" />
+                {words.done && <span className="min-w-0 flex-1 truncate text-faint">{words.done}</span>}
+              </>
+            ) : (
+              <span className="min-w-0 truncate">{words.done}</span>
+            )}
+          </button>
+        )}
+        {(!tools || open) && (
+          <div className={cn("flex flex-col gap-3", tools && "border-l-2 border-foreground/10 pl-3.5")}>
+            {steps.map((s, i) =>
+              s.type === "thinking" ? (
+                <Thought key={i} text={s.text} thinking={thinking && i === steps.length - 1} />
+              ) : s.type === "tool" ? (
+                <ToolStep key={s.id} step={s} messageId={messageId} />
+              ) : null,
+            )}
+          </div>
+        )}
+      </div>
+    );
+  },
+  // The list is made afresh on every event; only a changed step is a reason to redraw.
+  (a, b) =>
+    a.live === b.live &&
+    a.thinking === b.thinking &&
+    a.open === b.open &&
+    a.first === b.first &&
+    a.messageId === b.messageId &&
+    a.onOpen === b.onOpen &&
+    a.steps.length === b.steps.length &&
+    a.steps.every((s, i) => s === b.steps[i]),
+);
 
 function clock(t: number) {
   return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -609,7 +708,27 @@ export function AgentSteps({
   const lastText = steps.findLastIndex((s) => s.type === "text");
   const place = useRunPlace(message.id);
   const running = place === "writing" || (streaming && place !== "queued");
-  const waiting = running && steps.length === 0;
+  const blocks = groupSteps(steps);
+  // Nothing on screen says the agent is busy: no steps yet, or the last one is a failed one.
+  const last = steps.at(-1);
+  const waiting = running && (!last || (last.type === "tool" && blocks.at(-1)?.kind === "step" && (last.status === "error" || last.status === "done")));
+  // Steps whose line the person opened. By step, so a line stays open as more join it, and both
+  // halves stay open if one of them fails and splits it.
+  const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set());
+  const stepsNow = useRef(steps);
+  useEffect(() => {
+    stepsNow.current = steps;
+  });
+  const onOpen = useCallback((first: number, open: boolean) => {
+    const block = groupSteps(stepsNow.current).find((b) => b.kind === "work" && b.indexes[0] === first);
+    if (block?.kind !== "work") return;
+    setOpened((was) => {
+      const next = new Set(was);
+      for (const i of block.indexes) if (open) next.add(i);
+      else next.delete(i);
+      return next;
+    });
+  }, []);
   return (
     <div className="flex flex-col gap-3">
       {waiting && (
@@ -622,19 +741,35 @@ export function AgentSteps({
           <Clock className="size-3.5" /> Waiting: the agent reads this after its current step.
         </p>
       )}
-      {steps.map((s, i) =>
-        s.type === "text" ? (
-          s.text.trim() ? renderText(s.text, running && i === lastText, i) : null
-        ) : s.type === "thinking" ? (
-          s.text.trim() ? <Reasoning key={i} text={s.text} thinking={running && i === steps.length - 1} /> : null
+      {blocks.map((block) => {
+        if (block.kind === "work") {
+          const first = block.indexes[0];
+          const work = block.indexes.map((i) => steps[i]);
+          const atEnd = block.indexes.at(-1) === steps.length - 1;
+          return (
+            <Work
+              key={first}
+              steps={work}
+              first={first}
+              messageId={message.id}
+              live={running && (block === blocks.at(-1) || work.some((s) => s.type === "tool" && (s.status === "running" || s.status === "pending")))}
+              thinking={running && atEnd}
+              open={block.indexes.some((i) => opened.has(i))}
+              onOpen={onOpen}
+            />
+          );
+        }
+        const s = steps[block.index];
+        return s.type === "text" ? (
+          renderText(s.text, running && block.index === lastText, block.index)
         ) : s.type === "notice" ? (
-          <p key={i} className="flex items-center gap-1.5 text-sm text-faint">
+          <p key={block.index} className="flex items-center gap-1.5 text-sm text-faint">
             <ChevronRight className="size-3.5" /> {s.text}
           </p>
-        ) : (
+        ) : s.type === "tool" ? (
           <ToolStep key={s.id} step={s} messageId={message.id} />
-        ),
-      )}
+        ) : null;
+      })}
       {!running && message.run?.interrupted && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <CircleSlash className="size-3.5 text-faint" /> Interrupted: Chat or its agent stopped before this run finished.
