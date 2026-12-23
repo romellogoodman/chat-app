@@ -16,6 +16,8 @@ type Sent = { id: string; text: string };
 function sentBy(messages: Message[]): Sent[] {
   return messages
     .filter((m) => m.role === "user")
+    // Newest first: what's wanted is more often near the end.
+    .reverse()
     .map((m) => ({ id: m.id, text: m.content.trim().slice(0, 140) || m.attachments?.map((a) => a.name).join(", ") || "Empty message" }));
 }
 
