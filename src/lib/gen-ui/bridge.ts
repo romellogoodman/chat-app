@@ -76,10 +76,10 @@ function changeText(n: Pick<Noted, "key" | "label" | "previous" | "value">) {
 
 /** The history for a model call, with what the person changed in this chat's widgets since the
  *  last turn added to the newest user turn, in a few words, and to the earlier turns that said so
- *  before. Takes the new changes off the queue. `history` is one entry per message that's sent
- *  (`sendable` in compact.ts). */
-export function withWidgetChanges(history: ChatMessage[], messages: Message[]) {
-  const ids = new Set(messages.map((m) => m.id));
+ *  before. Takes the new changes off the queue, unless `peek` (the side chat, which only reads).
+ *  `history` is one entry per message that's sent (`sendable` in compact.ts). */
+export function withWidgetChanges(history: ChatMessage[], messages: Message[], peek = false) {
+  const ids = new Set(peek ? [] : messages.map((m) => m.id));
   const mine = noted.filter((n) => ids.has(n.messageId) && n.previous !== n.value);
   for (let i = noted.length - 1; i >= 0; i--) if (ids.has(noted[i].messageId)) noted.splice(i, 1);
   const sent = sendable(messages);

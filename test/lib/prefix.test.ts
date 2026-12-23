@@ -1,7 +1,7 @@
 // How much of each request starts the same as the one before. Local servers (llama.cpp, LM Studio,
 // Ollama) reuse their work on a prompt only that far, so early text must hold still between turns.
 // The requests are the real ones: streamChat with the network stubbed, the messages put together
-// as `respond` in chat-app.tsx does (mirrored in `send` below: keep them alike).
+// by the same code `respond` in chat-app.tsx uses (src/lib/request.ts).
 // PREFIX_REPORT=/tmp/prefix.txt npm test -- prefix writes the numbers per turn there.
 import { appendFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,14 +31,10 @@ vi.mock("@/lib/project-files", () => ({
   readProjectFiles: async (ids: string[]) => new Map(ids.map((id) => [id, bridge.texts.get(id)!])),
 }));
 
-import { toChatMessage, type ChatMessage } from "@/lib/attachments";
-import { cutIndex, messageTokens, promptTokens, sendable, summaryText } from "@/lib/compact";
-import { contextLength, replyRoom } from "@/lib/context";
-import { withWidgetChanges } from "@/lib/gen-ui/bridge";
-import { historyText } from "@/lib/gen-ui/parts";
 import { projectContext } from "@/lib/projects";
+import { chatHistory, fitRequest } from "@/lib/request";
 import { streamChat } from "@/lib/stream";
-import type { Message, Project, Settings } from "@/lib/types";
+import type { ChatSummary, Message, Project, Settings } from "@/lib/types";
 
 type Body = { messages: { role: string; content?: unknown; tool_calls?: unknown }[]; tools?: unknown };
 let bodies: Body[] = [];
@@ -83,40 +79,19 @@ const shared = (a: string, b: string) => {
 };
 
 /** One send, as respond() builds it. */
-async function send(s: Settings, messages: Message[], project: Project | undefined, chat: { summary?: { text: string; upTo: string } }) {
-  const visible = sendable(messages);
-  let history: ChatMessage[] = visible.map((m) => {
-    const message = toChatMessage(m);
-    if (m.role !== "assistant") return message;
-    return { ...message, content: historyText(m, message.content), ...(m.parts && { reply: m }) };
-  });
-  history = withWidgetChanges(history, messages);
-  let summary = chat.summary;
-  let from = summary ? visible.findIndex((m) => m.id === summary!.upTo) + 1 : 0;
-  const context = contextLength(s);
-  const summaryMessage = () => ({ role: "system", content: summaryText(summary!.text) });
-  const counted = () => [...(summary ? [summaryMessage()] : []), ...history.slice(from)];
-  const plan = () => (project ? projectContext(project, s, counted()) : null);
-  let planned = await plan();
-  const squeezed = planned?.items.some((i) => i.pinned && i.status !== "sent");
-  const projectTokens = (squeezed && project ? await projectContext(project, s, []) : planned)?.tokens ?? 0;
-  const room = Math.max(Math.floor(context / 4), context - promptTokens(s) - projectTokens - replyRoom(context));
-  const tokens = history.map(messageTokens);
-  const used = tokens.slice(from).reduce((n, t) => n + t, summary ? messageTokens(summaryMessage()) : 0);
-  const cut = used > room ? cutIndex(history, tokens, from, room) : from;
+async function send(s: Settings, messages: Message[], project: Project | undefined, chat: { summary?: ChatSummary }) {
   let compacted = false;
-  if (cut > from) {
-    summary = chat.summary = { text: `Notes on the first ${cut} messages.`, upTo: visible[cut - 1].id };
-    from = cut;
-    compacted = true;
-    planned = await plan();
-  }
-  const sent: ChatMessage[] = [
-    ...(s.systemPrompt.trim() ? [{ role: "system", content: s.systemPrompt.trim() }] : []),
-    ...(planned?.text ? [{ role: "system", content: planned.text }] : []),
-    ...(summary ? [summaryMessage()] : []),
-    ...history.slice(from),
-  ];
+  const sent = await fitRequest({
+    ...chatHistory(messages, chat.summary),
+    settings: s,
+    project,
+    signal: new AbortController().signal,
+    onSummary: (made) => {
+      chat.summary = made;
+      compacted = true;
+    },
+  });
+  const planned = project ? await projectContext(project, s, sent.filter((m) => m.role !== "system")) : null;
   await streamChat(s, sent, () => {}, new AbortController().signal);
   return { planned, compacted };
 }
@@ -127,7 +102,7 @@ type Turn = { n: number; chars: number; same: number; keep: number; compacted: b
 
 async function run(name: string, s: Settings, project?: Project, widgets = false) {
   const messages: Message[] = [];
-  const chat = {};
+  const chat: { summary?: ChatSummary } = {};
   const turns: Turn[] = [];
   let before = "";
   let keep = 0;
@@ -150,9 +125,9 @@ async function run(name: string, s: Settings, project?: Project, widgets = false
       if (n === 4 || n === 6)
         bridge.listener({ source: "user", key: "value", ref: "tabs1", label: "Chart types", previous: n === 4 ? "Bar" : "Pie", value: open });
     }
-    const at = bodies.length;
     const { planned, compacted } = await send(s, messages, project, chat);
-    const now = render(bodies[at]);
+    // The last one: a turn that summarized asked for the summary first.
+    const now = render(bodies.at(-1)!);
     turns.push({
       n,
       chars: now.length,
