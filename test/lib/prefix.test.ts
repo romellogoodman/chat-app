@@ -34,6 +34,7 @@ vi.mock("@/lib/project-files", () => ({
 import { toChatMessage, type ChatMessage } from "@/lib/attachments";
 import { cutIndex, messageTokens, promptTokens, sendable, summaryText } from "@/lib/compact";
 import { contextLength, replyRoom } from "@/lib/context";
+import { openingMessages } from "@/lib/memory";
 import { withWidgetChanges } from "@/lib/gen-ui/bridge";
 import { historyText } from "@/lib/gen-ui/parts";
 import { projectContext } from "@/lib/projects";
@@ -112,7 +113,7 @@ async function send(s: Settings, messages: Message[], project: Project | undefin
     planned = await plan();
   }
   const sent: ChatMessage[] = [
-    ...(s.systemPrompt.trim() ? [{ role: "system", content: s.systemPrompt.trim() }] : []),
+    ...openingMessages(s),
     ...(planned?.text ? [{ role: "system", content: planned.text }] : []),
     ...(summary ? [summaryMessage()] : []),
     ...history.slice(from),
@@ -226,6 +227,14 @@ function holds(turns: Turn[]) {
 // Eight turns over 2,000 files take a second or so, more on a busy machine.
 describe("the start of each request holds still", { timeout: 30_000 }, () => {
   it("in a plain chat", async () => holds(await run("plain chat, 8k", settings())));
+
+  it("with a memory, before the project's instructions", async () => {
+    holds(await run("memory, 8k", settings({ memory: "I live in Lisbon. {{model}}" }), pinnedProject()));
+    const system = String(bodies.at(-1)!.messages[0].content);
+    const at = (text: string) => system.indexOf(text);
+    expect(at("You are a helpful assistant")).toBeLessThan(at("I live in Lisbon"));
+    expect(at("I live in Lisbon")).toBeLessThan(at("Project: Pins"));
+  });
 
   it.each([4096, 8192, 32768])("in a project with 2,000 files and a window of %i", async (m) => {
     const turns = await run(`2,000 files, ${m}`, settings({ contextLengths: { m } }), bigFolder());

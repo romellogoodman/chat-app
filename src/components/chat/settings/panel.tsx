@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { listModels } from "@/lib/client";
+import { MEMORY_MAX_CHARS } from "@/lib/memory";
 import { bridgeText } from "@/lib/messages";
 import { CONTEXT_CHOICES, contextLength, shortTokens } from "@/lib/context";
 import { exportAllChats, importChatsFile } from "@/lib/files";
@@ -676,6 +677,28 @@ function promptRows(settings: Settings, change: Change): RowSpec[] {
           />
           <p className="mt-1.5 text-xs text-muted-foreground">
             {"{{date}}"} and {"{{model}}"} are filled in when you send.
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: "memory",
+      label: "About you",
+      hint: "Sent after the system prompt to the model server each chat uses, which may be a company online. Not sent in incognito chats.",
+      keywords: "memory remember personal profile preferences",
+      below: (
+        <div>
+          <textarea
+            aria-label="About you"
+            value={settings.memory ?? ""}
+            onChange={(e) => change({ memory: e.target.value }, "About you changed")}
+            placeholder="What models should know in every chat. I live in Lisbon. I prefer short answers."
+            maxLength={MEMORY_MAX_CHARS}
+            rows={4}
+            className={cn(field, "h-auto w-full resize-y py-2 leading-relaxed")}
+          />
+          <p className="mt-1.5 text-right text-xs text-muted-foreground tabular-nums">
+            {(settings.memory ?? "").length.toLocaleString()} of {MEMORY_MAX_CHARS.toLocaleString()} characters
           </p>
         </div>
       ),

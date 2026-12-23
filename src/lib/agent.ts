@@ -5,6 +5,7 @@
 // another when it ends, so its changes can be reviewed on their own, and undone. A message sent while the agent works (a steer) waits, with
 // an empty reply of its own, until pi reads it; until then events stay on the reply that's running.
 import type { AgentAnswer, AgentEvent } from "../../desktop/bridge";
+import { memoryBlock, settingsForChat } from "./memory";
 import { fillPrompt } from "./prompts";
 import { actions, getState, uid } from "./store";
 import { contextLength } from "./context";
@@ -89,11 +90,16 @@ function textOf(steps: AgentStep[]) {
     .join("\n\n");
 }
 
-/** What the agent is told beyond pi's own prompt: Chat's system prompt, then the project's. */
-function instructionsFor(chat: Chat) {
+/** What the agent is told beyond pi's own prompt: Chat's system prompt, the person's memory, then
+ *  the project's. */
+export function instructionsFor(chat: Chat) {
   const { settings, projects } = getState();
   const project = projects.find((p) => p.id === chat.projectId);
-  return [fillPrompt(settings.systemPrompt.trim(), settings.model), project?.instructions.trim() ? `Project: ${project.name}\n\n${project.instructions.trim()}` : ""]
+  return [
+    fillPrompt(settings.systemPrompt.trim(), settings.model),
+    memoryBlock(settingsForChat(settings, chat.private)),
+    project?.instructions.trim() ? `Project: ${project.name}\n\n${project.instructions.trim()}` : "",
+  ]
     .filter(Boolean)
     .join("\n\n");
 }

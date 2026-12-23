@@ -6,8 +6,9 @@
 import { useEffect, useState } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { FileText, Pin } from "lucide-react";
-import { contextLength, replyRoom, reportedContextLength, shortTokens, type ContextItem, type ContextPlan } from "@/lib/context";
+import { contextLength, estimateTokens, replyRoom, reportedContextLength, shortTokens, type ContextItem, type ContextPlan } from "@/lib/context";
 import { afterSummary, conversationTokens, promptTokens, summaryText } from "@/lib/compact";
+import { memoryBlock } from "@/lib/memory";
 import { projectContext } from "@/lib/projects";
 import { actions } from "@/lib/store";
 import type { ChatSummary, Message, Project, Settings } from "@/lib/types";
@@ -80,17 +81,19 @@ export function ContextMeter({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- messages are counted, not watched
-  }, [project, settings.model, settings.systemPrompt, settings.interactive, context, count]);
+  }, [project, settings.model, settings.systemPrompt, settings.memory, settings.interactive, context, count]);
 
   const plan = project && planned?.projectId === project.id ? planned.plan : null;
   if (project && !plan) return null;
   const items = plan?.items ?? [];
-  const chatTokens = promptTokens(settings) + conversationTokens({ messages, summary });
+  // The memory has its own row; the rest of the prompts count with the chat.
+  const memoryTokens = estimateTokens(memoryBlock(settings));
+  const chatTokens = promptTokens(settings) - memoryTokens + conversationTokens({ messages, summary });
   const summarized = sent.summary ? messages.length - sent.messages.length : 0;
   const reply = replyRoom(context);
   const sentFiles = items.filter((i) => i.status === "sent");
   const filesTokens = sentFiles.reduce((n, i) => n + i.tokens, 0);
-  const used = (plan?.tokens ?? 0) + chatTokens;
+  const used = (plan?.tokens ?? 0) + memoryTokens + chatTokens;
   const byName = items.filter((i) => !i.pinned && i.status === "listed");
   // Pinned files that couldn't be read are told apart from the ones there was no room for.
   const unread = items.filter((i) => i.unreadable);
@@ -139,6 +142,7 @@ export function ContextMeter({
               </span>
             </div>
             <div className="mt-2.5 flex h-2 overflow-hidden rounded-full bg-foreground/8" aria-hidden>
+              {memoryTokens > 0 && <span className="bg-foreground/80" style={{ width: seg(memoryTokens) }} />}
               {plan && <span className="bg-foreground" style={{ width: seg(plan.instructionsTokens) }} />}
               {plan && <span className="border-l border-popover bg-foreground/60" style={{ width: seg(filesTokens) }} />}
               <span className="border-l border-popover bg-foreground/35" style={{ width: seg(chatTokens) }} />
@@ -149,6 +153,7 @@ export function ContextMeter({
             </div>
             <p className="mt-3 text-xs text-faint">Sent</p>
             <ul>
+              {memoryTokens > 0 && row("bg-foreground/80", "About you", memoryTokens)}
               {plan && row("bg-foreground", "Instructions", plan.instructionsTokens)}
               {sentFiles.length > 0 &&
                 row(

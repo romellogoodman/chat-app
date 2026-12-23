@@ -8,6 +8,7 @@ import type { ChatMessage } from "./attachments";
 import { streamChat } from "./client";
 import { estimateTokens } from "./context";
 import { JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
+import { memoryBlock } from "./memory";
 import type { Chat, ChatSummary, Message, Settings } from "./types";
 
 /** A rough cost for one picture; servers count them differently and none says before a send. */
@@ -35,15 +36,16 @@ export function messageTokens(m: Pick<ChatMessage, "content" | "images">) {
   return estimateTokens(m.content) + 4 + (m.images?.length ?? 0) * IMAGE_TOKENS;
 }
 
-/** Tokens every send carries before the conversation: the system prompt and the widget prompt. */
-export function promptTokens(settings: Pick<Settings, "systemPrompt" | "interactive" | "provider">) {
+/** Tokens every send carries before the conversation: the system prompt, the person's memory and
+ *  the widget prompt. */
+export function promptTokens(settings: Pick<Settings, "systemPrompt" | "memory" | "interactive" | "provider">) {
   const widgets =
     settings.interactive === "off"
       ? ""
       : settings.interactive === "tools" && settings.provider !== "anthropic"
         ? TOOLS_PROMPT
         : JSON_PROMPT;
-  return estimateTokens(settings.systemPrompt.trim()) + estimateTokens(widgets);
+  return estimateTokens(settings.systemPrompt.trim()) + estimateTokens(memoryBlock(settings)) + estimateTokens(widgets);
 }
 
 /** Where to cut `tokens` (one count per message, oldest first) so the messages from the returned
