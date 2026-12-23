@@ -13,7 +13,7 @@ const action =
 export function Variants({ input, widgetKey }: { input: VariantsInput; widgetKey: string }) {
   const { state, setState, send, canSend } = useWidget<string>(widgetKey);
   // Two variants may share a name; tabs need distinct values.
-  const values = input.variants.map((v, i) => `${i}`);
+  const values = input.variants.map((_, i) => `${i}`);
   const selected = state && values.includes(state) ? state : values[0];
   const current = input.variants[Number(selected)];
   return (
