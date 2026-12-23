@@ -27,6 +27,10 @@ const errorLine = "text-sm break-words whitespace-pre-wrap text-destructive";
 
 const NO_ROWS: Row[] = [];
 
+// Cards out of sight aren't laid out, so a long review doesn't slow every keystroke on the page.
+const card =
+  "overflow-hidden rounded-xl bg-background shadow-[0_0_0_1px_var(--raise-line)] [contain-intrinsic-size:auto_300px] [content-visibility:auto]";
+
 function clock(t: number) {
   return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -207,7 +211,7 @@ function Review({
           <p className="text-sm text-muted-foreground">{end ? "This run changed no files." : "No changes since the checkpoint."}</p>
         )}
         {files?.map((f) => (
-          <div key={f.path} className="overflow-hidden rounded-xl bg-background shadow-[0_0_0_1px_var(--raise-line)]">
+          <div key={f.path} className={card}>
             <div className="flex items-center gap-2.5 px-3 py-2 text-sm">
               {f.isNew ? (
                 <FilePlus aria-label="Added" className="size-4 shrink-0 text-faint" />

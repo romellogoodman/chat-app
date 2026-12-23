@@ -4,7 +4,6 @@
 // and the arrows move between lines. Rows are memoized and only the open box holds what's typed,
 // so a long diff doesn't redraw as someone writes.
 import { Fragment, memo, useId, useMemo, useRef, useState } from "react";
-import { MessageSquarePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { Row } from "@/lib/diff";
@@ -29,6 +28,10 @@ import { tone } from "./diff";
 /** Lines shown at first, and added by each "Show more". */
 const PAGE = 400;
 const NO_COMMENTS: Comment[] = [];
+/** Rows to a group. A group out of sight isn't laid out or painted. */
+const GROUP = 100;
+/** Characters drawn about twice as wide as the monospaced font's own. */
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]/g;
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -47,35 +50,44 @@ const Line = memo(function Line({
 }) {
   if (row.kind === "hunk")
     return (
-      <tr data-row={index}>
-        <td colSpan={3} className="px-3 text-faint">
+      <div role="row" data-row={index}>
+        <div role="cell" aria-colspan={3} className="px-3 whitespace-pre text-faint">
           {row.text}
-        </td>
-      </tr>
+        </div>
+      </div>
     );
   return (
-    <tr data-row={index} className={cn(tone[row.kind], selected && "bg-primary/15 dark:bg-primary/25")}>
-      <td className="w-10 p-0 text-right align-top text-faint select-none">
+    // A bar down the side, so a picked line keeps its green or red.
+    <div
+      role="row"
+      data-row={index}
+      className={cn(
+        "flex",
+        tone[row.kind],
+        selected && "[&>:first-child]:shadow-[inset_3px_0_0_var(--primary)]",
+        selected && row.kind === "ctx" && "bg-foreground/6",
+      )}
+    >
+      <span role="cell" className="w-(--gutter) shrink-0 text-right text-faint select-none">
         <button
           type="button"
           data-line={index}
           tabIndex={tabbable ? 0 : -1}
           aria-label={`Comment on ${row.kind === "del" ? "removed line" : "line"} ${row.n}`}
           aria-describedby={id}
-          className="group/line relative block h-5 w-full min-w-10 cursor-pointer pr-2 pl-3 text-right outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          // The "+" is drawn by CSS: an icon in every row of a long diff makes each keystroke's layout slower.
+          className="relative block h-5 w-full cursor-pointer pr-2 pl-3 text-right outline-none before:absolute before:left-1 before:text-sm before:text-foreground before:opacity-0 before:content-['+'_/_''] hover:text-foreground hover:before:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:before:opacity-100"
         >
           {row.n}
-          <MessageSquarePlus
-            aria-hidden
-            className="absolute top-[3px] left-0.5 size-3.5 opacity-0 group-hover/line:opacity-100 group-focus-visible/line:opacity-100"
-          />
         </button>
-      </td>
-      <td className="w-4 align-top select-none">{row.kind === "add" ? "+" : row.kind === "del" ? "-" : ""}</td>
-      <td id={id} className="pr-3 whitespace-pre">
+      </span>
+      <span role="cell" className="w-4 shrink-0 select-none">
+        {row.kind === "add" ? "+" : row.kind === "del" ? "-" : ""}
+      </span>
+      <span role="cell" id={id} className="pr-3 whitespace-pre">
         {row.text}
-      </td>
-    </tr>
+      </span>
+    </div>
   );
 });
 
@@ -100,6 +112,11 @@ function Editor({
     <div className="space-y-2">
       <Textarea
         autoFocus={autoFocus}
+        // An edit starts after the words that are there.
+        onFocus={(e) => {
+          const box = e.target;
+          if (!box.selectionEnd) box.setSelectionRange(box.value.length, box.value.length);
+        }}
         aria-label={label}
         placeholder="Say what to change"
         value={text}
@@ -118,7 +135,10 @@ function Editor({
             if (text.trim()) onSave();
           }
         }}
-        className="max-h-48 min-h-16 bg-background text-sm"
+        // A fixed height: one that grows with the words makes the whole table lay out again on
+        // each keystroke, which shows in a long diff.
+        rows={3}
+        className="resize-y bg-background text-sm [field-sizing:fixed]"
       />
       <div className="flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onCancel}>
@@ -149,7 +169,7 @@ export const ReviewDiff = memo(function ReviewDiff({
   onSay: (text: string) => void;
 }) {
   const id = useId();
-  const table = useRef<HTMLTableElement>(null);
+  const table = useRef<HTMLDivElement>(null);
   const [limit, setLimit] = useState(PAGE);
   /** Lines being picked, by row. */
   const [picked, setPicked] = useState<[number, number] | null>(null);
@@ -178,6 +198,18 @@ export const ReviewDiff = memo(function ReviewDiff({
   }
   // A diff read again can leave the tab stop on nothing.
   const tabStop = rows[current] && rows[current].kind !== "hunk" ? current : rows.findIndex((r) => r.kind !== "hunk");
+  // The font is monospaced, so the widths are known without measuring: groups out of sight
+  // couldn't be measured, and the sideways scroll would change as they came and went.
+  const widths = useMemo(() => {
+    let digits = 1;
+    let chars = 0;
+    for (const r of rows) {
+      digits = Math.max(digits, String(r.n || "").length);
+      // Too wide only adds room to scroll; too narrow would clip, so err wide.
+      chars = Math.max(chars, r.text.replaceAll("\t", "        ").length + (r.text.match(WIDE)?.length ?? 0));
+    }
+    return { "--gutter": `calc(${digits}ch + 1.25rem)`, "--line": `${chars}ch` } as React.CSSProperties;
+  }, [rows]);
   // A comment past the cut still has to show.
   const shown = Math.max(limit, last);
 
@@ -229,7 +261,7 @@ export const ReviewDiff = memo(function ReviewDiff({
     e.preventDefault(); // No text selection while dragging.
     let end = from;
     const over = (move: PointerEvent) => {
-      const row = (move.target as Element).closest?.("tr[data-row]");
+      const row = (move.target as Element).closest?.("[data-row]");
       if (!row || !table.current?.contains(row)) return;
       const range = pickRange(rows, from, Number(row.getAttribute("data-row")));
       end = range[0] === from ? range[1] : range[0];
@@ -278,7 +310,9 @@ export const ReviewDiff = memo(function ReviewDiff({
   };
 
   const box = (c: Comment, missing?: boolean) => {
-    const name = lineName(c.lines);
+    // Where the lines are now, which in an older run may not be where they were picked.
+    const at = places.get(c.id);
+    const name = lineName(at ? rows.slice(at[0], at[1] + 1) : c.lines);
     const finish = (text: string) => {
       setOpened(null);
       onSay(text);
@@ -350,41 +384,59 @@ export const ReviewDiff = memo(function ReviewDiff({
 
   return (
     // A size container, so comments stay as wide as the card while long lines scroll sideways.
+    // Rows are divs, not a <table>: typing in a box inside a long <table> lays all of it out again.
     <div className="@container overflow-x-auto font-mono text-[12.5px] leading-[20px]">
       {/* Without rows there are only comments whose lines are gone. */}
-      <table
+      <div
+        role="table"
         ref={table}
         hidden={!rows.length}
         aria-label={`Changes in ${path}`}
         aria-describedby={`${id}-keys`}
-        className="w-full border-collapse"
+        className="w-[max(100%,calc(var(--gutter)+var(--line)+1.75rem))]"
+        style={widths}
         onClick={onClick}
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
       >
-        <tbody>
-          {rows.slice(0, shown).map((r, i) => (
-            <Fragment key={i}>
-              <Line
-                row={r}
-                index={i}
-                id={`${id}-${i}`}
-                selected={marked.has(i) || Boolean(picked && i >= picked[0] && i <= picked[1])}
-                tabbable={i === tabStop}
-              />
-              {under.has(i) && (
-                <tr>
-                  <td colSpan={3} className="p-0">
-                    <div className="sticky left-0 w-[100cqw] space-y-2 px-3 py-2 font-sans whitespace-normal">
-                      {under.get(i)!.map((c) => box(c))}
-                    </div>
-                  </td>
-                </tr>
-              )}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
+          {Array.from({ length: Math.ceil(Math.min(shown, rows.length) / GROUP) }, (_, g) => {
+            const group = rows.slice(g * GROUP, Math.min((g + 1) * GROUP, shown));
+            return (
+              <div
+                key={g}
+                role="rowgroup"
+                className="[content-visibility:auto]"
+                style={{ containIntrinsicBlockSize: `auto ${group.length * 20}px` }}
+              >
+                {group.map((r, j) => {
+                  const i = g * GROUP + j;
+                  return (
+                    <Fragment key={i}>
+                      <Line
+                        row={r}
+                        index={i}
+                        id={`${id}-${i}`}
+                        selected={marked.has(i) || Boolean(picked && i >= picked[0] && i <= picked[1])}
+                        tabbable={i === tabStop}
+                      />
+                      {under.has(i) && (
+                        <div role="row">
+                          <div
+                            role="cell"
+                            aria-colspan={3}
+                            className="sticky left-0 w-[100cqw] space-y-2 px-3 py-2 font-sans [contain:content]"
+                          >
+                            {under.get(i)!.map((c) => box(c))}
+                          </div>
+                        </div>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </div>
+            );
+          })}
+      </div>
       <p id={`${id}-keys`} hidden>
         Arrow keys move between lines. Shift with arrow keys picks several. Enter writes a comment.
       </p>
