@@ -1,5 +1,5 @@
 "use client";
-import { lazy, memo, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { Bot, ChevronRight, FolderOpen, Folders, Ghost, GitBranch, MessageCircleQuestion, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
 import {
@@ -67,15 +67,12 @@ import { NoticeBars, Notes } from "./notices";
 import { QueueList } from "./queue-list";
 import { closeBlock, TextPanel, useOpenBlock } from "./text-panel";
 import { agentsAvailable, listenForAgents, openCard, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun, subscribeRuns, workingReplyId } from "@/lib/agent";
+import { SettingsPanel } from "./settings/panel";
 import { isSection, type SectionId } from "./settings/sections";
 import { SideChat } from "./side-chat";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
 import { cn } from "@/lib/utils";
-
-// Most visits never open Settings, so it loads on its own once the first screen is up.
-const loadSettings = () => import("./settings/panel");
-const SettingsPanel = lazy(() => loadSettings().then((m) => ({ default: m.SettingsPanel })));
 
 // The sidebar's props stay the same while a reply streams, so it skips those renders.
 const MemoSidebar = memo(Sidebar);
@@ -120,9 +117,6 @@ export function ChatApp() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Settings, open on one section (?settings=<section>), or closed.
   const [settingsSection, setSettingsSection] = useState<SectionId | null>(null);
-  // Once opened it stays, closed, so it can animate away.
-  const [settingsUsed, setSettingsUsed] = useState(false);
-  if (settingsSection && !settingsUsed) setSettingsUsed(true);
   // Settings opened by File › Import Chats…, which asks for the file at once.
   const [importing, setImporting] = useState(false);
   const [proxy, setProxy] = useState(true);
@@ -209,7 +203,6 @@ export function ChatApp() {
     const preload = () => {
       preloadMarkdown();
       preloadStream();
-      void loadSettings();
     };
     if ("requestIdleCallback" in window) requestIdleCallback(preload, { timeout: 2000 });
     else setTimeout(preload, 1000);
@@ -1431,18 +1424,14 @@ export function ChatApp() {
 
       <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} projects={projects} onSelect={selectChat} />
 
-      {settingsUsed && (
-        <Suspense>
-          <SettingsPanel
-            section={settingsSection}
-            onSection={showSection}
-            onClose={closeSettings}
-            startImport={importing}
-            settings={settings}
-            proxy={proxy}
-          />
-        </Suspense>
-      )}
+      <SettingsPanel
+        section={settingsSection}
+        onSection={showSection}
+        onClose={closeSettings}
+        startImport={importing}
+        settings={settings}
+        proxy={proxy}
+      />
     </div>
   );
 }

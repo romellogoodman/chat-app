@@ -1,5 +1,4 @@
-// The sections of Settings, apart from the panel so the page can read ?settings=<section> without
-// loading it. Keep this file free of imports.
+// The sections of Settings, in order: what `?settings=<section>` can name.
 export const SECTIONS = [
   { id: "model", name: "Model", group: 0 },
   { id: "prompts", name: "Prompts", group: 0 },

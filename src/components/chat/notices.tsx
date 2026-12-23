@@ -4,7 +4,8 @@ import { Save, WifiOff, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { exportAllChats } from "@/lib/files";
-import { closeNote, holdNote, useNotices, useOnline } from "@/lib/notices";
+import { CANT_SAVE_FILE } from "@/lib/messages";
+import { closeNote, holdNote, note, useNotices, useOnline } from "@/lib/notices";
 
 function Bar({ icon, children, action }: { icon: ReactNode; children: ReactNode; action?: ReactNode }) {
   return (
@@ -29,7 +30,7 @@ export function NoticeBars({ remote }: { remote: string | null }) {
         <Bar
           icon={<Save className="size-4" />}
           action={
-            <Button variant="outline" size="sm" className="shrink-0" onClick={() => void exportAllChats()}>
+            <Button variant="outline" size="sm" className="shrink-0" onClick={() => exportAllChats().catch(() => note(CANT_SAVE_FILE))}>
               Export chats
             </Button>
           }
@@ -63,7 +64,7 @@ export function Notes() {
           onBlur={() => holdNote(n.id, false)}
           className="pointer-events-auto flex max-w-sm items-center gap-2.5 rounded-xl bg-popover py-2 pr-2 pl-3.5 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10"
         >
-          <span className="min-w-0 truncate">{n.text}</span>
+          <span className="line-clamp-4 min-w-0 text-pretty wrap-anywhere">{n.text}</span>
           {n.action && (
             <button
               className="shrink-0 rounded font-medium underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
