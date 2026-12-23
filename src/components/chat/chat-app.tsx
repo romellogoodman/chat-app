@@ -9,8 +9,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, preloadStream, streamChat, type ReplySoFar } from "@/lib/client";
-import { chatModels } from "@/lib/openai";
 import { CANT_OPEN_FOLDER, NO_MODEL } from "@/lib/messages";
+import { firstRun } from "@/lib/first-model";
 import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
 import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
 import { openingMessages, settingsForChat } from "@/lib/memory";
@@ -20,9 +20,7 @@ import { actions, flushSave, getState, uid, useChatList, useStore } from "@/lib/
 import { getQueue, removeWaiting, release, type Waiting } from "@/lib/queue";
 import { queueRunner, runFailed } from "@/lib/queue-run";
 import {
-  inferProvider,
   needsModel,
-  PRESETS,
   providerInfo,
   type Chat,
   type Message,
@@ -53,6 +51,7 @@ import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from "./attachments";
 import { DraftComposer, type ComposerStatus } from "./composer";
 import { FindBar } from "./find-bar";
+import { FirstModel } from "./first-model";
 import { preloadMarkdown, type MessageActions } from "./message";
 import { defaultModel, ModelPicker } from "./model-picker";
 import { ProjectForm } from "./project-form";
@@ -199,18 +198,9 @@ export function ChatApp() {
   };
 
   useEffect(() => {
-    hasProxy().then(async (proxy) => {
-      setProxy(proxy);
-      // First run on this machine: find a local server (Ollama, LM Studio, llama.cpp) and a chat model.
-      if (!proxy || localStorage.getItem("chat-app:settings")) return;
-      for (const preset of PRESETS.filter((p) => p.baseUrl.includes("localhost"))) {
-        const found = await listModels({ ...getState().settings, provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl }).catch(() => null);
-        if (!found?.length) continue;
-        const model = chatModels(found)[0] ?? found[0];
-        actions.setSettings({ provider: inferProvider(preset.baseUrl), baseUrl: preset.baseUrl, model: model.id });
-        return;
-      }
-    });
+    // First run on this machine: find a local server (Ollama, LM Studio, llama.cpp) and a chat model.
+    void firstRun(hasProxy);
+    hasProxy().then(setProxy);
     localTranscriber().then(setLocalVoice);
     listenForAgents();
     if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
@@ -1170,11 +1160,17 @@ export function ChatApp() {
       />
       {isAgent && !chat && <PreflightLine preflight={preflight} settings={settings} />}
       {/* In a chat and on a project's page; the start screen already says this under the box. */}
-      {sendError && (chat || project) && (
+      {sendError && sendError !== NO_MODEL && (chat || project) && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">
           {sendError}
         </p>
       )}
+      {/* In a chat or a project with no model, sending brings the choice to the box. */}
+      {sendError === NO_MODEL && (chat || project) && <FirstModel
+        nudge={sendProblem}
+        onChosen={() => setSendError(null)}
+        className={chat ? "max-h-[45vh] overflow-y-auto overscroll-contain" : undefined}
+      />}
       {attach.error && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">
           {attach.error}
@@ -1424,7 +1420,7 @@ export function ChatApp() {
             onEdit={() => editProject(project.id)}
           />
         ) : !chat ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 pb-[14vh]">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto px-6 pb-[14vh] has-data-first-model:justify-start has-data-first-model:pt-[8vh] has-data-first-model:pb-8">
             <div className="w-full max-w-[720px]">
               <h1 className="mb-7 text-center text-[28px] font-medium tracking-tight">
                 {project ? project.name : incognito ? "Incognito chat" : loaded ? greeting(settings.name) : "\u00a0"}
@@ -1451,19 +1447,9 @@ export function ChatApp() {
               )}
               {composer}
             </div>
-            {loaded && needsModel(settings) && !settings.model && (
-              <p className="mt-3 text-center text-sm text-muted-foreground">
-                No model selected on {providerInfo(settings.provider).name}.
-                Choose one below, or{" "}
-                <button
-                  className="underline underline-offset-2 hover:text-foreground"
-                  onClick={() => openSettings()}
-                >
-                  change provider
-                </button>
-                .
-              </p>
-            )}
+            <div className="w-full max-w-[720px]">
+              <FirstModel nudge={sendError === NO_MODEL ? sendProblem : null} onChosen={() => setSendError(null)} />
+            </div>
           </div>
         ) : (
           <>
