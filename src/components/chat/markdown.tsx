@@ -1,5 +1,5 @@
 "use client";
-import { memo, use, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, use, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
@@ -9,7 +9,10 @@ import { LONG_BLOCK_LINES, openFenceLine, splitBlocks } from "@/lib/markdown-blo
 import { cn, copyText } from "@/lib/utils";
 import { UiFence } from "@/components/gen-ui/ui-fence";
 import { WidgetHostContext } from "@/components/gen-ui/context";
-import { BlockChip } from "./text-panel";
+import { BlockChip, previewKind } from "./text-panel";
+
+// The frame's code is fetched the first time someone presses Preview.
+const HtmlPreview = lazy(() => import("./html-preview"));
 
 type HastNode = { type: string; value?: string; children?: HastNode[] };
 
@@ -41,6 +44,11 @@ function CodeBlock({
   const lang = /language-([\w-]+)/.exec(className || "")?.[1];
   // In a reply, a long block is a chip that opens beside the chat (text-panel.tsx).
   const inReply = use(WidgetHostContext);
+  // Nothing runs while its reply is still being written. The preview is remembered by the code it
+  // was asked for, so a block whose text changes under it goes back to code.
+  const kind = incomplete || inReply?.streaming ? null : previewKind(lang);
+  const [shown, setShown] = useState<string | null>(null);
+  const previewing = kind !== null && shown === code;
   const long = Boolean(inReply) && code.split("\n").length > LONG_BLOCK_LINES;
   const copy = () => {
     void copyText(code.replace(/\n$/, "")).then((ok) => {
@@ -59,12 +67,23 @@ function CodeBlock({
       className={cn(
         "not-prose my-4 overflow-hidden rounded-xl bg-well shadow-[inset_0_0_0_1px_var(--well-line)]",
         !incomplete &&
+          !previewing &&
           "[contain-intrinsic-size:auto_200px] [content-visibility:auto]",
       )}
     >
       <div className="flex h-[34px] items-center justify-between pr-1.5 pl-3.5 font-sans text-xs text-faint">
         <span>{lang}</span>
         {!incomplete && (
+          <div className="flex items-center gap-0.5">
+          {kind && (
+            <button
+              type="button"
+              onClick={() => setShown(previewing ? null : code)}
+              className="flex h-6 items-center rounded-md px-2 outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              {previewing ? "Code" : "Preview"}
+            </button>
+          )}
           <button
             onClick={copy}
             aria-label={copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy code"}
@@ -82,11 +101,18 @@ function CodeBlock({
               {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : ""}
             </span>
           </button>
+          </div>
         )}
       </div>
-      <pre className="overflow-x-auto px-4 pb-3.5 text-[13px] leading-[1.6]">
-        <code className={className}>{children}</code>
-      </pre>
+      {previewing ? (
+        <Suspense fallback={<p className="px-4 pb-3.5 font-sans text-xs text-faint">Opening…</p>}>
+          <HtmlPreview code={code} kind={kind} />
+        </Suspense>
+      ) : (
+        <pre className="overflow-x-auto px-4 pb-3.5 text-[13px] leading-[1.6]">
+          <code className={className}>{children}</code>
+        </pre>
+      )}
     </div>
   );
 }
