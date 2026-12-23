@@ -56,7 +56,7 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Microphone | `askMicrophone()` | `systemPreferences.askForMediaAccess`; the session grants audio (not video) to `BASE` only |
 | Updates | `checkForUpdates()` | `lib/updates.mjs`: electron-updater, generic feed from `CHAT_APP_UPDATE_URL` or `userData/update.json` |
 | Project folders | `pickProjectFolder(id)`, `listProjectFiles(id)`, `readProjectFile(id, rel)`, `openProjectFolder(id)` | `lib/projects.mjs`: project → folder in `userData/projects.json` (only main writes it, only from the open dialog); reads resolve symlinks and stay inside; listings follow `.gitignore` |
-| Agent chats | `startAgent`, `sendToAgent`, `answerApproval`, `abortAgent`, `stopAgent`, `onAgentEvent`, `agentPreflight`, `agentState`, `setAgentNetwork` | `lib/agents-main.mjs` → `lib/agent.mjs`: `pi --mode rpc` per chat in the project folder, `PI_CODING_AGENT_DIR=userData/pi-agent` (models.json from Chat's settings), sessions in `userData/agent-sessions`, only `agent/chat-gate.ts` loaded |
+| Agent chats | `startAgent`, `sendToAgent`, `answerApproval`, `answerQuestion`, `abortAgent`, `stopAgent`, `onAgentEvent`, `agentPreflight`, `agentState`, `setAgentNetwork` | `lib/agents-main.mjs` → `lib/agent.mjs`: `pi --mode rpc` per chat in the project folder, `PI_CODING_AGENT_DIR=userData/pi-agent` (models.json from Chat's settings), sessions in `userData/agent-sessions`, only `agent/chat-gate.ts` loaded |
 | Checkpoints | `agentCheckpoint`, `agentChanges`, `agentUndo`, `openProjectPath` | `lib/git.mjs`: a commit built with a temporary index, one before a run and one after, each under `refs/chat-app/runs/<chat>/` (pruned: 50 runs a chat, 90 days idle); undo copies first (`refs/chat-app/undo/`) and rolls back if it fails; branch, index and stash untouched |
 
 - Sync (desktop only; the website never syncs): chats.db stays what the app reads, Postgres is
@@ -83,6 +83,14 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
   written by `setAgentNetwork`) says so. Anthropic runs on pi's own `anthropic` provider with the key
   in `pi-agent/auth.json` (0600); other providers are a `chat` provider in `pi-agent/models.json`. `lib/agent.mjs` and `lib/git.mjs` don't import
   Electron, so a Node script can drive them directly.
+- Agent questions: chat-gate adds the `ask_user` tool. Questions use pi's `ui.input`, approvals
+  `ui.select`, and `agent.mjs` keeps and answers them apart (`reply` / `answer`), so model text
+  can't become an approval and no answer or approval mode allows anything through a question. A
+  message sent while one is open closes it and is read next; Stop cancels it.
+- While agents run: `powerSaveBlocker` ("prevent-app-suspension") while any run is going and not
+  waiting for a person (`AgentRunner.working()`; check `pmset -g assertions`), and a notification
+  on finish, failure, question or approval when that chat isn't in front (`lib/agent-notices.mjs`;
+  no chat content in it; a click opens the chat). Reloading or crashing a window stops its runs.
 - Permissions are allow-listed for `BASE`: microphone (audio only), notifications, clipboard,
   fullscreen. Everything else is denied.
 - `chat://` belongs to the packaged app only (`protocols` in `electron-builder.yml`); under

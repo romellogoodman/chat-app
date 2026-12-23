@@ -226,6 +226,8 @@ export interface ChatAppDesktop {
   sendToAgent?(chatId: string, message: string): Promise<{ disposition: string }>;
   /** Answers an approval card; null cancels it. */
   answerApproval?(chatId: string, requestId: string, value: AgentAnswer | null): Promise<boolean>;
+  /** Answers the agent's question in the person's words. It allows nothing. */
+  answerQuestion?(chatId: string, requestId: string, text: string): Promise<boolean>;
   /** Stops the current run (the process stays). Resolves to the queued messages pi never read,
    *  oldest first; they're cleared, not sent later. */
   abortAgent?(chatId: string): Promise<string[]>;
@@ -324,6 +326,8 @@ export interface AgentStartOptions {
   allowed?: ("edits" | "bash")[];
   /** Shell commands may reach the network (they run sandboxed without it otherwise). */
   network?: boolean;
+  /** An incognito chat: notifications about it can't open it by address. */
+  private?: boolean;
 }
 
 export interface AgentPreflight {
@@ -395,11 +399,15 @@ export type AgentEvent =
       command?: string;
       options: string[];
     }
-  | { type: "settled"; aborted: boolean; ms: number; tools: number }
+  /** The model asked the person something (chat-gate's ask_user); answered with answerQuestion. */
+  | { type: "question"; requestId: string; toolCallId: string; question: string; options: string[] }
+  /** A notification about this chat was clicked: show it. */
+  | { type: "open" }
+  | { type: "settled"; aborted: boolean; ms: number; tools: number; failed?: boolean; stopped?: boolean }
   | { type: "session"; sessionFile: string; sessionId?: string }
   | { type: "notice"; text: string }
   | { type: "error"; text: string }
-  | { type: "exit"; code: number | null; signal: string | null; stderr?: string };
+  | { type: "exit"; code: number | null; signal: string | null; stderr?: string; busy?: boolean; stopped?: boolean };
 
 export interface ProjectFolderListing {
   folder: string;

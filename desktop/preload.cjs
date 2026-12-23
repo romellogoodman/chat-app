@@ -136,6 +136,7 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   sendToAgent: (chatId, message) => invoke("agent-prompt", String(chatId), String(message)),
   answerApproval: (chatId, requestId, value) =>
     invoke("agent-answer", String(chatId), String(requestId), value == null ? null : String(value)),
+  answerQuestion: (chatId, requestId, text) => invoke("agent-reply", String(chatId), String(requestId), String(text)),
   abortAgent: (chatId) => invoke("agent-abort", String(chatId)),
   stopAgent: (chatId) => invoke("agent-stop", String(chatId)),
   onAgentEvent: (cb) => subscribe("agent-event", cb),

@@ -78,6 +78,8 @@ export type AgentStep =
       allowed?: AgentAllowed;
       /** An approval card is open for it. */
       approval?: { requestId: string };
+      /** ask_user: what the model asked. `requestId` while the person can still answer. */
+      question?: { requestId?: string; question: string; options: string[] };
       startedAt?: number;
       ms?: number;
     }

@@ -13,6 +13,9 @@
 // - stdout is JSONL split on LF only (readline would also split on U+2028/U+2029 inside strings).
 // - A message sent while a run is going is a steer: pi queues it and echoes it as a user message
 //   when the model is about to read it, which the page hears as "steer-read".
+// - The model's questions (chat-gate's ask_user) arrive as pi's `input` requests; approvals are
+//   `select` requests. They are kept and answered apart, so neither can stand in for the other.
+//   A message sent while a question is open closes it: the model reads the message next.
 // - Abort empties pi's queue (returning what was never read), stops the current run and keeps the
 //   process; stop closes stdin, then SIGTERM after a grace period, then SIGKILL.
 import { spawn } from "node:child_process";
@@ -30,6 +33,7 @@ function details(plain, raw) {
 }
 const HOME = os.homedir();
 const GATE_TITLE = "chat-gate:";
+const ASK_TITLE = "chat-ask:";
 const STOP_GRACE_MS = 3000;
 const KILL_AFTER_MS = 6000;
 /** How long Stop waits for pi to hand back its queue before stopping the run anyway. */
@@ -339,6 +343,21 @@ export function toPageEvent(record) {
         }
         return { type: "approval", requestId: record.id, ...request, options: record.options };
       }
+      if (record.method === "input" && typeof record.title === "string" && record.title.startsWith(ASK_TITLE)) {
+        let asked = {};
+        try {
+          asked = JSON.parse(record.title.slice(ASK_TITLE.length)) ?? {};
+        } catch {
+          // shown without a question; the person can still answer or stop
+        }
+        return {
+          type: "question",
+          requestId: record.id,
+          toolCallId: String(asked.toolCallId ?? ""),
+          question: String(asked.question ?? ""),
+          options: Array.isArray(asked.options) ? asked.options.filter((o) => typeof o === "string") : [],
+        };
+      }
       if (record.method === "notify") return { type: "notice", text: String(record.message ?? "") };
       return null;
     }
@@ -354,9 +373,11 @@ export function toPageEvent(record) {
 export class AgentRunner {
   /**
    * @param {{ piPath: string, agentDir: string, sessionDir: string, gateSource?: string,
-   *   env?: Record<string, string>, onEvent: (chatId: string, event: object) => void }} options
+   *   env?: Record<string, string>, onEvent: (chatId: string, event: object) => void,
+   *   onState?: () => void }} options `onState`: working() or waiting() may have changed.
    */
-  constructor({ piPath, agentDir, sessionDir, gateSource, env = {}, onEvent }) {
+  constructor({ piPath, agentDir, sessionDir, gateSource, env = {}, onEvent, onState = () => {} }) {
+    this.onState = onState;
     this.piPath = piPath;
     this.agentDir = agentDir;
     this.sessionDir = sessionDir;
@@ -375,9 +396,14 @@ export class AgentRunner {
     return Boolean(this.agents.get(chatId)?.running);
   }
 
-  /** Chats whose agent is waiting for an approval. */
+  /** Chats whose agent is waiting for an approval or an answer. */
   waiting() {
-    return [...this.agents].filter(([, a]) => a.pendingUi.size > 0).map(([id]) => id);
+    return [...this.agents].filter(([, a]) => a.pendingUi.size > 0 || a.questions.size > 0).map(([id]) => id);
+  }
+
+  /** Whether any agent is at work by itself: in a run, not stopped, and not waiting for a person. */
+  working() {
+    return [...this.agents.values()].some((a) => (a.running || a.prompting) && !a.stopped && !a.pendingUi.size && !a.questions.size);
   }
 
   /**
@@ -440,6 +466,12 @@ export class AgentRunner {
       /** Steers pi hasn't read yet. */
       steers: [],
       pendingUi: new Set(),
+      /** requestIds of the model's questions still open. */
+      questions: new Set(),
+      /** Stop was pressed (or the process is being ended): nothing to announce. */
+      stopped: false,
+      /** The model's last answer was an error. */
+      failed: false,
       nextId: 1,
       waiters: new Map(),
       stderr: "",
@@ -481,18 +513,34 @@ export class AgentRunner {
         return;
       }
       if (record.type === "agent_start" && !agent.running) {
+        agent.failed = false;
         agent.running = true;
         agent.runStart = Date.now();
         agent.tools = 0;
       }
       if (record.type === "tool_execution_start") agent.tools++;
+      if (record.type === "message_end" && record.message?.role === "assistant") agent.failed = record.message.stopReason === "error";
       if (record.type === "extension_ui_request" && record.method === "select") agent.pendingUi.add(record.id);
       let event = toPageEvent(record);
+      if (event?.type === "question") {
+        agent.questions.add(event.requestId);
+        // A message is already on its way, written before this could be seen: it goes first.
+        if (agent.steers.length) {
+          this.dismiss(chatId);
+          event = null;
+        }
+      }
       if (event?.type === "approval" && event.toolCallId) agent.asked.set(event.requestId, event.toolCallId);
       if (event?.type === "tool-end") event = { ...event, allowed: allowedBy(agent, event) };
       if (event?.type === "start") event = { ...event, at: agent.runStart };
       if (event?.type === "settled") {
-        event = { ...event, ms: agent.runStart ? Date.now() - agent.runStart : 0, tools: agent.tools };
+        event = {
+          ...event,
+          ms: agent.runStart ? Date.now() - agent.runStart : 0,
+          tools: agent.tools,
+          failed: agent.failed,
+          stopped: agent.stopped,
+        };
       }
       if (event) emit(event);
       if (record.type === "agent_settled") {
@@ -500,10 +548,12 @@ export class AgentRunner {
         agent.prompting = false;
         agent.steers = [];
         agent.pendingUi.clear();
+        agent.questions.clear();
         this.request(chatId, { type: "get_state" }).then((r) => {
           if (r?.success && r.data?.sessionFile) emit({ type: "session", sessionFile: r.data.sessionFile, sessionId: r.data.sessionId });
         });
       }
+      this.onState();
     });
     child.stdout.on("data", (chunk) => lines.push(chunk));
     child.stdout.on("end", () => lines.end());
@@ -513,11 +563,24 @@ export class AgentRunner {
     child.stdin.on("error", () => {}); // a closed pipe after exit
     child.on("error", (error) => {
       emit({ type: "error", text: details("Chat couldn't start the agent (pi).", error.message) });
+      // It never ran, so no "exit" follows.
+      if (child.pid !== undefined) return;
+      if (this.agents.get(chatId) === agent) this.agents.delete(chatId);
+      for (const resolve of agent.waiters.values()) resolve(null);
+      this.onState();
     });
     child.on("exit", (code, signal) => {
       if (this.agents.get(chatId) === agent) this.agents.delete(chatId);
       for (const resolve of agent.waiters.values()) resolve(null);
-      emit({ type: "exit", code, signal, ...(code && { stderr: agent.stderr.trim().slice(-DETAILS_MAX) }) });
+      emit({
+        type: "exit",
+        code,
+        signal,
+        busy: agent.running || agent.prompting,
+        stopped: agent.stopped,
+        ...(code && { stderr: agent.stderr.trim().slice(-DETAILS_MAX) }),
+      });
+      this.onState();
     });
     return { pid: child.pid };
   }
@@ -554,7 +617,8 @@ export class AgentRunner {
     // It can't go on: the run is over after all.
     agent.running = false;
     agent.steers = [];
-    this.onEvent(chatId, { type: "settled", aborted: false, ms: Date.now() - agent.runStart, tools: agent.tools });
+    this.onEvent(chatId, { type: "settled", aborted: false, ms: Date.now() - agent.runStart, tools: agent.tools, failed: true, stopped: agent.stopped });
+    this.onState();
   }
 
   /** Sends a message: a new prompt when idle, or a steer while a run is going. */
@@ -562,11 +626,13 @@ export class AgentRunner {
     const agent = this.agents.get(chatId);
     if (!agent) throw new Error("This chat's agent isn't running.");
     const steering = agent.running || agent.prompting;
+    agent.stopped = false;
     if (steering) agent.steers.push(message);
     else {
       agent.prompting = true;
       agent.promptEcho = message;
     }
+    this.onState();
     const response = await this.request(chatId, { type: steering ? "steer" : "prompt", message });
     if (!response?.success) {
       if (steering) {
@@ -576,9 +642,12 @@ export class AgentRunner {
         agent.prompting = false;
         agent.promptEcho = null;
       }
+      this.onState();
       if (!response) throw new Error("The agent stopped before it took your message. Send it again to restart it.");
       throw new Error(details("The agent didn't take your message. Send it again.", response.error));
     }
+    // pi has the message queued: close an open question so the model gets to it.
+    if (steering) this.dismiss(chatId);
     return { disposition: response.data?.disposition ?? (steering ? "queued" : "started") };
   }
 
@@ -595,7 +664,29 @@ export class AgentRunner {
         value === "Allow once" ? "once" : value === "Allow in this chat" ? "chat" : value === null ? "cancelled" : "denied",
       );
     }
-    return this.write(chatId, value === null ? { type: "extension_ui_response", id: requestId, cancelled: true } : { type: "extension_ui_response", id: requestId, value });
+    const sent = this.write(chatId, value === null ? { type: "extension_ui_response", id: requestId, cancelled: true } : { type: "extension_ui_response", id: requestId, value });
+    this.onState();
+    return sent;
+  }
+
+  /** The person's own words for an open question. They are only ever the tool's result. */
+  reply(chatId, requestId, text) {
+    return this.closeQuestion(chatId, requestId, { value: JSON.stringify({ answer: text }) });
+  }
+
+  /** Closes every open question because the person sent a message instead. */
+  dismiss(chatId) {
+    for (const id of [...(this.agents.get(chatId)?.questions ?? [])]) {
+      this.closeQuestion(chatId, id, { value: JSON.stringify({ instead: true }) });
+    }
+  }
+
+  closeQuestion(chatId, requestId, response) {
+    const agent = this.agents.get(chatId);
+    if (!agent?.questions.delete(requestId)) return false;
+    const sent = this.write(chatId, { type: "extension_ui_response", id: requestId, ...response });
+    this.onState();
+    return sent;
   }
 
   /**
@@ -606,6 +697,8 @@ export class AgentRunner {
   async abort(chatId) {
     const agent = this.agents.get(chatId);
     if (!agent) return [];
+    agent.stopped = true;
+    this.onState();
     let timer;
     const cleared = await Promise.race([
       this.request(chatId, { type: "clear_queue" }),
@@ -616,6 +709,7 @@ export class AgentRunner {
     agent.steers = [];
     // Questions still open would hold the run: cancel them first.
     for (const id of [...agent.pendingUi]) this.answer(chatId, id, null);
+    for (const id of [...agent.questions]) this.closeQuestion(chatId, id, { cancelled: true });
     this.write(chatId, { type: "abort" });
     return unread;
   }
@@ -624,7 +718,9 @@ export class AgentRunner {
   stop(chatId) {
     const agent = this.agents.get(chatId);
     if (!agent) return Promise.resolve();
+    agent.stopped = true;
     this.agents.delete(chatId);
+    this.onState();
     const { child } = agent;
     if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
     return new Promise((resolve) => {
@@ -636,8 +732,10 @@ export class AgentRunner {
         resolve();
       });
       if (agent.running) {
-        for (const id of agent.pendingUi) this.write(chatId, { type: "extension_ui_response", id, cancelled: true });
-        this.write(chatId, { type: "abort" });
+        // Not this.write: the chat is already off the list.
+        const say = (record) => child.stdin.destroyed || child.stdin.write(JSON.stringify(record) + "\n");
+        for (const id of [...agent.pendingUi, ...agent.questions]) say({ type: "extension_ui_response", id, cancelled: true });
+        say({ type: "abort" });
       }
       child.stdin.end();
     });

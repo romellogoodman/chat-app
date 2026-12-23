@@ -12,6 +12,7 @@ import {
   FolderOpen,
   Globe,
   Hand,
+  MessageCircleQuestion,
   Pencil,
   ShieldAlert,
   SquareTerminal,
@@ -19,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import type { AgentAnswer } from "../../../desktop/bridge";
-import { answerApproval, setAgentNetwork, subscribeRuns, unreadSteers, workingReplyId } from "@/lib/agent";
+import { answerApproval, answerQuestion, setAgentNetwork, subscribeRuns, unreadSteers, workingReplyId } from "@/lib/agent";
 import { CANT_OPEN_FOLDER, cantOpenFile } from "@/lib/messages";
 import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -240,12 +241,17 @@ function EditCard({ step }: { step: Tool }) {
   );
 }
 
+/** How long an approval card is up before Enter can allow it. */
+const ALLOW_AFTER_MS = 600;
+
 /** "Run a shell command?" / "Edit store.ts?" with Allow once, Allow in this chat, Deny. */
 function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
   const ui = use(AgentUIContext);
   const ref = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(false);
+  const shownAt = useRef(Infinity);
   useEffect(() => {
+    shownAt.current = performance.now();
     ref.current?.focus({ preventScroll: true });
   }, []);
   if (!ui || !step.approval) return null;
@@ -280,6 +286,9 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
       onKeyDown={(e) => {
         if (e.key === "Enter" && e.target === e.currentTarget) {
           e.preventDefault();
+          // The card takes the focus as it appears: an Enter meant for something else (the answer
+          // to a question just before, say) must not allow anything.
+          if (e.repeat || performance.now() - shownAt.current < ALLOW_AFTER_MS) return;
           answer("Allow once");
         }
         if (e.key === "Escape") {
@@ -332,7 +341,8 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
         <button
           type="button"
           disabled={sent}
-          onClick={() => answer("Allow once")}
+          // Not the second click of a double click that began on whatever was here before.
+          onClick={(e) => e.detail < 2 && answer("Allow once")}
           className="h-9 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
         >
           Allow once
@@ -340,7 +350,7 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
         <button
           type="button"
           disabled={sent}
-          onClick={() => answer("Allow in this chat")}
+          onClick={(e) => e.detail < 2 && answer("Allow in this chat")}
           className="h-9 rounded-full px-3.5 text-sm shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
         >
           Allow in this chat
@@ -360,7 +370,123 @@ function ApprovalCard({ step, messageId }: { step: Tool; messageId: string }) {
   );
 }
 
+/** The agent's question, with its suggested answers and a box for the person's own. Everything the
+ *  model wrote is plain text under a heading of ours, and nothing here looks like, or is, an
+ *  approval. */
+function QuestionCard({ step, messageId }: { step: Tool; messageId: string }) {
+  const ui = use(AgentUIContext);
+  const [own, setOwn] = useState("");
+  const [sent, setSent] = useState(false);
+  const asked = step.question!;
+  if (!ui) return null;
+  const send = (text: string) => {
+    if (sent || !text.trim()) return;
+    setSent(true);
+    void answerQuestion(ui.chatId, messageId, step.id, asked.requestId!, text.trim());
+  };
+  return (
+    <div
+      role="group"
+      aria-label="Question from the agent"
+      className="rounded-2xl bg-card p-4 shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)]"
+    >
+      <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+        <MessageCircleQuestion className="size-[18px] shrink-0 text-faint" />
+        Question from the agent
+      </div>
+      <p className="mt-2 max-h-56 overflow-y-auto text-[15px] break-words whitespace-pre-wrap">{asked.question}</p>
+      {asked.options.length > 0 && (
+        <div className="mt-3 flex flex-col items-start gap-1.5">
+          {asked.options.map((option) => (
+            <button
+              key={option}
+              type="button"
+              disabled={sent}
+              onClick={(e) => e.detail < 2 && send(option)}
+              className="max-w-full rounded-2xl px-3.5 py-1.5 text-left text-sm break-words shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="mt-3 flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(own);
+        }}
+      >
+        <textarea
+          rows={1}
+          value={own}
+          maxLength={20_000}
+          aria-label="Your answer"
+          placeholder={asked.options.length ? "Or answer in your own words" : "Your answer"}
+          onChange={(e) => setOwn(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            if (!e.repeat) send(own);
+          }}
+          className="field-sizing-content max-h-40 min-h-9 min-w-0 flex-1 resize-none rounded-lg bg-well px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        />
+        <button
+          type="submit"
+          disabled={sent || !own.trim()}
+          className="h-9 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+        >
+          Send
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/** What was asked and what came back. */
+function AskedCard({ step }: { step: Tool }) {
+  const question = step.question?.question ?? str(step.args?.question);
+  const output = step.output ?? "";
+  const answered = output.startsWith(ANSWERED) ? output.slice(ANSWERED.length) : null;
+  const outcome =
+    answered !== null
+      ? null
+      : step.status === "running" || step.status === "pending"
+        ? step.question
+          ? "Sending your answer…"
+          : "Writing a question…"
+        : step.status === "interrupted"
+          ? "Not answered: the run was interrupted."
+          : output.includes("sent you a message")
+            ? "You sent a message instead."
+            : "Not answered.";
+  return (
+    <div className={cn(card, "px-3 py-2")}>
+      <div className="flex items-start gap-2.5">
+        <MessageCircleQuestion className="mt-0.5 size-4 shrink-0 text-faint" />
+        <div className="min-w-0 flex-1">
+          {question && <p className="max-h-40 overflow-y-auto break-words whitespace-pre-wrap text-muted-foreground">{question}</p>}
+          <p className={cn("mt-1 break-words whitespace-pre-wrap", outcome !== null && "text-faint")}>
+            {outcome ?? (
+              <>
+                <span className="text-faint">You answered: </span>
+                {answered}
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+/** How the tool words an answer (desktop/agent/chat-gate.ts). */
+const ANSWERED = "The person answered: ";
+
 function ToolStep({ step, messageId }: { step: Tool; messageId: string }) {
+  if (step.name === "ask_user") {
+    const open = step.question?.requestId && step.status === "running";
+    return open ? <QuestionCard step={step} messageId={messageId} /> : <AskedCard step={step} />;
+  }
   if (step.approval) return <ApprovalCard step={step} messageId={messageId} />;
   if (step.name === "bash") return <BashCard step={step} />;
   if (step.name === "edit" || step.name === "write") return <EditCard step={step} />;
