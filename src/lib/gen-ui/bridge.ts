@@ -8,6 +8,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { createAgent, type AgentComponent, type ObservedChange } from "@ui-sdk/react/agent";
 import { elementOf } from "@ui-sdk/react/observe";
+import { sendable } from "../compact";
 import type { ChatMessage } from "../attachments";
 import { getState } from "../store";
 import { pageToolText } from "./parts";
@@ -81,7 +82,7 @@ export function withWidgetChanges(history: ChatMessage[], messages: Message[]) {
   const ids = new Set(messages.map((m) => m.id));
   const mine = noted.filter((n) => ids.has(n.messageId) && n.previous !== n.value);
   for (let i = noted.length - 1; i >= 0; i--) if (ids.has(noted[i].messageId)) noted.splice(i, 1);
-  const sent = messages.filter((m) => !m.error || m.content);
+  const sent = sendable(messages);
   const newest = sent.at(-1);
   if (mine.length && newest?.role === "user") saidWith.set(newest.id, [...(saidWith.get(newest.id) ?? []), ...mine]);
   return history.map((entry, i) => {
