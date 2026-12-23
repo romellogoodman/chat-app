@@ -242,6 +242,25 @@ describe("the agent's questions", () => {
     expect(tool(replies(id)[0], "t1")).toMatchObject({ status: "done", output: "The person answered: b", question: { question: "Which?" } });
   });
 
+  it("gives way to a message, and the run goes on", async () => {
+    const id = await asking();
+    const messages = () => store.getState().chats.find((c) => c.id === id)!.messages;
+    expect(agent.openCard(messages())).toEqual({ kind: "question", messageId: replies(id)[0].id });
+    await agent.sendToAgent(id, "never mind, do this");
+    // Still found with the message waiting below it.
+    expect(agent.openCard(messages())?.kind).toBe("question");
+    send(id, { type: "tool-end", id: "t1", name: "ask_user", result: { text: "They sent you a message instead" }, isError: false, allowed: "not-gated" });
+    expect(agent.openCard(messages())).toBeUndefined();
+    expect(store.getState().agentStatus[id]).toBe("running");
+  });
+
+  it("an approval is told apart: a message doesn't get past it", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "go");
+    send(id, { type: "start", at: Date.now() }, { type: "tool-start", id: "t2", name: "bash", args: {} }, { type: "approval", requestId: "a1", toolCallId: "t2", tool: "bash", options: [] } as unknown as AgentEvent);
+    expect(agent.openCard(store.getState().chats.find((c) => c.id === id)!.messages)?.kind).toBe("approval");
+  });
+
   it("closes an open question when pi ends", async () => {
     const id = await asking();
     send(id, { type: "exit", code: 1, signal: null });

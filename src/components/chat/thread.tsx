@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
-import { workingReplyId } from "@/lib/agent";
+import { openCard, workingReplyId } from "@/lib/agent";
 import { clearJump, useJump } from "@/lib/jump";
 import { takeSentByItself } from "@/lib/queue-run";
 import type { Chat, Message } from "@/lib/types";
@@ -45,11 +45,6 @@ function SummaryLine({ text }: { text: string }) {
 
 /** A reply nothing has arrived for yet: it was asked for just now. */
 const justAsked = (m?: Message) => m?.role === "assistant" && !m.content && !m.reasoning && !m.steps?.length;
-
-/** The reply an agent is waiting on the person's answer in, if one is near the end. */
-function askingIn(messages: Message[]) {
-  return messages.slice(-4).find((m) => m.steps?.some((s) => s.type === "tool" && s.approval))?.id;
-}
 
 /**
  * The scrolling message list. Mount it with `key={chat.id}` so each chat opens at its newest
@@ -104,7 +99,7 @@ export function Thread({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the rest is read when the last message changes
   }, [lastId]);
 
-  const asking = streaming ? askingIn(messages) : undefined;
+  const asking = streaming ? openCard(messages)?.messageId : undefined;
   useEffect(() => {
     if (asking) reveal(asking);
   }, [asking, reveal]);

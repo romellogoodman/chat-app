@@ -336,6 +336,8 @@ function applyToMessage(
       const i = toolAt(event.id);
       const before = i === -1 ? undefined : (steps[i] as Extract<AgentStep, { type: "tool" }>);
       const started = before?.startedAt;
+      // A question can close without an answer here (a message was sent instead): work goes on.
+      if (before?.question?.requestId) after.push(() => actions.setAgentStatus(chatId, "running"));
       setTool(
         event.id,
         {
@@ -542,6 +544,21 @@ export async function answerApproval(chatId: string, messageId: string, toolCall
   }));
   actions.setAgentStatus(chatId, "running");
   await desktop()?.answerApproval?.(chatId, requestId, value);
+}
+
+/** What the agent has open for the person, if anything: an approval has to be answered (or the run
+ *  stopped); a message sent instead closes a question. */
+export function openCard(messages: Message[]): { kind: "approval" | "question"; messageId: string } | undefined {
+  let question: string | undefined;
+  // Near the end: messages sent meanwhile wait below the reply that's asking.
+  for (const m of messages.slice(-8)) {
+    for (const s of m.steps ?? []) {
+      if (s.type !== "tool") continue;
+      if (s.approval) return { kind: "approval", messageId: m.id };
+      if (s.question?.requestId && s.status === "running") question = m.id;
+    }
+  }
+  return question ? { kind: "question", messageId: question } : undefined;
 }
 
 /** The person's answer to the agent's question. It goes back as the tool's result, nothing else. */

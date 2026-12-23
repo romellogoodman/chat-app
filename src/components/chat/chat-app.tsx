@@ -65,7 +65,7 @@ import { ReviewPane, UndoDialog } from "./review-pane";
 import { NoticeBars, Notes } from "./notices";
 import { QueueList } from "./queue-list";
 import { closeBlock, TextPanel, useOpenBlock } from "./text-panel";
-import { agentsAvailable, listenForAgents, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun, subscribeRuns, workingReplyId } from "@/lib/agent";
+import { agentsAvailable, listenForAgents, openCard, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun, subscribeRuns, workingReplyId } from "@/lib/agent";
 import { SettingsPanel, isSection, type SectionId } from "./settings/panel";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
@@ -563,6 +563,9 @@ export function ChatApp() {
     respond(id!);
   };
 
+  /** An approval is open: only its buttons (or Stop) go on. A question gives way to a message. */
+  const mustAnswer = () => agentState === "waiting" && openCard(chat?.messages ?? [])?.kind === "approval";
+
   /** Sends the draft; or `words` (quick entry's), leaving the draft as it is. */
   const send = (words?: string) => {
     const text = (words ?? getDraft(key)).trim();
@@ -581,7 +584,7 @@ export function ChatApp() {
     };
     if (isAgent) {
       if (!text) return false;
-      if (agentState === "waiting") return refused(ANSWER_FIRST);
+      if (mustAnswer()) return refused(ANSWER_FIRST);
       sent();
       if (chat && queue.mustWait(chat.id)) queue.add(chat.id, { text });
       else submit(text);
@@ -636,7 +639,7 @@ export function ChatApp() {
   };
   const sendWaitingNow = (itemId: string) => {
     if (!chat) return;
-    if (agentState === "waiting") return setSendError(ANSWER_FIRST);
+    if (mustAnswer()) return setSendError(ANSWER_FIRST);
     if (!chat.agent && needsModel(settings) && !settings.model) return setSendError(NO_MODEL);
     setSendError(null);
     if (queue.sendNow(chat.id, itemId) === "abort") abortRef.current?.abort();
