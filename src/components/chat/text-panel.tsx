@@ -2,16 +2,27 @@
 // The side panel for long text: a code block over LONG_BLOCK_LINES shows in the chat as a chip
 // (BlockChip, drawn by markdown.tsx) and opens here, beside the thread, in a plain editor. What is
 // changed here is saved into the reply itself, so it is what the model reads on the next turn.
-import { use, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Copy, FileCode, X } from "lucide-react";
 import { WidgetHostContext } from "@/components/gen-ui/context";
+import type { PreviewKind } from "@/lib/html-frame";
 import { codeFences } from "@/lib/markdown-blocks";
 import { actions } from "@/lib/store";
 import type { Message } from "@/lib/types";
 import { cn, copyText } from "@/lib/utils";
 
-/** Which block is open: the reply it is in and how its text starts (blocks have no ids). */
-type Open = { messageId: string; key: string } | null;
+// The frame's code is fetched the first time someone presses Preview.
+const HtmlPreview = lazy(() => import("./html-preview"));
+
+/** Which blocks can be previewed. */
+export function previewKind(lang?: string): PreviewKind | null {
+  const l = lang?.toLowerCase();
+  return l === "html" || l === "svg" ? l : null;
+}
+
+/** Which block is open: the reply it is in and how its text starts (blocks have no ids), and
+ *  whether it shows as a page. Kept here, so saving an edit (which can remount the panel) keeps it. */
+type Open = { messageId: string; key: string; preview?: boolean } | null;
 let open: Open = null;
 const listeners = new Set<() => void>();
 function setOpen(next: Open) {
@@ -134,7 +145,7 @@ export function TextPanel({
       messages: c.messages.map((m) => (m.id === message.id ? withBlock(m, index, body) : m)),
     }));
     // The chip finds its panel by how the text starts.
-    if (open?.messageId === message.id) setOpen({ messageId: message.id, key: keyOf(body) });
+    if (open?.messageId === message.id) setOpen({ ...open, key: keyOf(body) });
   };
   const saveRef = useRef(save);
   useEffect(() => {
@@ -153,7 +164,15 @@ export function TextPanel({
     return () => clearTimeout(t);
   }, [copied]);
 
+  const shown = useOpenBlock()?.preview;
   if (!fence) return null;
+  // Nothing runs while the reply is still being written.
+  const kind = streaming ? null : previewKind(fence.lang);
+  const previewing = kind !== null && Boolean(shown);
+  const show = (preview: boolean) => {
+    if (open) setOpen({ ...open, preview });
+    save();
+  };
   const lines = lineCount(text);
   const iconButton =
     "flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
@@ -166,6 +185,21 @@ export function TextPanel({
           {lines} {lines === 1 ? "line" : "lines"}
         </span>
         <span className="flex-1" />
+        {kind && (
+          <div role="group" aria-label="View" className="flex rounded-lg bg-foreground/6 p-0.5 text-xs">
+            {[false, true].map((preview) => (
+              <button
+                key={String(preview)}
+                type="button"
+                aria-pressed={previewing === preview}
+                onClick={() => show(preview)}
+                className="h-[26px] rounded-md px-2.5 text-faint outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-[0_0_0_1px_var(--raise-line)]"
+              >
+                {preview ? "Preview" : "Code"}
+              </button>
+            ))}
+          </div>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -181,19 +215,27 @@ export function TextPanel({
           <X className="size-4" />
         </button>
       </div>
-      <textarea
-        ref={area}
-        aria-label={`${nameOf(fence.lang)}, ${editable ? "editable" : "read only"}`}
-        value={text}
-        readOnly={!editable}
-        onChange={(e) => {
-          pending.current = e.target.value;
-          setDraft(e.target.value);
-        }}
-        spellCheck={false}
-        wrap="off"
-        className="mx-3.5 min-h-0 flex-1 resize-none overflow-auto rounded-xl bg-background p-4 font-mono text-[13px] leading-[1.6] shadow-[0_0_0_1px_var(--raise-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-      />
+      {previewing ? (
+        <div className="mx-3.5 min-h-0 flex-1 overflow-hidden rounded-xl bg-background shadow-[0_0_0_1px_var(--raise-line)]">
+          <Suspense fallback={<p className="p-4 text-xs text-faint">Opening…</p>}>
+            <HtmlPreview code={text} kind={kind} fill />
+          </Suspense>
+        </div>
+      ) : (
+        <textarea
+          ref={area}
+          aria-label={`${nameOf(fence.lang)}, ${editable ? "editable" : "read only"}`}
+          value={text}
+          readOnly={!editable}
+          onChange={(e) => {
+            pending.current = e.target.value;
+            setDraft(e.target.value);
+          }}
+          spellCheck={false}
+          wrap="off"
+          className="mx-3.5 min-h-0 flex-1 resize-none overflow-auto rounded-xl bg-background p-4 font-mono text-[13px] leading-[1.6] shadow-[0_0_0_1px_var(--raise-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        />
+      )}
       <p className="shrink-0 px-4 py-3 text-xs text-faint">
         {editable
           ? "Changes are saved into the reply, so the model sees your version from here on."
