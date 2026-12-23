@@ -14,7 +14,9 @@ import { CANT_OPEN_FOLDER, NO_MODEL } from "@/lib/messages";
 import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
 import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
 import { isLocalAddress } from "@/lib/notices";
-import { actions, getState, uid, useChatList, useStore } from "@/lib/store";
+import { actions, flushSave, getState, uid, useChatList, useStore } from "@/lib/store";
+import { getQueue, removeWaiting, release, type Waiting } from "@/lib/queue";
+import { queueRunner, runFailed } from "@/lib/queue-run";
 import {
   inferProvider,
   needsModel,
@@ -61,8 +63,9 @@ import { ChatAgentSwitch, FolderChip, ModeMenu, PreflightLine, usePreflight } fr
 import { ProjectHome } from "./project-home";
 import { ReviewPane, UndoDialog } from "./review-pane";
 import { NoticeBars, Notes } from "./notices";
+import { QueueList } from "./queue-list";
 import { closeBlock, TextPanel, useOpenBlock } from "./text-panel";
-import { agentsAvailable, listenForAgents, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun } from "@/lib/agent";
+import { agentsAvailable, listenForAgents, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun, subscribeRuns, workingReplyId } from "@/lib/agent";
 import { SettingsPanel, isSection, type SectionId } from "./settings/panel";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
@@ -75,6 +78,8 @@ const crumb =
   "no-drag flex items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
 const headerButton =
   "no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
+
+const ANSWER_FIRST = "Answer the card above first, or press Stop.";
 
 const onPhone = () => window.matchMedia("(max-width: 768px)").matches;
 
@@ -279,6 +284,51 @@ export function ChatApp() {
     window.chatAppDesktop?.setBusy?.(runningId !== null);
   }, [runningId]);
 
+  // Waiting messages (src/lib/queue-run.ts): the runner says when one goes, this page how.
+  const respondRef = useRef<(chatId: string) => Promise<void>>(null);
+  const [queue] = useState(() =>
+    queueRunner({
+      kind: (id) => {
+        const c = getState().chats.find((c) => c.id === id);
+        if (!c) return null;
+        if (!c.agent) return "plain";
+        return agentsAvailable() && getState().projects.some((p) => p.id === c.projectId) ? "agent" : null;
+      },
+      working: (id) => workingReplyId(id) !== undefined,
+      deliver: (id, item: Waiting) => {
+        const c = getState().chats.find((c) => c.id === id);
+        if (!c) return;
+        if (c.agent) return void sendToAgent(id, item.text);
+        const now = Date.now();
+        const message: Message = {
+          id: uid(),
+          role: "user",
+          content: item.text,
+          ...(item.attachments && { attachments: item.attachments }),
+          createdAt: now,
+        };
+        actions.upsertChat({ ...c, messages: [...c.messages, message], updatedAt: now });
+        void respondRef.current?.(id);
+        // It has left its queue: don't leave it waiting on the save's pause too.
+        flushSave();
+      },
+    }),
+  );
+
+  // An agent run that ended: its chat's next message goes, or the queue pauses.
+  useEffect(() => {
+    const isWorking = (c: Chat) => workingReplyId(c.id) !== undefined;
+    const working = new Set(getState().chats.filter((c) => c.agent && isWorking(c)).map((c) => c.id));
+    return subscribeRuns(() => {
+      for (const c of getState().chats) {
+        if (!c.agent) continue;
+        if (isWorking(c)) working.add(c.id);
+        // A tick later: agent.ts is still ending the run, and the next one waits on what it does.
+        else if (working.delete(c.id)) queueMicrotask(() => queue.runEnded(c.id, !runFailed(c.messages)));
+      }
+    });
+  }, [queue]);
+
   /** Streams an assistant reply onto the end of `chatId`'s messages, or (retrying) a new version
    *  of the reply `again`, which is the last of them. */
   const respond = useCallback(async (chatId: string, again?: Message) => {
@@ -345,6 +395,8 @@ export function ChatApp() {
     };
 
     let stopped = false;
+    let failed = false;
+    queue.replyStarted(chatId);
     const controller = new AbortController();
     abortRef.current = controller;
     setRunningId(chatId);
@@ -423,7 +475,10 @@ export function ChatApp() {
       flush();
       finishThinking();
       if ((e as Error).name === "AbortError") stopped = true;
-      else edit((m) => ({ ...m, error: (e as Error).message }));
+      else {
+        failed = true;
+        edit((m) => ({ ...m, error: (e as Error).message }));
+      }
     } finally {
       abortRef.current = null;
       setRunningId(null);
@@ -440,8 +495,13 @@ export function ChatApp() {
         noteFinished();
         actions.noteReply(chatId);
       }
+      // Last: this may start the next reply.
+      queue.replyEnded(chatId, !failed && !controller.signal.aborted);
     }
-  }, [noteFinished]);
+  }, [noteFinished, queue]);
+  useEffect(() => {
+    respondRef.current = respond;
+  }, [respond]);
 
   /** Adds a user message to the open chat (or a new one) and asks for a reply. */
   const submit = (text: string, attachments: Message["attachments"] = []) => {
@@ -454,6 +514,8 @@ export function ChatApp() {
       createdAt: now,
     };
     let id = activeId;
+    // The person sending is what un-pauses waiting messages.
+    if (chat) release(chat.id);
     const agentChat = chat ? Boolean(chat.agent) : isAgent && Boolean(project);
     if (agentChat) {
       // Agent chats add their own messages (the user's, then the run).
@@ -490,9 +552,11 @@ export function ChatApp() {
       id = created.id;
       setActiveId(id);
     } else {
+      // From the store: the rendered copy can be a frame behind a reply that just ended.
+      const current = getState().chats.find((c) => c.id === chat.id) ?? chat;
       actions.upsertChat({
-        ...chat,
-        messages: [...chat.messages, message],
+        ...current,
+        messages: [...current.messages, message],
         updatedAt: now,
       });
     }
@@ -517,18 +581,72 @@ export function ChatApp() {
     };
     if (isAgent) {
       if (!text) return false;
-      if (agentState === "waiting") return refused("Answer the card above first, or press Stop.");
+      if (agentState === "waiting") return refused(ANSWER_FIRST);
       sent();
-      submit(text);
+      if (chat && queue.mustWait(chat.id)) queue.add(chat.id, { text });
+      else submit(text);
       return true;
     }
     if (!text && !attachments.length) return false;
-    if (runningId) return refused(null);
     if (needsModel(settings) && !settings.model) return refused(NO_MODEL);
+    if (chat && queue.mustWait(chat.id)) {
+      sent();
+      queue.add(chat.id, { text, attachments });
+      return true;
+    }
+    if (queue.running) {
+      // Quick entry's words wait in a chat of their own; typed ones stay in the box.
+      if (words === undefined) return refused(null);
+      const now = Date.now();
+      const created: Chat = { id: uid(), title: titleFrom(text), messages: [], createdAt: now, updatedAt: now };
+      actions.upsertChat(created);
+      setActiveId(created.id);
+      setSendError(null);
+      queue.add(created.id, { text });
+      return true;
+    }
     sent();
     submit(text, attachments);
     return true;
   };
+
+  /** Option+Enter and "Send when done": to an agent at work, after its run rather than into it. */
+  const sendLater = () => {
+    const text = getDraft(key).trim();
+    if (!chat || !text || workingReplyId(chat.id) === undefined) return void send();
+    setSendError(null);
+    clearDraft(key);
+    attach.clear();
+    queue.add(chat.id, { text });
+  };
+
+  // The waiting list's buttons. The same functions across renders, so a streamed token doesn't
+  // redraw the list.
+  const editWaiting = (itemId: string) => {
+    const item = chat && getQueue(chat.id).items.find((i) => i.id === itemId);
+    if (!item) return;
+    const added = item.attachments ?? [];
+    if (added.length && files.length + added.length > MAX_ATTACHMENTS)
+      return attach.setError(`A message takes ${MAX_ATTACHMENTS} files. Remove some from the box, then press Edit again.`);
+    removeWaiting(chat.id, itemId);
+    if (item.text) insertIntoDraft(key, item.text);
+    if (added.length) setDraftFiles(key, [...getDraftFiles(key), ...added]);
+    attach.setError(item.lost?.length ? `Attach ${item.lost.join(", ")} again.` : null);
+    document.querySelector<HTMLTextAreaElement>("main textarea[name=message]")?.focus();
+  };
+  const sendWaitingNow = (itemId: string) => {
+    if (!chat) return;
+    if (agentState === "waiting") return setSendError(ANSWER_FIRST);
+    if (!chat.agent && needsModel(settings) && !settings.model) return setSendError(NO_MODEL);
+    setSendError(null);
+    if (queue.sendNow(chat.id, itemId) === "abort") abortRef.current?.abort();
+  };
+  const queueRef = useRef({ edit: editWaiting, sendNow: sendWaitingNow });
+  useEffect(() => {
+    queueRef.current = { edit: editWaiting, sendNow: sendWaitingNow };
+  });
+  const onEditWaiting = useCallback((id: string) => queueRef.current.edit(id), []);
+  const onSendWaiting = useCallback((id: string) => queueRef.current.sendNow(id), []);
 
   // What widgets in a reply can do: send a pick as the next message (the draft stays as it is)
   // and save their own state on their message.
@@ -540,7 +658,7 @@ export function ChatApp() {
     () => ({
       canSend: runningId === null,
       send: (text) => {
-        if (runningId === null) submitRef.current(text);
+        if (!queue.running) submitRef.current(text);
       },
       setWidgetState: (messageId, key, value) =>
         actions.updateChat(activeId ?? "", (c) => ({
@@ -550,7 +668,7 @@ export function ChatApp() {
           ),
         })),
     }),
-    [runningId, activeId],
+    [runningId, activeId, queue],
   );
 
   // Whether the next change of address adds a history entry (see newChat below).
@@ -558,28 +676,23 @@ export function ChatApp() {
 
   // Stable across streamed tokens (it reads the chat from the store), so MessageView's memo holds.
   const chatId = chat?.id;
-  const running = runningId !== null;
   const retry = useCallback(() => {
     const current = getState().chats.find((c) => c.id === chatId);
-    if (!current || running) return;
+    if (!current || queue.running) return;
     const last = current.messages.at(-1);
     if (last?.role !== "assistant") return;
     // The open long block belongs to the version on screen: put it away (and save it) first.
     flushSync(closeBlock);
     setSendProblem(null);
     respond(current.id, getState().chats.find((c) => c.id === current.id)?.messages.at(-1));
-  }, [chatId, running, respond]);
+  }, [chatId, respond, queue]);
 
   // Edit, branch and versions (plain chats). The same object while a reply streams, so no
   // message redraws for it; each one reads the chat from the store when it's used.
-  const runningRef = useRef(runningId);
-  useEffect(() => {
-    runningRef.current = runningId;
-  }, [runningId]);
   const isPrivate = Boolean(chat?.private);
   const messageActions = useMemo<MessageActions>(() => {
     const here = () => getState().chats.find((c) => c.id === chatId);
-    const busy = () => runningRef.current === chatId;
+    const busy = () => queue.running === chatId;
     const titles = () => getState().chats.map((c) => c.title);
     const open = (id: string) => {
       navRef.current = "push";
@@ -591,7 +704,7 @@ export function ChatApp() {
         const current = here();
         const { settings } = getState();
         if (!current) return null;
-        if (runningRef.current) return "Wait for the reply to finish, then save.";
+        if (queue.running) return "Wait for the reply to finish, then save.";
         if (needsModel(settings) && !settings.model) return NO_MODEL;
         const made = editMessage(current, messageId, text, { now: Date.now(), uid, titles: titles() });
         if (!made) return null;
@@ -614,9 +727,20 @@ export function ChatApp() {
         actions.updateChat(chatId ?? "", (c) => selectChatVersion(c, messageId, index));
       },
     };
-  }, [chatId, isPrivate, respond]);
+  }, [chatId, isPrivate, respond, queue]);
 
-  const stop = () => abortRef.current?.abort();
+  const stop = () => {
+    if (queue.running) queue.stopping(queue.running);
+    abortRef.current?.abort();
+  };
+  // Stopping an agent hands back what it never read: that goes in its chat's box, whichever chat
+  // is on screen by then.
+  const stopAgent = (id: string) => {
+    queue.stopping(id);
+    void stopAgentRun(id).then((unread) => {
+      if (unread.length && getState().chats.some((c) => c.id === id)) insertIntoDraft(id, unread.join("\n\n"));
+    });
+  };
   // Leaving an incognito chat forgets it, and stops its reply if one is still coming.
   useEffect(() => {
     const { chats: all } = getState();
@@ -913,13 +1037,24 @@ export function ChatApp() {
   // The app's own controls stay out of the agent bridge's sight (src/lib/gen-ui/bridge.ts).
   const composer = (
     <div className="contents" data-agent-hidden>
+      {chat && (
+        <QueueList
+          key={chat.id}
+          chatId={chat.id}
+          agent={Boolean(chat.agent)}
+          busy={agentState || runningId === chat.id ? "here" : runningId !== null && !chat.agent ? "elsewhere" : null}
+          onEdit={onEditWaiting}
+          onSendNow={onSendWaiting}
+        />
+      )}
       <DraftComposer
         draftKey={key}
         onType={sendError ? () => setSendError(null) : undefined}
         onSend={() => send()}
-        onStop={() => (chat?.agent ? stopAgentRun(chat.id) : stop())}
+        onStop={() => (chat?.agent ? stopAgent(chat.id) : stop())}
         status={status}
-        steer={isAgent}
+        whileRunning={isAgent ? "steer" : chat ? "queue" : undefined}
+        onLater={isAgent && chat ? sendLater : undefined}
         trailing={
           // Agent chats keep their own context (pi compacts it); a new chat without a project has
           // nothing to measure yet.
