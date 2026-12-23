@@ -134,6 +134,9 @@ export async function openIndexedDbStorage(): Promise<ChatStorage | null> {
           pictures.put({ hash: p.hash, mime: p.mime, blob, changedAt: now } satisfies PictureRow);
         };
       }
+      // Ask for the commit now rather than when the requests report back: a page that's closing
+      // or reloading isn't there to hear them. (Pictures are still looked up, so not with those.)
+      if (!split.pictures.length) tx.commit?.();
       await ok;
       // The chats as this page holds them (data URLs), so the other tab needn't read them back.
       try {

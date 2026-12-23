@@ -4,6 +4,7 @@ import { ArrowUp, Square } from "lucide-react";
 import { insertIntoDraft, setDraft, useDraft } from "@/lib/drafts";
 import type { Dictation } from "@/lib/transcribe";
 import { cn } from "@/lib/utils";
+import { controlButton } from "./control";
 import { DictateControls, useVoice } from "./voice";
 
 /**
@@ -63,7 +64,8 @@ export function Composer({
   onNotice,
   controls,
   trailing,
-  steer,
+  whileRunning,
+  onLater,
   onPaste,
 }: {
   /** Which draft the box holds, so dictated words go to the one they were spoken into. */
@@ -89,9 +91,11 @@ export function Composer({
   controls?: React.ReactNode;
   /** The bottom row's right side, before Dictate (the context meter). */
   trailing?: React.ReactNode;
-  /** Agent chats: words typed while it runs are sent (to steer it); Stop shows when the box is
-   *  empty. */
-  steer?: boolean;
+  /** What Send does with words typed while a reply runs: steer the agent, or queue them. Missing,
+   *  the words stay in the box and the button is Stop. */
+  whileRunning?: "steer" | "queue";
+  /** Agent chats: send once the run is over (Option+Enter, and a button while it works). */
+  onLater?: () => void;
   onPaste?: React.ClipboardEventHandler<HTMLTextAreaElement>;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -141,6 +145,9 @@ export function Composer({
     (value.trim().length > 0 || !!hasAttachments) && !disabled && !live;
   // While recording, the round button stops the recording (the words stay in the box).
   const recording = voice.state === "recording";
+  // Words typed while a reply runs can go: Send stays Send, and Stop sits beside it.
+  const sends = running && !!whileRunning && canSend;
+  const stops = running && !sends;
   return (
     <form
       data-status={status}
@@ -148,7 +155,7 @@ export function Composer({
       onSubmit={(e) => {
         e.preventDefault();
         if (recording) voice.finish();
-        else if (running && !(steer && canSend)) onStop();
+        else if (stops) onStop();
         else if (canSend) onSend();
       }}
       className="rounded-[24px] bg-card pt-3.5 pr-3 pb-2.5 pl-[18px] text-card-foreground shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)] transition-shadow focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent),0_4px_20px_var(--lift)]"
@@ -175,8 +182,10 @@ export function Composer({
           )
             return;
           e.preventDefault();
+          if (e.repeat || !canSend) return;
+          if (e.altKey && onLater) onLater();
           // Enter sends but never stops; one path through the form's submit for both.
-          if ((!running || steer) && canSend) e.currentTarget.form?.requestSubmit();
+          else if (!running || whileRunning) e.currentTarget.form?.requestSubmit();
         }}
         className={cn(
           "block max-h-60 min-h-11 w-full resize-none bg-transparent pr-1.5 text-base leading-6 outline-none [field-sizing:content] placeholder:text-faint",
@@ -186,18 +195,38 @@ export function Composer({
       <div className="mt-1 -ml-[9px] flex items-center gap-0.5 text-sm text-muted-foreground">
         <div className="flex min-w-0 items-center gap-0.5">{controls}</div>
         <span className="flex-1" />
-        {trailing}
+        {/* On a narrow screen the extra Stop button takes this one's place. */}
+        <span className={cn("flex items-center", sends && "max-sm:hidden")}>{trailing}</span>
         <DictateControls voice={voice} dictation={dictation} />
+        {sends && !recording && (
+          <>
+            <button type="button" onClick={onStop} aria-label="Stop" title="Stop" className={controlButton}>
+              <Square className="size-3! fill-current" />
+            </button>
+            {onLater && (
+              <button type="button" onClick={onLater} title="Send when the agent finishes (⌥↩)" className={controlButton}>
+                Send when done
+              </button>
+            )}
+          </>
+        )}
         <button
           type="submit"
-          aria-label={recording ? "Stop recording" : running && !(steer && canSend) ? "Stop" : "Send"}
+          aria-label={recording ? "Stop recording" : stops ? "Stop" : "Send"}
+          title={
+            !sends || recording
+              ? undefined
+              : whileRunning === "steer"
+                ? "Send to the agent now (↩). ⌥↩ sends when it finishes."
+                : "Send after this reply (↩)"
+          }
           disabled={!recording && !running && !canSend}
           className={cn(
             "ml-1.5 flex size-[34px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
             !recording && !running && !canSend && "opacity-25",
           )}
         >
-          {recording || (running && !(steer && canSend)) ? (
+          {recording || stops ? (
             <Square className="size-3 fill-current" />
           ) : (
             <ArrowUp className="size-4" />

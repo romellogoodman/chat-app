@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import type {} from "../../desktop/bridge";
 import { clearDraft, deleteDraft, forgetDraft, projectDraft, pruneDrafts, restoreDraft, setPrivateDraftCheck } from "./drafts";
 import { setStanding } from "./notices";
+import { deleteQueue, forgetQueue, pruneQueues, restoreQueue, setPrivateQueueCheck } from "./queue";
 import { PROMPT_PRESETS } from "./prompts";
 import { openStorage, type ChatStorage } from "./storage";
 import { isEmpty, noChanges, type Changes } from "./storage/types";
@@ -32,7 +33,9 @@ let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded
 const listeners = new Set<() => void>();
 let viewing: string | null = null;
 const SERVER_STATE: State = state;
-setPrivateDraftCheck((id) => state.chats.some((c) => c.id === id && c.private));
+const isIncognito = (id: string) => state.chats.some((c) => c.id === id && c.private);
+setPrivateDraftCheck(isIncognito);
+setPrivateQueueCheck(isIncognito);
 
 function load() {
   if (state.loaded || typeof window === "undefined") return;
@@ -44,6 +47,12 @@ function load() {
   state = { ...state, settings, loaded: true };
   if (keychain()) void loadKeys();
   void openChats();
+  // A save still waiting out its pause goes when the page hides or closes.
+  window.addEventListener?.("pagehide", flushSave);
+  if (typeof document !== "undefined")
+    document.addEventListener?.("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushSave();
+    });
 }
 
 // ── Chats and projects in the database ─────────────────────────────────────────────────────────
@@ -73,6 +82,7 @@ async function openChats() {
     storage.subscribe?.(applyRemote);
     // Only after a good read: with no chats to go by, every draft would look left behind.
     pruneDrafts((key) => chats.has(key) || [...projects.keys()].some((id) => projectDraft(id) === key));
+    pruneQueues((id) => chats.has(id));
   } catch (e) {
     console.warn("Couldn't read the chats", e);
     setStanding("storage", true);
@@ -159,6 +169,7 @@ function applyRemote(c: Changes) {
     savedChatById.delete(id);
     chats.delete(id);
     deleteDraft(id);
+    deleteQueue(id);
   }
   for (const p of c.projects) {
     savedProjectById.set(p.id, p);
@@ -309,17 +320,28 @@ export function savedChats() {
 function persist() {
   // Streaming updates arrive many times a second; write at most every 300ms.
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    // While the app's keys are loading, what's in localStorage stays as it was.
-    const settings = keysAt === "off" ? state.settings : withKeys(state.settings, noKeys);
-    try {
-      if (keysAt !== "loading") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    } catch (e) {
-      console.warn("Couldn't save settings", e);
-    }
-    saveKeys();
-    saveChats().catch(() => {}); // saveChats says so across the top of the chat
-  }, 300);
+  saveTimer = setTimeout(save, 300);
+}
+
+function save() {
+  saveTimer = undefined;
+  // While the app's keys are loading, what's in localStorage stays as it was.
+  const settings = keysAt === "off" ? state.settings : withKeys(state.settings, noKeys);
+  try {
+    if (keysAt !== "loading") localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch (e) {
+    console.warn("Couldn't save settings", e);
+  }
+  saveKeys();
+  saveChats().catch(() => {}); // saveChats says so across the top of the chat
+}
+
+/** Saves now anything still waiting: when the page is going away, or what was just sent mustn't
+ *  wait (a message that has left its queue). */
+export function flushSave() {
+  if (saveTimer === undefined) return;
+  clearTimeout(saveTimer);
+  save();
 }
 
 function set(next: Partial<State>) {
@@ -399,7 +421,10 @@ export const actions = {
     const dropped = chats.filter((c) => c.private && c.id !== keepId);
     if (!dropped.length) return;
     // While the chat is still here, so its draft is still known to be incognito.
-    for (const c of dropped) forgetDraft(c.id);
+    for (const c of dropped) {
+      forgetDraft(c.id);
+      forgetQueue(c.id);
+    }
     set({ chats: chats.filter((c) => !c.private || c.id === keepId) });
   },
   /** Which chat is on screen (ChatApp says), so a reply landing there isn't called unread. */
@@ -423,6 +448,7 @@ export const actions = {
   },
   deleteChat(id: string) {
     deleteDraft(id);
+    deleteQueue(id);
     set({ chats: getState().chats.filter((c) => c.id !== id) });
   },
   /** Puts a deleted chat back where it was in the list (Undo). */
@@ -431,6 +457,7 @@ export const actions = {
     if (chats.some((c) => c.id === chat.id)) return;
     set({ chats: [...chats.slice(0, index), chat, ...chats.slice(index)] });
     restoreDraft(chat.id);
+    restoreQueue(chat.id);
   },
   setAgentStatus(chatId: string, status: AgentStatus | null) {
     const current = getState().agentStatus;
