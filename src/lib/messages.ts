@@ -88,3 +88,50 @@ export const CANT_OPEN_FOLDER = "Chat couldn't open the folder. It may have been
 export function cantOpenFile(path: string) {
   return `Chat couldn't open ${path}. It may have been moved or deleted.`;
 }
+
+// ── The first screen, where a model is chosen (src/components/chat/first-model.tsx) ─────────────
+
+export const KEY_IN_KEYCHAIN = "Saved encrypted, with a key in your Mac's Keychain.";
+export const KEY_IN_BROWSER = "Saved in this browser.";
+
+/** No local server answered. In a browser a running server that doesn't allow this site looks
+ *  the same as none, so say both. `origin`: this site's, when requests go from the browser. */
+export function noLocalServer(origin?: string) {
+  return origin
+    ? `Chat can't reach a model server on this computer. Start Ollama or LM Studio and let it allow this site (OLLAMA_ORIGINS=${origin}, or CORS in LM Studio), then look again.`
+    : "No model server is running on this computer. Install Ollama (ollama.com) or LM Studio (lmstudio.ai), or start the one you have, then look again.";
+}
+
+/** A local server that answered with nothing to chat with. */
+export function noModelsOn(provider: string, name: string) {
+  const get =
+    provider === "ollama"
+      ? "Download one in Terminal (for example, ollama pull llama3.2)"
+      : provider === "llamacpp"
+        ? "Start llama-server with a model (-m)"
+        : `Download one in ${name}`;
+  return `${name} is running but has no models to chat with. ${get}, then look again.`;
+}
+
+/**
+ * Why a key or address didn't check out, for the form it was typed into: the sentences above send
+ * people to Settings, which they don't need here. Anything else is passed on as it is.
+ */
+export function checkProblem(
+  message: string,
+  { name, custom, baseUrl, hasKey, browser }: { name: string; custom: boolean; baseUrl: string; hasKey: boolean; browser: boolean },
+) {
+  const who = custom ? "The server" : name;
+  const said = /The server said: [\s\S]*$/.exec(message)?.[0];
+  const then = (plain: string) => (said ? `${plain} ${said}` : plain);
+  const starts = (status: number) => ["The model server", "Anthropic"].some((w) => message.startsWith(serverError(status, "", w)));
+  if (starts(401) || starts(403))
+    return then(hasKey ? `${who} didn't accept that key. Check it and try again.` : `${who} asks for an API key. Add it, then try again.`);
+  if (starts(404) && custom) return then("Nothing there lists models. The address usually ends in /v1.");
+  if (message.startsWith("Chat couldn't reach the model server at")) {
+    if (!custom) return `Chat couldn't reach ${name}. Check your internet connection, then try again.`;
+    const allow = browser ? " and allows this site (CORS)" : "";
+    return `Chat couldn't reach a server at ${baseUrl}. Check the address, and that the server is running${allow}.`;
+  }
+  return message;
+}
