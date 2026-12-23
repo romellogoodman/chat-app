@@ -91,12 +91,15 @@ async function ignoredIn(folder) {
   return [...entries.filter((e) => !e.endsWith("/") || whole.has(e)), ...inOthers];
 }
 
-/** What was ignored when a checkpoint was taken (nothing, for one from an older app). */
+/** What was ignored when a checkpoint was taken (nothing, for one from an older app): gives the
+ *  entry a file comes under, itself or a folder. */
 async function ignoredAt(folder, sha) {
   const message = await git(folder, ["cat-file", "commit", sha]);
   const line = message.split("\n").find((l) => l.startsWith(IGNORED));
   const list = line ? JSON.parse(line.slice(IGNORED.length)) : [];
-  return (file) => list.some((e) => (e.endsWith("/") ? file.startsWith(e) : file === e));
+  const names = new Set(list);
+  const dirs = list.filter((e) => e.endsWith("/"));
+  return (file) => (names.has(file) ? file : dirs.find((d) => file.startsWith(d)));
 }
 
 /** Commits the folder as it is and keeps it under refs/chat-app/<space>/. */
@@ -176,14 +179,18 @@ export async function changes(folder, sha, end) {
   // A file that was ignored at the checkpoint isn't one the run made, though it shows as new once
   // .gitignore changes. Undo must not delete it.
   const wasIgnored = await ignoredAt(folder, sha);
-  const hidden = [...status].filter(([file, s]) => s === "A" && wasIgnored(file)).map(([file]) => file);
+  const hidden = new Map();
+  for (const [file, s] of status) {
+    const entry = s === "A" ? wasIgnored(file) : undefined;
+    if (entry) hidden.set(file, entry);
+  }
   const files = (await diff("--numstat", "-z", ...range, "--", "."))
     .split("\0")
     .filter(Boolean)
     .flatMap((l) => {
       const [a, d, ...p] = l.split("\t");
       const file = p.join("\t");
-      if (hidden.includes(file)) return [];
+      if (hidden.has(file)) return [];
       const binary = a === "-";
       return {
         path: file,
@@ -193,7 +200,8 @@ export async function changes(folder, sha, end) {
         ...(binary && { binary: true }),
       };
     });
-  const except = hidden.map((file) => `:(exclude,literal)${file}`);
+  // By folder where one was ignored whole: node_modules has more files than a command line takes.
+  const except = [...new Set(hidden.values())].map((entry) => `:(exclude,literal)${entry}`);
   let patch = files.length ? await diff(...range, "--", ".", ...except) : "";
   const truncated = patch.length > PATCH_MAX_CHARS;
   if (truncated) patch = patch.slice(0, PATCH_MAX_CHARS);

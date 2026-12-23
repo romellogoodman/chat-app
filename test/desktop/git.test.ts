@@ -129,6 +129,20 @@ describe("undo", () => {
     expect(has("logs/notes.md")).toBe(false);
   });
 
+  it("copes with a huge folder the run stops ignoring", async () => {
+    write(".gitignore", "node_modules/\n");
+    commit();
+    const long = "a-package-with-quite-a-long-name-as-they-tend-to-have/".repeat(3);
+    fs.mkdirSync(path.join(repo, "node_modules", long), { recursive: true });
+    for (let i = 0; i < 7000; i++) fs.writeFileSync(path.join(repo, "node_modules", long, `${i}.js`), "");
+    const start = await checkpoint(repo, "c1");
+    write(".gitignore", "");
+    const end = await checkpoint(repo, "c1");
+    const made = await changes(repo, start.sha, end.sha);
+    expect(summary(made)).toEqual(["modified .gitignore"]);
+    expect(made.patch).not.toContain("node_modules/a-package");
+  });
+
   it("works before the first commit", async () => {
     write("a.txt", "one\n");
     const start = await checkpoint(repo, "c1");
