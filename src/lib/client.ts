@@ -60,6 +60,10 @@ async function readModels(settings: Settings): Promise<ModelInfo[]> {
  *  in order when it called a tool. */
 export type ReplySoFar = { content: string; reasoning: string; parts?: MessagePart[] };
 
+/** `answerOnly` (the side chat): words and nothing else. In Tools mode the request starts as a
+ *  chat's does, with its prompt and tool definitions, but no tool may be called or run. */
+export type StreamOptions = { answerOnly?: boolean };
+
 /** Streams a reply, calling `onUpdate` with all of it so far. The model libraries (the AI SDK,
  *  Anthropic's SDK) load on the first call: they're a third of the page's JavaScript otherwise. */
 export async function streamChat(
@@ -67,9 +71,10 @@ export async function streamChat(
   messages: ChatMessage[],
   onUpdate: (reply: ReplySoFar) => void,
   signal: AbortSignal,
+  options?: StreamOptions,
 ) {
   const { streamChat } = await import("./stream");
-  return streamChat(settings, messages, onUpdate, signal);
+  return streamChat(settings, messages, onUpdate, signal, options);
 }
 
 /** Starts loading the model libraries before they're needed (once the page is idle). */

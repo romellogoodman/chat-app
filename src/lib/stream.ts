@@ -3,10 +3,10 @@
 // Claude. Loaded on the first send (client.ts imports it on demand), so these libraries stay out of
 // the page's first download.
 import { anthropicChat } from "./anthropic";
-import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type UIMessage } from "ai";
+import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type ToolSet, type UIMessage } from "ai";
 import { genUITools, JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
 import type { ChatMessage } from "./attachments";
-import { viaServer, type ReplySoFar } from "./client";
+import { viaServer, type ReplySoFar, type StreamOptions } from "./client";
 import { chatModel, modelMessages } from "./model";
 import { isToolPart } from "./gen-ui/parts";
 import { ACT_PROMPT, hasWidgets, widgetTools, withWidgetsOnScreen } from "./gen-ui/bridge";
@@ -19,6 +19,10 @@ function keptParts(parts: MessagePart[]) {
   return parts.filter((p) => p.type === "text" || isToolPart(p));
 }
 
+
+function withoutExecute(tools: ToolSet): ToolSet {
+  return Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { ...t, execute: undefined }]));
+}
 
 /** Every reasoning or text part of a UIMessage, joined. */
 function partsText(parts: UIMessage["parts"], type: "text" | "reasoning") {
@@ -33,6 +37,7 @@ export async function streamChat(
   messages: ChatMessage[],
   onUpdate: (reply: ReplySoFar) => void,
   signal: AbortSignal,
+  { answerOnly = false }: StreamOptions = {},
 ) {
   // Fill {{date}} and {{model}} in the system prompt at send time.
   messages = messages.map((m) => (m.role === "system" ? { ...m, content: fillPrompt(m.content, settings.model) } : m));
@@ -41,7 +46,7 @@ export async function streamChat(
   const tools = settings.interactive === "tools" && settings.provider !== "anthropic";
   // With widgets on screen, Tools mode can also change them in place (src/lib/gen-ui/bridge.ts).
   const act = tools && hasWidgets();
-  if (act) messages = withWidgetsOnScreen(messages);
+  if (act && !answerOnly) messages = withWidgetsOnScreen(messages);
   if (settings.interactive !== "off") {
     const prompt = tools ? (act ? `${TOOLS_PROMPT}\n\n${ACT_PROMPT}` : TOOLS_PROMPT) : JSON_PROMPT;
     messages = [{ role: "system", content: prompt }, ...messages];
@@ -77,6 +82,14 @@ export async function streamChat(
         return stepNumber > 0 && (!act || shown || stepNumber >= 3) ? { activeTools: [] } : {};
       },
     }),
+    // The side chat: the same definitions (the request starts the same), nothing run.
+    ...(tools &&
+      answerOnly && {
+        tools: withoutExecute(act ? { ...genUITools, ...widgetTools } : genUITools),
+        toolChoice: "none" as const,
+        stopWhen: isStepCount(1),
+        prepareStep: undefined,
+      }),
     abortSignal: signal,
     // A failed request shows its error at once, as it did before the AI SDK.
     maxRetries: 0,

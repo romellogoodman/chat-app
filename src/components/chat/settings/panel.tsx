@@ -995,6 +995,7 @@ function useShortcutRows(desktop: Desktop): RowSpec[] {
     keys("New chat", "⌘N", "⌘⇧O"),
     keys("Search chats", "⌘K", "find"),
     keys("Show or hide the sidebar", "⌘B"),
+    keys("Side chat", "⌘;"),
     keys("Settings", "⌘,"),
     keys("Screenshot into the message", "⌘⇧2", "capture screen"),
   );

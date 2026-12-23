@@ -37,6 +37,12 @@ export function branchChat(chat: Chat, messageId: string, made: Made): Chat | nu
   return fork(chat, chat.messages.slice(0, at + 1), made);
 }
 
+/** "Continue in a new chat" from the side chat: the chat (`main`, its messages as plain ones for an
+ *  agent chat) with the side questions and answers after it. */
+export function continueSide(chat: Chat, main: Message[], side: Message[], made: Made): Chat {
+  return fork(chat, [...main, ...side], made);
+}
+
 const rewritten = (m: Message, content: string, now: number): Message => ({ ...m, content, createdAt: now });
 
 /** Whether editing this message changes the chat (the last one sent) or starts a new one. */

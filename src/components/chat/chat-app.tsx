@@ -1,7 +1,7 @@
 "use client";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { Bot, ChevronRight, FolderOpen, Folders, Ghost, GitBranch, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
+import { Bot, ChevronRight, FolderOpen, Folders, Ghost, GitBranch, MessageCircleQuestion, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,9 +11,10 @@ import {
 import { hasProxy, listModels, preloadStream, streamChat, type ReplySoFar } from "@/lib/client";
 import { CANT_OPEN_FOLDER, NO_MODEL } from "@/lib/messages";
 import { firstRun } from "@/lib/first-model";
-import { contextLength, modelLimitsVersion, replyRoom, subscribeModelLimits } from "@/lib/context";
-import { cutIndex, messageTokens, promptTokens, sendable, summarize, summaryRoom, summaryText } from "@/lib/compact";
-import { openingMessages, settingsForChat } from "@/lib/memory";
+import { settingsForChat } from "@/lib/memory";
+import { modelLimitsVersion, subscribeModelLimits } from "@/lib/context";
+import { chatHistory, fitRequest } from "@/lib/request";
+import { agentMessages, forgetSide, getSide, runWaiting, setMainBusy, sideToKeep } from "@/lib/side-chat";
 import { isLocalAddress } from "@/lib/notices";
 import { QUICK_CHAT_GONE, quickReplyRoute } from "@/lib/quick-reply";
 import { actions, flushSave, getState, uid, useChatList, useStore } from "@/lib/store";
@@ -25,8 +26,8 @@ import {
   type Chat,
   type Message,
 } from "@/lib/types";
-import { MAX_ATTACHMENTS, toChatMessage, type ChatMessage } from "@/lib/attachments";
-import { branchChat, editMessage } from "@/lib/branch";
+import { MAX_ATTACHMENTS } from "@/lib/attachments";
+import { branchChat, continueSide, editMessage } from "@/lib/branch";
 import {
   clearDraft,
   draftKey,
@@ -42,10 +43,7 @@ import {
 } from "@/lib/drafts";
 import { addVersion, hasReply, selectChatVersion } from "@/lib/versions";
 import { exportAllChats } from "@/lib/files";
-import { historyText } from "@/lib/gen-ui/parts";
-import { withWidgetChanges } from "@/lib/gen-ui/bridge";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
-import { projectContext } from "@/lib/projects";
 import type { RefusedFile } from "@/lib/project-files";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from "./attachments";
@@ -68,6 +66,7 @@ import { QueueList } from "./queue-list";
 import { closeBlock, TextPanel, useOpenBlock } from "./text-panel";
 import { agentsAvailable, listenForAgents, openCard, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun, subscribeRuns, workingReplyId } from "@/lib/agent";
 import { SettingsPanel, isSection, type SectionId } from "./settings/panel";
+import { SideChat } from "./side-chat";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
 import { cn } from "@/lib/utils";
@@ -106,6 +105,8 @@ export function ChatApp() {
   // The next new chat is incognito: kept out of storage and gone once it's left.
   const [incognito, setIncognito] = useState(false);
   const [undoId, setUndoId] = useState<string | null>(null);
+  // The chat whose side chat is open.
+  const [sideFor, setSideFor] = useState<string | null>(null);
   // A Projects page over everything else: the list, or the form for a new project (id null) or
   // an existing one. A project's own page is the new-chat screen of that project (draftProjectId).
   const [page, setPage] = useState<Page>(null);
@@ -307,6 +308,10 @@ export function ChatApp() {
     }),
   );
 
+  // Side questions wait their turn behind a reply on a local server (src/lib/side-chat.ts).
+  useEffect(() => setMainBusy(() => queue.running !== null), [queue]);
+  useEffect(() => runWaiting(), [runningId]);
+
   // An agent run that ended: its chat's next message goes, or the queue pauses.
   useEffect(() => {
     const isWorking = (c: Chat) => workingReplyId(c.id) !== undefined;
@@ -328,20 +333,9 @@ export function ChatApp() {
     if (!current) return;
     // An incognito chat's carry no memory (src/lib/memory.ts).
     const settings = settingsForChat(getState().settings, current.private);
-    // What goes to the model: the summary of the oldest messages, if the chat has outgrown the
-    // model's context before, and every message after it.
+    // What goes to the model (src/lib/request.ts).
     const before = again ? current.messages.slice(0, -1) : current.messages;
-    const visible = sendable(before);
-    let history: ChatMessage[] = visible.map((m) => {
-      const message = toChatMessage(m);
-      if (m.role !== "assistant") return message;
-      return { ...message, content: historyText(m, message.content), ...(m.parts && { reply: m }) };
-    });
-    // What the person changed in this chat's widgets since the last turn, in a few words.
-    history = withWidgetChanges(history, before);
-    let summary = current.summary;
-    let from = summary ? visible.findIndex((m) => m.id === summary!.upTo) + 1 : 0;
-    if (!from) summary = undefined;
+    const conversation = chatHistory(before, current.summary);
     const project = getState().projects.find((p) => p.id === current.projectId);
 
     const fresh = { content: "", createdAt: Date.now(), model: settings.model };
@@ -396,59 +390,15 @@ export function ChatApp() {
     try {
       if (needsModel(settings) && !settings.model)
         throw new Error(NO_MODEL);
-      const context = contextLength(settings);
-      const summaryMessage = () => ({ role: "system", content: summaryText(summary!.text) });
-      // The conversation as the project's budget counts it (src/lib/projects.ts).
-      const counted = () => [...(summary ? [summaryMessage()] : []), ...history.slice(from)];
-      // The project's instructions, and its files as far as the context allows (src/lib/context.ts).
-      const plan = () => (project ? projectContext(project, settings, counted()).catch(() => null) : null);
-      let planned = await plan();
-      // The project's share is what it would send with the whole context to itself, so a long
-      // chat gets summarized before it pushes pinned files out.
-      const squeezed = planned?.items.some((i) => i.pinned && i.status !== "sent");
-      const projectTokens =
-        (squeezed && project ? await projectContext(project, settings, []).catch(() => null) : planned)?.tokens ?? 0;
-      // Room for the conversation: what the prompts, the project and the reply leave, and never
-      // less than a quarter of the context.
-      const room = Math.max(
-        Math.floor(context / 4),
-        context - promptTokens(settings) - projectTokens - replyRoom(context),
-      );
-      const tokens = history.map(messageTokens);
-      const used = tokens.slice(from).reduce((n, t) => n + t, summary ? messageTokens(summaryMessage()) : 0);
-      const cut = used > room ? cutIndex(history, tokens, from, room) : from;
-      if (cut > from) {
-        // Near full: the same model summarizes the oldest messages. If that fails the message
-        // goes as it would have, whole conversation and all.
-        setSummarizingId(chatId);
-        try {
-          const text = await summarize({
-            settings,
-            previous: summary?.text,
-            old: history.slice(from, cut),
-            maxTokens: summaryRoom(room),
-            context,
-            signal: controller.signal,
-          });
-          summary = { text, upTo: visible[cut - 1].id, at: Date.now() };
-          from = cut;
-          const made = summary;
-          actions.updateChat(chatId, (c) => ({ ...c, summary: made }));
-          planned = await plan();
-        } catch (e) {
-          if ((e as Error).name === "AbortError" || controller.signal.aborted) throw e;
-        } finally {
-          setSummarizingId(null);
-        }
-      }
-      // In order: the global system prompt, the memory, the project, the summary, then the recent
-      // messages.
-      const sent: ChatMessage[] = [
-        ...openingMessages(settings),
-        ...(planned?.text ? [{ role: "system", content: planned.text }] : []),
-        ...(summary ? [summaryMessage()] : []),
-        ...history.slice(from),
-      ];
+      // Near full, the oldest messages are summarized first, and the chat keeps the summary.
+      const sent = await fitRequest({
+        ...conversation,
+        settings,
+        project,
+        signal: controller.signal,
+        onSummarizing: (on) => setSummarizingId(on ? chatId : null),
+        onSummary: (made) => actions.updateChat(chatId, (c) => ({ ...c, summary: made })),
+      });
       await streamChat(
         settings,
         sent,
@@ -744,6 +694,7 @@ export function ChatApp() {
     const leaving = all.filter((c) => c.private && c.id !== activeId);
     if (!leaving.length) return;
     if (leaving.some((c) => c.id === runningId)) abortRef.current?.abort();
+    for (const c of leaving) forgetSide(c.id);
     actions.dropPrivateChats(activeId);
     // Only leaving does this: a reply starting or ending in the chat on screen changes nothing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1042,7 +993,10 @@ export function ChatApp() {
   const openBlock = useOpenBlock();
   const blockMessage = openBlock ? chat?.messages.find((m) => m.id === openBlock.messageId) : undefined;
   const review = (id: string | null) => {
-    if (id) closeBlock();
+    if (id) {
+      closeBlock();
+      setSideFor(null);
+    }
     setReviewId(id);
   };
   const reviewRef = useRef(review);
@@ -1050,6 +1004,48 @@ export function ChatApp() {
     reviewRef.current = review;
   });
   useEffect(() => closeBlock, [chat?.id]);
+  // The side chat of the chat on screen; an open long block covers it, as it covers the changes.
+  const sideShown = Boolean(chat) && !page && sideFor === chat?.id && !(openBlock && blockMessage);
+  const closeSide = useCallback(() => {
+    setSideFor(null);
+    document.querySelector<HTMLTextAreaElement>("main textarea[name=message]")?.focus();
+  }, []);
+  const toggleSide = () => {
+    if (sideShown) return closeSide();
+    if (!chat || page) return;
+    flushSync(closeBlock);
+    setReviewId(null);
+    setSideFor(chat.id);
+  };
+  const toggleSideRef = useRef(toggleSide);
+  useEffect(() => {
+    toggleSideRef.current = toggleSide;
+  });
+  // ⌘; opens and closes it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key !== ";") return;
+      e.preventDefault();
+      toggleSideRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  /** "Continue in a new chat": the chat and its side chat as one ordinary chat. */
+  const continueFromSide = useCallback(() => {
+    const current = getState().chats.find((c) => c.id === chatId);
+    if (!current) return;
+    const made = continueSide(
+      current,
+      current.agent ? agentMessages(current.messages) : current.messages,
+      sideToKeep(getSide(current.id).messages),
+      { now: Date.now(), uid, titles: getState().chats.map((c) => c.title) },
+    );
+    navRef.current = "push";
+    setSideFor(null);
+    actions.upsertChat(made);
+    setActiveId(made.id);
+  }, [chatId]);
   const agentUI = useMemo<AgentUI | null>(
     () =>
       chat?.agent
@@ -1345,6 +1341,17 @@ export function ChatApp() {
               </DropdownMenu>
             </>
           )}
+          {!page && chat && (
+            <button
+              onClick={toggleSide}
+              aria-label="Side chat"
+              aria-pressed={sideShown}
+              title="Side chat: ask about this chat without adding to it (⌘;)"
+              className={cn(headerButton, "aria-pressed:bg-foreground/6 aria-pressed:text-foreground")}
+            >
+              <MessageCircleQuestion className="size-[17px]" />
+            </button>
+          )}
           {chat?.agent && project?.folder && (
             <>
               {preflight?.git.repo && preflight.git.branch && (
@@ -1473,6 +1480,16 @@ export function ChatApp() {
         )}
       </main>
 
+      {chat && sideShown && (
+        <SideChat
+          key={chat.id}
+          chatId={chat.id}
+          chatBusy={Boolean(agentState) || runningId === chat.id}
+          onClose={closeSide}
+          onContinue={continueFromSide}
+          onSettings={openSettings}
+        />
+      )}
       {chat && openBlock && blockMessage && (
         <TextPanel
           key={`${blockMessage.id}:${openBlock.key.slice(0, 40)}`}
