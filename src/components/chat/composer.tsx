@@ -7,6 +7,16 @@ import { cn } from "@/lib/utils";
 import { controlButton } from "./control";
 import { DictateControls, useVoice } from "./voice";
 
+/** Puts the cursor in the message box on screen; `end`: after its last word, scrolled to it. */
+export function focusComposer({ end = false } = {}) {
+  const box = document.querySelector<HTMLTextAreaElement>("main textarea[name=message]");
+  if (!box) return;
+  box.focus();
+  if (!end) return;
+  box.setSelectionRange(box.value.length, box.value.length);
+  box.scrollTop = box.scrollHeight;
+}
+
 /**
  * ready: nothing running. submitted: sent, no token yet. streaming: tokens arriving.
  * error: the last reply failed (or the message couldn't be sent).
@@ -56,7 +66,6 @@ export function Composer({
   onSend,
   onStop,
   status,
-  disabled,
   placeholder,
   attachments,
   hasAttachments,
@@ -77,7 +86,6 @@ export function Composer({
   onSend: () => boolean | void;
   onStop: () => void;
   status: ComposerStatus;
-  disabled?: boolean;
   placeholder: string;
   /** Drawn at the top of the card, above the words. */
   attachments?: React.ReactNode;
@@ -142,7 +150,7 @@ export function Composer({
 
   const running = status === "submitted" || status === "streaming";
   const canSend =
-    (value.trim().length > 0 || !!hasAttachments) && !disabled && !live;
+    (value.trim().length > 0 || !!hasAttachments) && !live;
   // While recording, the round button stops the recording (the words stay in the box).
   const recording = voice.state === "recording";
   // Words typed while a reply runs can go: Send stays Send, and Stop sits beside it.

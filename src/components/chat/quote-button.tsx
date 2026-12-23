@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useState } from "react";
 import { Quote } from "lucide-react";
 import { insertIntoDraft, shownDraftKey } from "@/lib/drafts";
 import { asQuote, toMarkdown, type QuoteNode } from "@/lib/quote";
+import { focusComposer } from "./composer";
 
 /** Drawn around a message's words, not part of them. */
 const SKIP = "[data-footer], [data-code] > div:first-child, button, form, .sr-only, [role=status], [role=alert], [aria-hidden=true]";
@@ -113,12 +114,7 @@ export const QuoteButton = memo(function QuoteButton({ scroller }: { scroller: R
     insertIntoDraft(key, `${found.quote}\n\n`);
     window.getSelection()?.removeAllRanges();
     setAt(null);
-    requestAnimationFrame(() => {
-      const box = document.querySelector<HTMLTextAreaElement>("main textarea[name=message]");
-      box?.focus();
-      box?.setSelectionRange(box.value.length, box.value.length);
-      if (box) box.scrollTop = box.scrollHeight;
-    });
+    requestAnimationFrame(() => focusComposer({ end: true }));
   };
   return (
     <button

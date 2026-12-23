@@ -21,6 +21,9 @@ import { clearSent, commentMessage, getComments, locate, runKey, type Sent, useC
 import type { Message } from "@/lib/types";
 import { Counts } from "./diff";
 import { ReviewDiff } from "./review-diff";
+import { clock } from "@/lib/format";
+import { focusComposer } from "./composer";
+import { iconButton } from "./control";
 
 // git's own words go after a plain sentence, on a "Details:" line.
 const errorLine = "text-sm break-words whitespace-pre-wrap text-destructive";
@@ -30,10 +33,6 @@ const NO_ROWS: Row[] = [];
 // Cards out of sight aren't laid out, so a long review doesn't slow every keystroke on the page.
 const card =
   "overflow-hidden rounded-xl bg-background shadow-[0_0_0_1px_var(--raise-line)] [contain-intrinsic-size:auto_300px] [content-visibility:auto]";
-
-function clock(t: number) {
-  return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
 
 type ChangedFile = {
   path: string;
@@ -147,12 +146,7 @@ function Review({
     }`;
     setSaid(result);
     setSent(result);
-    requestAnimationFrame(() => {
-      const box = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
-      box?.focus();
-      box?.setSelectionRange(box.value.length, box.value.length);
-      if (box) box.scrollTop = box.scrollHeight;
-    });
+    requestAnimationFrame(() => focusComposer({ end: true }));
   };
   useEffect(() => {
     if (!sha) return;
@@ -184,7 +178,7 @@ function Review({
           type="button"
           onClick={onClose}
           aria-label="Close changes"
-          className="flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          className={iconButton}
         >
           <X className="size-4" />
         </button>

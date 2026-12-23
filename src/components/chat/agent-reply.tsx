@@ -28,6 +28,7 @@ import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Counts, countDiff, Diff } from "./diff";
 import { Reasoning } from "./reasoning";
+import { clock } from "@/lib/format";
 
 /** What agent cards need from the screen around them. */
 export type AgentUI = {
@@ -592,10 +593,6 @@ const Work = memo(
     a.steps.length === b.steps.length &&
     a.steps.every((s, i) => s === b.steps[i]),
 );
-
-function clock(t: number) {
-  return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
 
 /** After a run: the files it changed, Review / Open in Finder / Undo. */
 function ChangesCard({ message }: { message: Message }) {

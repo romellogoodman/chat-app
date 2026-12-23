@@ -1,6 +1,6 @@
 // Finding and marking the words a search matched inside a drawn message. Marks are CSS highlights
 // (thread.css), so nothing React drew is touched.
-import { matchRanges } from "@/lib/jump";
+import { matchRanges } from "@/lib/search";
 import { codeFences, LONG_BLOCK_LINES } from "@/lib/markdown-blocks";
 
 const MARK = "chat-match";

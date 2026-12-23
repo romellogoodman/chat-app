@@ -1,19 +1,18 @@
 "use client";
 // The side chat's panel, on the right where a long block or a run's changes go: a small thread about
 // the open chat and its own box. The talking is in src/lib/side-chat.ts.
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Copy, Split, Square, X } from "lucide-react";
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { ArrowUp, Split, Square, X } from "lucide-react";
 import { askSide, plainFences, retrySide, setSideDraft, stopSide, useSide } from "@/lib/side-chat";
 import type { Message } from "@/lib/types";
-import { copyText } from "@/lib/utils";
+import { useCopied } from "@/lib/use-copied";
+import { iconButton } from "./control";
+import { CopyIcon } from "./copy-icon";
 import { MessageView } from "./message";
 import { Reasoning } from "./reasoning";
 
 // The same lazy chunk the replies use (message.tsx).
 const Markdown = lazy(() => import("./markdown").then((m) => ({ default: m.Markdown })));
-
-const iconButton =
-  "no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40 disabled:hover:bg-transparent";
 
 /** A question or an answer. MessageView draws the questions and a reply with nothing to read yet
  *  (waiting, thinking, failed); written text is drawn here, where a long code block stays in place
@@ -29,7 +28,7 @@ const SideMessage = memo(function SideMessage({
   onRetry?: () => void;
   onSettings: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const copied = useCopied();
   if (message.role === "user" || !message.content)
     return <MessageView message={message} streaming={streaming} onRetry={message.error ? onRetry : undefined} onSettings={onSettings} />;
   const text = plainFences(message.content);
@@ -45,17 +44,12 @@ const SideMessage = memo(function SideMessage({
         !streaming && (
           <button
             type="button"
-            aria-label={copied ? "Copied" : "Copy"}
-            title="Copy"
-            onClick={() =>
-              void copyText(message.content).then((ok) => {
-                setCopied(ok);
-                setTimeout(() => setCopied(false), 1200);
-              })
-            }
+            aria-label={copied.label()}
+            title={copied.label()}
+            onClick={() => void copied.copy(message.content)}
             className={`${iconButton} -ml-1.5`}
           >
-            {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+            <CopyIcon state={copied.state} />
           </button>
         )
       )}

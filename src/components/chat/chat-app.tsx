@@ -1,5 +1,5 @@
 "use client";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { Bot, ChevronRight, FolderOpen, Folders, Ghost, GitBranch, MessageCircleQuestion, MoreHorizontal, Pin, PinOff, SlidersHorizontal, SquarePen } from "lucide-react";
 import {
@@ -9,19 +9,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { hasProxy, listModels, preloadStream, streamChat, type ReplySoFar } from "@/lib/client";
-import { CANT_OPEN_FOLDER, NO_MODEL } from "@/lib/messages";
+import { CANT_OPEN_FOLDER, CANT_SAVE_FILE, NO_MODEL, splitSaid } from "@/lib/messages";
 import { firstRun } from "@/lib/first-model";
 import { settingsForChat } from "@/lib/memory";
 import { modelLimitsVersion, subscribeModelLimits } from "@/lib/context";
 import { chatHistory, fitRequest } from "@/lib/request";
 import { agentMessages, forgetSide, getSide, runWaiting, setMainBusy, sideToKeep } from "@/lib/side-chat";
-import { isLocalAddress } from "@/lib/notices";
+import { isLocalAddress, note } from "@/lib/notices";
 import { QUICK_CHAT_GONE, quickReplyRoute } from "@/lib/quick-reply";
 import { actions, flushSave, getState, uid, useChatList, useStore } from "@/lib/store";
 import { getQueue, removeWaiting, release, type Waiting } from "@/lib/queue";
 import { queueRunner, runFailed } from "@/lib/queue-run";
 import {
-  needsModel,
+  needsFirstModel,
   providerInfo,
   type Chat,
   type Message,
@@ -41,13 +41,15 @@ import {
   setShownDraftKey,
   useDraftFiles,
 } from "@/lib/drafts";
+import { addMessage, startChat, titleFrom, userMessage } from "@/lib/compose";
 import { addVersion, hasReply, selectChatVersion } from "@/lib/versions";
 import { exportAllChats } from "@/lib/files";
 import { localTranscriber, pickDictation } from "@/lib/transcribe";
 import type { RefusedFile } from "@/lib/project-files";
 import { GenUIContext, type GenUIActions } from "@/components/gen-ui/context";
 import { AttachButton, DraftAttachments, ScreenshotButton, useAttachments } from "./attachments";
-import { DraftComposer, type ComposerStatus } from "./composer";
+import { DraftComposer, focusComposer, type ComposerStatus } from "./composer";
+import { iconButton } from "./control";
 import { FindBar } from "./find-bar";
 import { FirstModel } from "./first-model";
 import { preloadMarkdown, type MessageActions } from "./message";
@@ -65,32 +67,26 @@ import { NoticeBars, Notes } from "./notices";
 import { QueueList } from "./queue-list";
 import { closeBlock, TextPanel, useOpenBlock } from "./text-panel";
 import { agentsAvailable, listenForAgents, openCard, sendToAgent, setAgentNetwork, setApprovalMode, stopAgentRun, subscribeRuns, workingReplyId } from "@/lib/agent";
-import { SettingsPanel, isSection, type SectionId } from "./settings/panel";
+import { isSection, type SectionId } from "./settings/sections";
 import { SideChat } from "./side-chat";
 import { Sidebar, SidebarToggle } from "./sidebar";
 import { Thread } from "./thread";
 import { cn } from "@/lib/utils";
+
+// Most visits never open Settings, so it loads on its own once the first screen is up.
+const loadSettings = () => import("./settings/panel");
+const SettingsPanel = lazy(() => loadSettings().then((m) => ({ default: m.SettingsPanel })));
 
 // The sidebar's props stay the same while a reply streams, so it skips those renders.
 const MemoSidebar = memo(Sidebar);
 
 const crumb =
   "no-drag flex items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
-const headerButton =
-  "no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
-
 const ANSWER_FIRST = "Answer the card above first, or press Stop.";
 
 const onPhone = () => window.matchMedia("(max-width: 768px)").matches;
 
 type Page = { kind: "projects" } | { kind: "project-form"; id: string | null } | null;
-
-function titleFrom(text: string) {
-  const line = text.trim().split("\n")[0];
-  return line.length > 48
-    ? line.slice(0, 45).trimEnd() + "…"
-    : line || "New chat";
-}
 
 export function ChatApp() {
   const { chats, projects, settings, loaded, ready, agentStatus } = useStore();
@@ -124,6 +120,9 @@ export function ChatApp() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Settings, open on one section (?settings=<section>), or closed.
   const [settingsSection, setSettingsSection] = useState<SectionId | null>(null);
+  // Once opened it stays, closed, so it can animate away.
+  const [settingsUsed, setSettingsUsed] = useState(false);
+  if (settingsSection && !settingsUsed) setSettingsUsed(true);
   // Settings opened by File › Import Chats…, which asks for the file at once.
   const [importing, setImporting] = useState(false);
   const [proxy, setProxy] = useState(true);
@@ -204,19 +203,20 @@ export function ChatApp() {
     hasProxy().then(setProxy);
     localTranscriber().then(setLocalVoice);
     listenForAgents();
-    if (window.matchMedia("(max-width: 768px)").matches) setSidebarOpen(false);
+    if (onPhone()) setSidebarOpen(false);
     // Fetch the markdown renderer and the model libraries after the first screen is up, before
     // any chat needs them.
     const preload = () => {
       preloadMarkdown();
       preloadStream();
+      void loadSettings();
     };
     if ("requestIdleCallback" in window) requestIdleCallback(preload, { timeout: 2000 });
     else setTimeout(preload, 1000);
   }, []);
 
   // No model chosen on a server that needs a name (Ollama): use the one it has loaded.
-  const unchosen = loaded && needsModel(settings) && !settings.model && providerInfo(settings.provider).local;
+  const unchosen = loaded && needsFirstModel(settings) && providerInfo(settings.provider).local;
   useEffect(() => {
     if (!unchosen) return;
     let live = true;
@@ -292,15 +292,7 @@ export function ChatApp() {
         const c = getState().chats.find((c) => c.id === id);
         if (!c) return;
         if (c.agent) return void sendToAgent(id, item.text);
-        const now = Date.now();
-        const message: Message = {
-          id: uid(),
-          role: "user",
-          content: item.text,
-          ...(item.attachments && { attachments: item.attachments }),
-          createdAt: now,
-        };
-        actions.upsertChat({ ...c, messages: [...c.messages, message], updatedAt: now });
+        addMessage(id, userMessage(item.text, item.attachments));
         void respondRef.current?.(id);
         // It has left its queue: don't leave it waiting on the save's pause too.
         flushSave();
@@ -388,7 +380,7 @@ export function ChatApp() {
     abortRef.current = controller;
     setRunningId(chatId);
     try {
-      if (needsModel(settings) && !settings.model)
+      if (needsFirstModel(settings))
         throw new Error(NO_MODEL);
       // Near full, the oldest messages are summarized first, and the chat keeps the summary.
       const sent = await fitRequest({
@@ -431,7 +423,7 @@ export function ChatApp() {
       if (again && hasReply(again) && made && !hasReply(made)) {
         actions.updateChat(chatId, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === again.id ? again : m)) }));
         if (!stopped) {
-          const why = (made.error ?? "The model sent nothing back.").split(/\s(?:The server said|Details): /)[0];
+          const why = splitSaid(made.error ?? "The model sent nothing back.").plain;
           setSendProblem({ key: chatId, text: `Retry didn't work, so the last reply is still here. ${why}` });
         }
       }
@@ -449,14 +441,6 @@ export function ChatApp() {
 
   /** Adds a user message to the open chat (or a new one) and asks for a reply. */
   const submit = (text: string, attachments: Message["attachments"] = []) => {
-    const now = Date.now();
-    const message: Message = {
-      id: uid(),
-      role: "user",
-      content: text,
-      ...(attachments.length && { attachments }),
-      createdAt: now,
-    };
     let id = activeId;
     // The person sending is what un-pauses waiting messages.
     if (chat) release(chat.id);
@@ -464,45 +448,28 @@ export function ChatApp() {
     if (agentChat) {
       // Agent chats add their own messages (the user's, then the run).
       if (!chat) {
-        const created: Chat = {
-          id: uid(),
+        id = startChat({
           title: titleFrom(text),
-          messages: [],
-          createdAt: now,
-          updatedAt: now,
           projectId: project!.id,
           agent: { mode: project!.approvalMode ?? settings.approvalMode ?? "ask", ...(project!.agentNetwork && { network: true }) },
-        };
-        actions.upsertChat(created);
-        id = created.id;
+        }).id;
         setActiveId(id);
       }
       void sendToAgent(id!, text);
       return;
     }
-    if (!chat) {
-      const created: Chat = {
-        id: uid(),
+    const message = userMessage(text, attachments);
+    if (chat) addMessage(chat.id, message);
+    else {
+      setIncognito(false);
+      id = startChat({
         title: titleFrom(text || attachments.map((a) => a.name).join(", ")),
         messages: [message],
-        createdAt: now,
-        updatedAt: now,
         ...(draftProjectId && projects.some((p) => p.id === draftProjectId)
           ? { projectId: draftProjectId }
           : incognito && { private: true }),
-      };
-      setIncognito(false);
-      actions.upsertChat(created);
-      id = created.id;
+      }).id;
       setActiveId(id);
-    } else {
-      // From the store: the rendered copy can be a frame behind a reply that just ended.
-      const current = getState().chats.find((c) => c.id === chat.id) ?? chat;
-      actions.upsertChat({
-        ...current,
-        messages: [...current.messages, message],
-        updatedAt: now,
-      });
     }
     respond(id!);
   };
@@ -535,7 +502,7 @@ export function ChatApp() {
       return true;
     }
     if (!text && !attachments.length) return false;
-    if (needsModel(settings) && !settings.model) return refused(NO_MODEL);
+    if (needsFirstModel(settings)) return refused(NO_MODEL);
     if (chat && queue.mustWait(chat.id)) {
       sent();
       queue.add(chat.id, { text, attachments });
@@ -544,9 +511,7 @@ export function ChatApp() {
     if (queue.running) {
       // Quick entry's words wait in a chat of their own; typed ones stay in the box.
       if (words === undefined) return refused(null);
-      const now = Date.now();
-      const created: Chat = { id: uid(), title: titleFrom(text), messages: [], createdAt: now, updatedAt: now };
-      actions.upsertChat(created);
+      const created = startChat({ title: titleFrom(text) });
       setActiveId(created.id);
       setSendError(null);
       queue.add(created.id, { text });
@@ -579,12 +544,12 @@ export function ChatApp() {
     if (item.text) insertIntoDraft(key, item.text);
     if (added.length) setDraftFiles(key, [...getDraftFiles(key), ...added]);
     attach.setError(item.lost?.length ? `Attach ${item.lost.join(", ")} again.` : null);
-    document.querySelector<HTMLTextAreaElement>("main textarea[name=message]")?.focus();
+    focusComposer();
   };
   const sendWaitingNow = (itemId: string) => {
     if (!chat) return;
     if (mustAnswer()) return setSendError(ANSWER_FIRST);
-    if (!chat.agent && needsModel(settings) && !settings.model) return setSendError(NO_MODEL);
+    if (!chat.agent && needsFirstModel(settings)) return setSendError(NO_MODEL);
     setSendError(null);
     if (queue.sendNow(chat.id, itemId) === "abort") abortRef.current?.abort();
   };
@@ -652,7 +617,7 @@ export function ChatApp() {
         const { settings } = getState();
         if (!current) return null;
         if (queue.running) return "Wait for the reply to finish, then save.";
-        if (needsModel(settings) && !settings.model) return NO_MODEL;
+        if (needsFirstModel(settings)) return NO_MODEL;
         const made = editMessage(current, messageId, text, { now: Date.now(), uid, titles: titles() });
         if (!made) return null;
         flushSync(closeBlock);
@@ -703,48 +668,28 @@ export function ChatApp() {
   // Opening a page (not sending, not streaming) adds a history entry, so Back and Forward (and
   // ⌘[ / ⌘] on desktop) step through Projects, a project, its form and chats. Set just before the
   // state changes; the address effect below reads it once.
-  const newChat = useCallback(() => {
+  const go = useCallback((to: { page?: Page; chat?: string; project?: string | null }) => {
     navRef.current = "push";
-    setPage(null);
-    setActiveId(null);
-    setDraftProjectId(null);
+    setPage(to.page ?? null);
+    setActiveId(to.chat ?? null);
+    // Left out, the project a new chat would go into stays as it was.
+    if (to.project !== undefined) setDraftProjectId(to.project);
+    if (onPhone()) setSidebarOpen(false);
+  }, []);
+  const newChat = useCallback(() => {
+    go({ project: null });
     setDraftAgent(false);
     setIncognito(false);
-    if (onPhone()) setSidebarOpen(false);
-  }, []);
-  const newChatIn = useCallback((projectId: string) => {
-    navRef.current = "push";
-    setPage(null);
-    setActiveId(null);
-    setDraftProjectId(projectId);
-    if (onPhone()) setSidebarOpen(false);
-  }, []);
-  const openProjects = useCallback(() => {
-    navRef.current = "push";
-    setPage({ kind: "projects" });
-    setActiveId(null);
-    if (onPhone()) setSidebarOpen(false);
-  }, []);
-  const newProject = useCallback(() => {
-    navRef.current = "push";
-    setPage({ kind: "project-form", id: null });
-    setActiveId(null);
-    if (onPhone()) setSidebarOpen(false);
-  }, []);
-  const editProject = useCallback((id: string) => {
-    navRef.current = "push";
-    setPage({ kind: "project-form", id });
-    setActiveId(null);
-    if (onPhone()) setSidebarOpen(false);
-  }, []);
+  }, [go]);
+  const newChatIn = useCallback((project: string) => go({ project }), [go]);
+  const openProjects = useCallback(() => go({ page: { kind: "projects" } }), [go]);
+  const newProject = useCallback(() => go({ page: { kind: "project-form", id: null } }), [go]);
+  const editProject = useCallback((id: string) => go({ page: { kind: "project-form", id } }), [go]);
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const selectChat = useCallback((id: string) => {
     actions.setUnread(id, false);
-    navRef.current = "push";
-    setPage(null);
-    setActiveId(id);
-    if (onPhone()) setSidebarOpen(false);
-  }, []);
+    go({ chat: id });
+  }, [go]);
   const openSettings = useCallback((section: SectionId = "model") => {
     navRef.current = "push";
     setSettingsSection(section);
@@ -781,18 +726,12 @@ export function ChatApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, [newChat, openSettings]);
 
-  // The desktop app's menu. Listening means the app sends every menu command here (rather than
-  // the shortcuts above), so this handles them all.
   // The provider's name when its server is out on the internet: what "You're offline" names.
   const remoteName = isLocalAddress(settings.baseUrl)
     ? null
     : settings.provider === "custom"
       ? "The model server"
       : providerInfo(settings.provider).name;
-  const activeRef = useRef(activeId);
-  useEffect(() => {
-    activeRef.current = activeId;
-  }, [activeId]);
   // Opening a chat, or coming back to the window with it open, reads it.
   useEffect(() => {
     actions.setViewing(activeId);
@@ -801,38 +740,34 @@ export function ChatApp() {
     window.addEventListener("focus", seen);
     return () => window.removeEventListener("focus", seen);
   }, [activeId]);
-  useEffect(() => {
-    return window.chatAppDesktop?.onMenuAction?.((action) => {
-      if (action === "new-chat") newChat();
-      else if (action === "settings") openSettings();
-      else if (action === "toggle-sidebar") setSidebarOpen((o) => !o);
-      else if (action === "find") setFindKey((k) => k + 1);
-      else if (action === "search") setSearchOpen((o) => !o);
-      else if (action === "open-chat-window")
-        window.chatAppDesktop?.openWindow?.(activeRef.current ?? undefined);
-      else if (action === "export-chats")
-        exportAllChats().catch((e) => console.error("Export failed", e));
-      else if (action === "import-chats") {
-        setImporting(true);
-        openSettings("chats");
-      }
-    });
-  }, [newChat, openSettings]);
+  // The desktop app's menu. Listening means the app sends every menu command here (rather than
+  // the shortcuts above), so this handles them all.
+  const onMenu = useEffectEvent((action: string) => {
+    if (action === "new-chat") newChat();
+    else if (action === "settings") openSettings();
+    else if (action === "toggle-sidebar") setSidebarOpen((o) => !o);
+    else if (action === "find") setFindKey((k) => k + 1);
+    else if (action === "search") setSearchOpen((o) => !o);
+    else if (action === "open-chat-window") window.chatAppDesktop?.openWindow?.(activeId ?? undefined);
+    else if (action === "export-chats") exportAllChats().catch(() => note(CANT_SAVE_FILE));
+    else if (action === "import-chats") {
+      setImporting(true);
+      openSettings("chats");
+    }
+  });
+  useEffect(() => window.chatAppDesktop?.onMenuAction?.((action) => onMenu(action)), []);
 
   // Desktop: a prompt link (chat://new?prompt=…&model=…) adds to a new chat's draft and picks its
   // model. It's never sent for you; words from quick entry (⌥Space) are, once the new chat is on
   // screen (the next render), and leave its draft alone.
-  const sendRef = useRef(send);
-  useEffect(() => {
-    sendRef.current = send;
-  });
+  const sendWords = useEffectEvent((words: string) => void send(words));
   const sendQueued = useRef<string | null>(null);
   const [sendTick, setSendTick] = useState(0);
   useEffect(() => {
     const words = sendQueued.current;
     if (words === null) return;
     sendQueued.current = null;
-    sendRef.current(words);
+    sendWords(words);
   }, [sendTick]);
   useEffect(() => {
     return window.chatAppDesktop?.onOpenPrompt?.(({ prompt, model, send }) => {
@@ -848,39 +783,34 @@ export function ChatApp() {
 
   // Desktop: words quick entry sends to a chat that already exists. Listening waits until the
   // chats are read, and the app holds the words until then.
-  const quickReplyRef = useRef<(p: { chatId: string; text: string }) => void>(null);
-  useEffect(() => {
-    quickReplyRef.current = ({ chatId, text }) => {
-      const { settings, chats } = getState();
-      const target = chats.find((c) => c.id === chatId);
-      const route = quickReplyRoute(target, {
-        hasModel: !needsModel(settings) || Boolean(settings.model),
-        mustWait: Boolean(target) && queue.mustWait(chatId),
-      });
-      if (route === "gone") {
-        newChat();
-        insertIntoDraft(NEW_DRAFT, text);
-        setSendProblem({ key: NEW_DRAFT, text: QUICK_CHAT_GONE });
-        return;
-      }
-      selectChat(chatId);
-      if (route === "no-model") {
-        insertIntoDraft(chatId, text);
-        setSendProblem({ key: chatId, text: NO_MODEL });
-      } else if (route === "queue") queue.add(chatId, { text });
-      else {
-        // The person sending is what un-pauses waiting messages.
-        release(chatId);
-        const now = Date.now();
-        const message: Message = { id: uid(), role: "user", content: text, createdAt: now };
-        actions.upsertChat({ ...target!, messages: [...target!.messages, message], updatedAt: now });
-        void respondRef.current?.(chatId);
-      }
-    };
+  const quickReply = useEffectEvent(({ chatId, text }: { chatId: string; text: string }) => {
+    const { settings, chats } = getState();
+    const target = chats.find((c) => c.id === chatId);
+    const route = quickReplyRoute(target, {
+      hasModel: !needsFirstModel(settings),
+      mustWait: Boolean(target) && queue.mustWait(chatId),
+    });
+    if (route === "gone") {
+      newChat();
+      insertIntoDraft(NEW_DRAFT, text);
+      setSendProblem({ key: NEW_DRAFT, text: QUICK_CHAT_GONE });
+      return;
+    }
+    selectChat(chatId);
+    if (route === "no-model") {
+      insertIntoDraft(chatId, text);
+      setSendProblem({ key: chatId, text: NO_MODEL });
+    } else if (route === "queue") queue.add(chatId, { text });
+    else {
+      // The person sending is what un-pauses waiting messages.
+      release(chatId);
+      addMessage(chatId, userMessage(text));
+      void respond(chatId);
+    }
   });
   useEffect(() => {
     if (!ready) return;
-    return window.chatAppDesktop?.onQuickReply?.((p) => quickReplyRef.current?.(p));
+    return window.chatAppDesktop?.onQuickReply?.((p) => quickReply(p));
   }, [ready]);
 
   // Desktop: files and folders from Finder's Send to Chat, the Dock icon or Open With go into a
@@ -1008,7 +938,7 @@ export function ChatApp() {
   const sideShown = Boolean(chat) && !page && sideFor === chat?.id && !(openBlock && blockMessage);
   const closeSide = useCallback(() => {
     setSideFor(null);
-    document.querySelector<HTMLTextAreaElement>("main textarea[name=message]")?.focus();
+    focusComposer();
   }, []);
   const toggleSide = () => {
     if (sideShown) return closeSide();
@@ -1017,16 +947,13 @@ export function ChatApp() {
     setReviewId(null);
     setSideFor(chat.id);
   };
-  const toggleSideRef = useRef(toggleSide);
-  useEffect(() => {
-    toggleSideRef.current = toggleSide;
-  });
+  const onSideKey = useEffectEvent(toggleSide);
   // ⌘; opens and closes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key !== ";") return;
       e.preventDefault();
-      toggleSideRef.current();
+      onSideKey();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1155,8 +1082,8 @@ export function ChatApp() {
         }
       />
       {isAgent && !chat && <PreflightLine preflight={preflight} settings={settings} />}
-      {/* In a chat and on a project's page; the start screen already says this under the box. */}
-      {sendError && sendError !== NO_MODEL && (chat || project) && (
+      {/* With no model the start screen helps choose one instead (first-model.tsx). */}
+      {sendError && sendError !== NO_MODEL && (
         <p role="alert" className="mt-2 px-1 text-sm text-destructive">
           {sendError}
         </p>
@@ -1242,7 +1169,7 @@ export function ChatApp() {
               <button
                 onClick={newChat}
                 aria-label="New chat"
-                className="no-drag mr-1.5 flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                className={cn(iconButton, "mr-1.5")}
               >
                 <SquarePen className="size-[17px]" />
               </button>
@@ -1254,22 +1181,18 @@ export function ChatApp() {
               <button onClick={openProjects} className={crumb}>
                 <Folders className="size-[15px] shrink-0 text-faint" /> Projects
               </button>
-              {(
+              <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />
+              {page?.kind === "project-form" && formProject && (
                 <>
+                  <button onClick={() => newChatIn(formProject.id)} className={cn(crumb, "min-w-0")}>
+                    <span className="truncate">{formProject.name}</span>
+                  </button>
                   <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />
-                  {page?.kind === "project-form" && formProject && (
-                    <>
-                      <button onClick={() => newChatIn(formProject.id)} className={cn(crumb, "min-w-0")}>
-                        <span className="truncate">{formProject.name}</span>
-                      </button>
-                      <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />
-                    </>
-                  )}
-                  <span className="truncate font-medium">
-                    {page?.kind === "project-form" ? (formProject ? "Edit" : "New project") : project?.name}
-                  </span>
                 </>
               )}
+              <span className="truncate font-medium">
+                {page?.kind === "project-form" ? (formProject ? "Edit" : "New project") : project?.name}
+              </span>
             </nav>
           ) : (
             project && (
@@ -1278,7 +1201,7 @@ export function ChatApp() {
                   <ProjectMark project={project} size="sm" />
                   <span className="truncate @max-lg:sr-only">{project.name}</span>
                 </button>
-                {chat && <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />}
+                <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />
               </>
             )
           )}
@@ -1309,7 +1232,7 @@ export function ChatApp() {
               aria-label="Incognito chat"
               aria-pressed={incognito}
               title={incognito ? "Incognito is on: this chat won't be saved" : "Incognito chat: not saved"}
-              className={cn(headerButton, "aria-pressed:bg-foreground/6 aria-pressed:text-foreground")}
+              className={cn(iconButton, "aria-pressed:bg-foreground/6 aria-pressed:text-foreground")}
             >
               <Ghost className="size-[17px]" />
             </button>
@@ -1321,12 +1244,12 @@ export function ChatApp() {
                 aria-label={project.pinnedAt ? "Unpin project" : "Pin project"}
                 aria-pressed={Boolean(project.pinnedAt)}
                 title={project.pinnedAt ? "Unpin" : "Pin to the sidebar"}
-                className={cn(headerButton, "aria-pressed:text-foreground")}
+                className={cn(iconButton, "aria-pressed:text-foreground")}
               >
                 <Pin className={cn("size-[17px]", project.pinnedAt && "fill-current")} />
               </button>
               <DropdownMenu>
-                <DropdownMenuTrigger aria-label="Project options" className={headerButton}>
+                <DropdownMenuTrigger aria-label="Project options" className={iconButton}>
                   <MoreHorizontal className="size-[17px]" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-auto whitespace-nowrap">
@@ -1347,7 +1270,7 @@ export function ChatApp() {
               aria-label="Side chat"
               aria-pressed={sideShown}
               title="Side chat: ask about this chat without adding to it (⌘;)"
-              className={cn(headerButton, "aria-pressed:bg-foreground/6 aria-pressed:text-foreground")}
+              className={cn(iconButton, "aria-pressed:bg-foreground/6 aria-pressed:text-foreground")}
             >
               <MessageCircleQuestion className="size-[17px]" />
             </button>
@@ -1363,7 +1286,7 @@ export function ChatApp() {
                 onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id).catch(() => setSendError(CANT_OPEN_FOLDER))}
                 aria-label="Open the folder in Finder"
                 title={project.folder}
-                className="no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                className={iconButton}
               >
                 <FolderOpen className="size-[17px]" />
               </button>
@@ -1378,7 +1301,7 @@ export function ChatApp() {
             focusKey={findKey}
             onClose={() => {
               setFindKey(0);
-              document.querySelector<HTMLTextAreaElement>("main textarea[name=message]")?.focus();
+              focusComposer();
             }}
           />
         )}
@@ -1430,26 +1353,14 @@ export function ChatApp() {
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto px-6 pb-[14vh] has-data-first-model:justify-start has-data-first-model:pt-[8vh] has-data-first-model:pb-8">
             <div className="w-full max-w-[720px]">
               <h1 className="mb-7 text-center text-[28px] font-medium tracking-tight">
-                {project ? project.name : incognito ? "Incognito chat" : loaded ? greeting(settings.name) : "\u00a0"}
+                {incognito ? "Incognito chat" : loaded ? greeting(settings.name) : "\u00a0"}
               </h1>
-              {incognito && !project && (
+              {incognito && (
                 <p className="-mt-5 mb-7 text-center text-sm text-muted-foreground">
                   Not saved, not in Search or exports, and gone when you leave it.
                   {settings.memory?.trim() && " Your “About you” note isn’t sent."}
                   {!providerInfo(settings.provider).local &&
                     ` ${providerInfo(settings.provider).name === "Custom" ? "The model server" : providerInfo(settings.provider).name} still receives what you send.`}
-                </p>
-              )}
-              {project && (
-                <p className="-mt-5 mb-7 text-center text-sm text-muted-foreground">
-                  {project.instructions.trim() ? "Uses this project's instructions" : "No instructions yet"}
-                  {" · "}
-                  <button
-                    className="underline underline-offset-2 hover:text-foreground"
-                    onClick={() => editProject(project.id)}
-                  >
-                    Edit project
-                  </button>
                 </p>
               )}
               {composer}
@@ -1520,14 +1431,18 @@ export function ChatApp() {
 
       <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} projects={projects} onSelect={selectChat} />
 
-      <SettingsPanel
-        section={settingsSection}
-        onSection={showSection}
-        onClose={closeSettings}
-        startImport={importing}
-        settings={settings}
-        proxy={proxy}
-      />
+      {settingsUsed && (
+        <Suspense>
+          <SettingsPanel
+            section={settingsSection}
+            onSection={showSection}
+            onClose={closeSettings}
+            startImport={importing}
+            settings={settings}
+            proxy={proxy}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

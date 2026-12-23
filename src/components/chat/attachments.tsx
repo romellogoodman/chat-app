@@ -5,7 +5,6 @@ import { Camera, FileText, Folder, Paperclip, X } from "lucide-react";
 import {
   ACCEPT,
   folderAttachment,
-  formatSize,
   LIMITS_NOTE,
   listEntry,
   MAX_ATTACHMENTS,
@@ -16,6 +15,7 @@ import { bridgeText } from "@/lib/messages";
 import type { Attachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { controlButton, controlLabel } from "./control";
+import { fileSize } from "@/lib/format";
 
 const never = () => () => {};
 const SCREENSHOT_FAILED = "Chat couldn't take the screenshot. Try again.";
@@ -151,11 +151,9 @@ function mimeFromName(name: string) {
 export function AttachButton({
   onFiles,
   onPickDesktop,
-  disabled,
 }: {
   onFiles: (files: File[]) => void;
   onPickDesktop: () => void;
-  disabled?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const desktop = useDesktopPicker();
@@ -163,7 +161,6 @@ export function AttachButton({
     <>
       <button
         type="button"
-        disabled={disabled}
         title={`${desktop ? "Attach files or folders" : "Attach pictures or text files"}. ${LIMITS_NOTE}`}
         onClick={() => (desktop ? onPickDesktop() : input.current?.click())}
         className={controlButton}
@@ -227,7 +224,7 @@ function iconFor(a: Attachment) {
 
 function detail(a: Attachment) {
   if (a.kind === "folder") return a.path ?? a.name;
-  return `${a.name} · ${formatSize(a.size)}${a.truncated ? " · cut short" : ""}`;
+  return `${a.name} · ${fileSize(a.size)}${a.truncated ? " · cut short" : ""}`;
 }
 
 /** The draft's attachments at the top of the composer's card: pictures as thumbnails, the rest

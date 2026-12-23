@@ -47,18 +47,23 @@ import { actions, getState, type AgentStatus } from "@/lib/store";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "./project-mark";
+import { CANT_COPY, CANT_SAVE_FILE } from "@/lib/messages";
+import { iconButton } from "./control";
 
 export function SidebarToggle({ onClick }: { onClick: () => void }) {
   return (
     <button
       onClick={onClick}
       aria-label="Toggle sidebar"
-      className="no-drag flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+      className={iconButton}
     >
       <PanelLeft className="size-[17px]" />
     </button>
   );
 }
+
+/** A file being saved from the menu, which has closed by the time it fails. */
+const saved = (file: Promise<unknown>) => void file.catch(() => note(CANT_SAVE_FILE));
 
 /** Deletes a chat and offers it back for a few seconds. Reads the stored chat by id: the list's
  *  copy may hold stale messages. */
@@ -230,13 +235,13 @@ function ChatMenu({
               </DropdownMenuSub>
             )}
             {/* The list's Chat may hold stale messages; these read the stored one by id. */}
-            <DropdownMenuItem onClick={() => void exportChat(chat.id)}>
+            <DropdownMenuItem onClick={() => saved(exportChat(chat.id))}>
               <Download className="size-4" /> Export chat
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void copyMarkdown(chat.id)}>
+            <DropdownMenuItem onClick={() => void copyMarkdown(chat.id).then((ok) => ok || note(CANT_COPY))}>
               <Copy className="size-4" /> Copy as Markdown
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void downloadMarkdown(chat.id)}>
+            <DropdownMenuItem onClick={() => saved(downloadMarkdown(chat.id))}>
               <FileText className="size-4" /> Download .md
             </DropdownMenuItem>
             <DropdownMenuSeparator />

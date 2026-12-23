@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { savedChats } from "@/lib/store";
 import { requestJump } from "@/lib/jump";
-import { indexChats, queryTerms, searchChats, type SearchEntry, type SearchHit } from "@/lib/search";
+import { indexChats, matchRanges, queryTerms, searchChats, type SearchEntry, type SearchHit } from "@/lib/search";
 import type { Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ProjectMark } from "./project-mark";
@@ -116,7 +116,7 @@ function SearchBody({ projects, onSelect }: { projects: Project[]; onSelect: (ch
           aria-activedescendant={hits[current] ? `search-hit-${current}` : undefined}
           className="h-[52px] min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint"
         />
-        <kbd className="shrink-0 rounded-md bg-foreground/6 px-1.5 py-0.5 font-sans text-[11px] text-faint">Esc</kbd>
+        <kbd className="shrink-0 rounded-md bg-foreground/6 px-1.5 py-0.5 font-sans text-xs text-faint">Esc</kbd>
       </div>
       <div className="min-h-0 overflow-y-auto p-2">
         {!q.trim() && hits.length > 0 && <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-faint">Recent</p>}
@@ -191,12 +191,5 @@ function Snippet({ text, marks }: { text: string; marks: [number, number][] }) {
 
 /** The title with the query's words marked where they start a word. */
 function Marked({ text, q }: { text: string; q: string }) {
-  const terms = q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const marks: [number, number][] = [];
-  for (const t of terms) {
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "giu");
-    for (const m of text.matchAll(re)) marks.push([m.index, m.index + t.length]);
-  }
-  marks.sort((a, b) => a[0] - b[0]);
-  return <Snippet text={text} marks={marks} />;
+  return <Snippet text={text} marks={matchRanges(text, queryTerms(q))} />;
 }

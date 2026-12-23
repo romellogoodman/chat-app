@@ -2,14 +2,17 @@
 // The side panel for long text: a code block over LONG_BLOCK_LINES shows in the chat as a chip
 // (BlockChip, drawn by markdown.tsx) and opens here, beside the thread, in a plain editor. What is
 // changed here is saved into the reply itself, so it is what the model reads on the next turn.
-import { lazy, Suspense, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Copy, FileCode, X } from "lucide-react";
+import { lazy, Suspense, use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { FileCode, X } from "lucide-react";
 import { WidgetHostContext } from "@/components/gen-ui/context";
 import type { PreviewKind } from "@/lib/html-frame";
 import { codeFences } from "@/lib/markdown-blocks";
 import { actions } from "@/lib/store";
 import type { Message } from "@/lib/types";
-import { cn, copyText } from "@/lib/utils";
+import { useCopied } from "@/lib/use-copied";
+import { cn } from "@/lib/utils";
+import { iconButton } from "./control";
+import { CopyIcon } from "./copy-icon";
 
 // The frame's code is fetched the first time someone presses Preview.
 const HtmlPreview = lazy(() => import("./html-preview"));
@@ -126,8 +129,7 @@ export function TextPanel({
   const editable = !streaming && !message.steps;
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? fence?.body ?? "";
-  // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const copied = useCopied();
   const area = useRef<HTMLTextAreaElement>(null);
 
   // Follow the text down while it's written.
@@ -148,22 +150,13 @@ export function TextPanel({
     // The chip finds its panel by how the text starts.
     if (open?.messageId === message.id) setOpen({ ...open, key: keyOf(body) });
   };
-  const saveRef = useRef(save);
-  useEffect(() => {
-    saveRef.current = save;
-  });
+  const saveLatest = useEffectEvent(save);
   useEffect(() => {
     if (draft === null) return;
-    const t = setTimeout(() => saveRef.current(), 500);
+    const t = setTimeout(() => saveLatest(), 500);
     return () => clearTimeout(t);
   }, [draft]);
-  useEffect(() => () => saveRef.current(), []);
-
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(null), copied === "yes" ? 1500 : 2500);
-    return () => clearTimeout(t);
-  }, [copied]);
+  useEffect(() => () => saveLatest(), []);
 
   const shown = useOpenBlock()?.preview;
   if (!fence) return null;
@@ -175,8 +168,6 @@ export function TextPanel({
     save();
   };
   const lines = lineCount(text);
-  const iconButton =
-    "flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50";
   return (
     <aside className="flex h-full w-[min(540px,48%)] shrink-0 flex-col bg-sidebar" aria-label={nameOf(fence.lang)}>
       <div className="flex h-[52px] shrink-0 items-center gap-2 pr-2.5 pl-4">
@@ -203,14 +194,12 @@ export function TextPanel({
         )}
         <button
           type="button"
-          onClick={() => {
-            void copyText(text).then((ok) => setCopied(ok ? "yes" : "no"));
-          }}
-          aria-label={copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy"}
-          title={copied === "no" ? "Couldn't copy" : undefined}
+          onClick={() => void copied.copy(text)}
+          aria-label={copied.label()}
+          title={copied.state === "no" ? copied.label() : undefined}
           className={iconButton}
         >
-          {copied === "yes" ? <Check className="size-4" /> : copied === "no" ? <X className="size-4" /> : <Copy className="size-4" />}
+          <CopyIcon state={copied.state} />
         </button>
         <button type="button" onClick={onClose} aria-label="Close" className={iconButton}>
           <X className="size-4" />

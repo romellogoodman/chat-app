@@ -1,12 +1,13 @@
 "use client";
-import { lazy, memo, Suspense, use, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, use, useMemo, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { Check, Copy, X } from "lucide-react";
 import remend from "remend";
 import { LONG_BLOCK_LINES, openFenceLine, splitBlocks } from "@/lib/markdown-blocks";
-import { cn, copyText } from "@/lib/utils";
+import { useCopied } from "@/lib/use-copied";
+import { cn } from "@/lib/utils";
+import { CopyIcon } from "./copy-icon";
 import { UiFence } from "@/components/gen-ui/ui-fence";
 import { WidgetHostContext } from "@/components/gen-ui/context";
 import { BlockChip, previewKind } from "./text-panel";
@@ -37,10 +38,7 @@ function CodeBlock({
   /** The fence hasn't closed yet: no highlighting and no copy until it does. */
   incomplete?: boolean;
 }) {
-  // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const copied = useCopied();
   const lang = /language-([\w-]+)/.exec(className || "")?.[1];
   // In a reply, a long block is a chip that opens beside the chat (text-panel.tsx).
   const inReply = use(WidgetHostContext);
@@ -50,13 +48,6 @@ function CodeBlock({
   const [shown, setShown] = useState<string | null>(null);
   const previewing = kind !== null && shown === code;
   const long = Boolean(inReply) && code.split("\n").length > LONG_BLOCK_LINES;
-  const copy = () => {
-    void copyText(code.replace(/\n$/, "")).then((ok) => {
-      setCopied(ok ? "yes" : "no");
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(null), ok ? 1500 : 2500);
-    });
-  };
   if (long) return <BlockChip code={code} lang={lang} incomplete={incomplete} />;
   return (
     <div
@@ -85,20 +76,14 @@ function CodeBlock({
             </button>
           )}
           <button
-            onClick={copy}
-            aria-label={copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy code"}
-            title={copied === "no" ? "Couldn't copy" : undefined}
+            onClick={() => void copied.copy(code.replace(/\n$/, ""))}
+            aria-label={copied.label("Copy code")}
+            title={copied.state === "no" ? copied.label() : undefined}
             className="flex size-6 items-center justify-center rounded-md outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            {copied === "yes" ? (
-              <Check className="size-3.5" />
-            ) : copied === "no" ? (
-              <X className="size-3.5" />
-            ) : (
-              <Copy className="size-3.5" />
-            )}
+            <CopyIcon state={copied.state} className="size-3.5" />
             <span className="sr-only" aria-live="polite">
-              {copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : ""}
+              {copied.label("")}
             </span>
           </button>
           </div>

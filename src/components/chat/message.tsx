@@ -1,15 +1,12 @@
 "use client";
 import { lazy, memo, Suspense, use, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Pencil,
   RotateCcw,
   Split,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import {
   Tooltip,
@@ -17,7 +14,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { Message } from "@/lib/types";
-import { cn, copyText } from "@/lib/utils";
+import { useCopied } from "@/lib/use-copied";
+import { cn } from "@/lib/utils";
+import { splitSaid } from "@/lib/messages";
+import { iconButton } from "./control";
+import { CopyIcon } from "./copy-icon";
 import { versionCount, versionIndex } from "@/lib/versions";
 import { isToolPart } from "@/lib/gen-ui/parts";
 import { WidgetHostContext } from "@/components/gen-ui/context";
@@ -75,7 +76,8 @@ function IconAction({
             disabled={disabled}
             aria-label={label}
             className={cn(
-              "flex size-[30px] items-center justify-center rounded-lg text-faint outline-none hover:bg-foreground/6 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-35 disabled:hover:bg-transparent",
+              iconButton,
+              "disabled:opacity-35 disabled:hover:bg-transparent",
               className,
             )}
           />
@@ -168,9 +170,7 @@ const actionButton =
  * then "The server said: …" or a "Details: …" line.
  */
 function ReplyError({ error, onRetry, onSettings }: { error: string; onRetry?: () => void; onSettings?: () => void }) {
-  const cut = error.search(/\s(?:The server said|Details): /);
-  const plain = cut < 0 ? error : error.slice(0, cut);
-  const details = cut < 0 ? "" : error.slice(cut).replace(/^\s(?:The server said|Details): /, "");
+  const { plain, details } = splitSaid(error);
   // A sentence that points at Settings gets the button that goes there.
   const settings = onSettings && plain.includes("Settings ›");
   return (
@@ -242,24 +242,16 @@ export const MessageView = memo(function MessageView({
     // Back to where the person was, once the button is drawn again.
     requestAnimationFrame(() => editButton.current?.focus());
   };
-  // "Copied" only once the clipboard has taken it; a refusal says so on the same button.
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const copy = () => {
-    const done = (state: "yes" | "no") => {
-      setCopied(state);
-      setTimeout(() => setCopied(null), state === "yes" ? 1200 : 2500);
-    };
-    copyText(message.content).then((ok) => done(ok ? "yes" : "no"));
-  };
+  const copied = useCopied();
+  const copy = () => void copied.copy(message.content);
   // One object for the reply's widgets while it streams: a new one each render would make React
   // search the whole reply for context readers on every streamed frame.
   const host = useMemo(
     () => ({ messageId: message.id, state: message.widgetState, streaming }),
     [message.id, message.widgetState, streaming],
   );
-  const copyLabel = copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy";
-  const copyIcon =
-    copied === "yes" ? <Check className="size-4" /> : copied === "no" ? <X className="size-4" /> : <Copy className="size-4" />;
+  const copyLabel = copied.label();
+  const copyIcon = <CopyIcon state={copied.state} />;
 
   if (message.role === "user") {
     return (
