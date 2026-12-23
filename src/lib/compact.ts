@@ -7,12 +7,14 @@
 import type { ChatMessage } from "./attachments";
 import { streamChat } from "./client";
 import { estimateTokens } from "./context";
-import { JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
+import { hasWidgets, usesTools, widgetPrompt } from "./gen-ui/tools";
 import { memoryBlock } from "./memory";
 import type { Chat, ChatSummary, Message, Settings } from "./types";
 
 /** A rough cost for one picture; servers count them differently and none says before a send. */
 const IMAGE_TOKENS = 768;
+/** The same for the controls of widgets on screen. */
+const WIDGET_LIST_TOKENS = 150;
 
 /** Messages that go to the model: a reply that failed with nothing written is left out. */
 export function sendable(messages: Message[]) {
@@ -39,13 +41,9 @@ export function messageTokens(m: Pick<ChatMessage, "content" | "images">) {
 /** Tokens every send carries before the conversation: the system prompt, the person's memory and
  *  the widget prompt. */
 export function promptTokens(settings: Pick<Settings, "systemPrompt" | "memory" | "interactive" | "provider">) {
-  const widgets =
-    settings.interactive === "off"
-      ? ""
-      : settings.interactive === "tools" && settings.provider !== "anthropic"
-        ? TOOLS_PROMPT
-        : JSON_PROMPT;
-  return estimateTokens(settings.systemPrompt.trim()) + estimateTokens(memoryBlock(settings)) + estimateTokens(widgets);
+  // The list of controls that goes with widgets on screen (bridge.ts) is a few short lines.
+  const list = usesTools(settings) && hasWidgets() ? WIDGET_LIST_TOKENS : 0;
+  return estimateTokens(settings.systemPrompt.trim()) + estimateTokens(memoryBlock(settings)) + estimateTokens(widgetPrompt(settings)) + list;
 }
 
 /** Where to cut `tokens` (one count per message, oldest first) so the messages from the returned

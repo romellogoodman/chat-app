@@ -29,6 +29,12 @@ export function withDetails(plain: string, raw?: string | null, max = 600) {
   return `${plain}\nDetails: ${text.length > max ? `${text.slice(0, max).trimEnd()}…` : text}`;
 }
 
+/** What the two above put together, apart again: the plain part, and the raw words if there are any. */
+export function splitSaid(text: string): { plain: string; details: string } {
+  const m = /\s(?:The server said|Details): /.exec(text);
+  return m ? { plain: text.slice(0, m.index), details: text.slice(m.index + m[0].length) } : { plain: text, details: "" };
+}
+
 /** Errors from the desktop app arrive as "Error invoking remote method '…': Error: <message>". */
 export function bridgeText(e: unknown) {
   return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
@@ -81,6 +87,10 @@ export function serverError(status: number, said = "", who = "The model server")
   else plain = `${who} refused the request.`;
   return withSaid(plain, said);
 }
+
+/** A file that couldn't be written: an export, or one chat saved. */
+export const CANT_SAVE_FILE = "Chat couldn't save that file. Check that the disk has room and that you can save in that folder, then try again.";
+export const CANT_COPY = "Chat couldn't copy that. Click in the window, then try again.";
 
 /** A project's folder that won't open in Finder. */
 export const CANT_OPEN_FOLDER = "Chat couldn't open the folder. It may have been moved or deleted: choose it again in Edit project.";

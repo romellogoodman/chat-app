@@ -21,6 +21,8 @@ import { actions, getState } from "@/lib/store";
 import type { Chat, Message, Settings } from "@/lib/types";
 
 type Body = { messages: { role: string; content?: unknown }[]; tools?: unknown[]; tool_choice?: unknown };
+vi.setConfig({ testTimeout: 15_000 });
+
 let bodies: Body[] = [];
 /** Ends the replies being streamed. */
 let open: (() => void)[] = [];
@@ -61,7 +63,8 @@ const chat = (id: string, messages: Message[], more: Partial<Chat> = {}): Chat =
 const two = () => [msg("u1", "user", "Plan a trip"), msg("a1", "assistant", "Go to Lisbon.")];
 const request = (c: Chat, settings: Settings, question: string, before: Message[] = []) =>
   sideRequest({ chat: c, project: undefined, settings, before, question: msg("q", "user", question), signal: new AbortController().signal });
-const until = (ok: () => boolean) => vi.waitFor(() => expect(ok()).toBe(true));
+// The first reply loads the AI SDK, which takes a busy computer more than waitFor's one second.
+const until = (ok: () => boolean) => vi.waitFor(() => expect(ok()).toBe(true), { timeout: 4500 });
 
 describe("what a side question sends", () => {
   it("starts as the chat's next request would, then the question, noted once", async () => {

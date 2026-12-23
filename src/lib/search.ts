@@ -50,14 +50,21 @@ export function queryTerms(q: string) {
   return [...new Set(q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean))];
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A term at the start of a word. */
-const termRe = (t: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(t)}`, "iu");
+const termRe = (t: string, flags = "iu") =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, flags);
+
+/** Where the terms start a word in `text`, as [start, end) pairs in order. */
+export function matchRanges(text: string, terms: string[]): [number, number][] {
+  return terms
+    .flatMap((t) => [...text.matchAll(termRe(t, "giu"))].map((m): [number, number] => [m.index, m.index + m[0].length]))
+    .sort((a, b) => a[0] - b[0]);
+}
 
 export function searchChats(entries: SearchEntry[], q: string, limit = 50): SearchHit[] {
   const terms = queryTerms(q);
   if (!terms.length) return [];
-  const res = terms.map(termRe);
+  const res = terms.map((t) => termRe(t));
   const scored: { hit: SearchHit; score: number; entry: SearchEntry; first: number }[] = [];
   for (const e of entries) {
     let score = 0;
@@ -113,11 +120,6 @@ function snippet(body: string, at: number, terms: string[]) {
   const tail = end < body.length && body[end + 1] !== " " ? "…" : "";
   const raw = body.slice(start, end).trim();
   const text = lead + raw + tail;
-  const marks: [number, number][] = [];
-  for (const t of terms) {
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escape(t)}`, "giu");
-    for (const m of raw.matchAll(re)) marks.push([m.index + lead.length, m.index + lead.length + t.length]);
-  }
-  marks.sort((a, b) => a[0] - b[0]);
+  const marks = matchRanges(raw, terms).map(([s, e]): [number, number] => [s + lead.length, e + lead.length]);
   return { text, marks };
 }

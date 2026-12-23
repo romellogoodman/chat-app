@@ -1,5 +1,5 @@
 // Dictation's rules (ported from orcc's src/lib/whisper.mjs), shared by the browser
-// (components/chat/use-voice.ts) and the server's warm transcriber (app/api/transcribe/).
+// (components/chat/voice.tsx) and the server's warm transcriber (app/api/transcribe/).
 //
 // While the user talks, the recorder hands over a slice of audio every LIVE_SLICE_MS, and every
 // LIVE_EVERY_MS (when the last pass is back) the audio so far goes to /api/transcribe again. Its

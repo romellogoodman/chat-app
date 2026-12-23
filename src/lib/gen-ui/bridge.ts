@@ -12,13 +12,13 @@ import { sendable } from "../compact";
 import type { ChatMessage } from "../attachments";
 import { getState } from "../store";
 import { pageToolText } from "./parts";
+import { WIDGET_ROOT } from "./tools";
 import type { Message } from "../types";
 
-const ROOT = "[data-gen-ui]";
 
 function rootOf(ref: string): HTMLElement | null {
   try {
-    return elementOf(ref)?.closest<HTMLElement>(ROOT) ?? null;
+    return elementOf(ref)?.closest<HTMLElement>(WIDGET_ROOT) ?? null;
   } catch {
     return null;
   }
@@ -98,7 +98,7 @@ export function withWidgetChanges(history: ChatMessage[], messages: Message[], p
 /** The widget roots of the newest reply that has any. Older replies stay out of the model's reach,
  *  so a name like "Pie" can't fit two widgets. */
 function scope() {
-  const roots = [...document.querySelectorAll<HTMLElement>(ROOT)];
+  const roots = [...document.querySelectorAll<HTMLElement>(WIDGET_ROOT)];
   const newest = roots.at(-1)?.dataset.messageId;
   return { inScope: roots.filter((r) => r.dataset.messageId === newest), outOfScope: roots.filter((r) => r.dataset.messageId !== newest) };
 }
@@ -184,11 +184,6 @@ async function act(steps: { ref: string; action: string; args?: unknown[] }[], s
   }
 }
 
-/** Whether any widget is on screen for the model to change. */
-export function hasWidgets() {
-  return typeof document !== "undefined" && document.querySelector(ROOT) !== null;
-}
-
 /** The bridge as AI SDK tools whose execute runs in this page. */
 export const widgetTools = {
   widgets_snapshot: tool({
@@ -218,10 +213,6 @@ export const widgetTools = {
     toModelOutput: ({ output }) => ({ type: "text", value: pageToolText(output) }),
   }),
 };
-
-/** The prompt for changing widgets. It goes at the front of the request, so it never changes; what
- *  is on screen goes at the end (withWidgetsOnScreen). */
-export const ACT_PROMPT = `Widgets you showed earlier are still on screen, and you can change them in place with widgets_act. When the person asks to see or change something in one ("show me Pie" when Pie is one of the tabs, "pick Wednesday", "tick the first step"), call widgets_act instead of answering in words or showing a new widget, then say in one short sentence what you changed. The app lists the controls on screen after the person's newest message.`;
 
 /** One control on screen in a few words, like `tabs "Charts": Bar (open), Line, Pie`. */
 function controlLine(c: AgentComponent) {

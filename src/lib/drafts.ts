@@ -5,6 +5,7 @@
 // when a chat or project is gone, so this module knows nothing about chats itself.
 import { useSyncExternalStore } from "react";
 import type { Attachment } from "./types";
+import { pruneStored } from "./utils";
 
 export const DRAFT_PREFIX = "chat-app:draft:";
 /** The new chat's draft, and the new incognito chat's (memory only). */
@@ -152,14 +153,7 @@ export function moveDraft(from: string, to: string) {
 
 /** At start: removes saved drafts whose chat or project no longer exists. */
 export function pruneDrafts(exists: (key: string) => boolean) {
-  try {
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-    for (const item of keys) {
-      if (!item?.startsWith(DRAFT_PREFIX)) continue;
-      const key = item.slice(DRAFT_PREFIX.length);
-      if (key !== NEW_DRAFT && !exists(key)) localStorage.removeItem(item);
-    }
-  } catch {}
+  pruneStored(DRAFT_PREFIX, (key) => key === NEW_DRAFT || exists(key));
 }
 
 /** The draft the composer on screen holds; null when no composer is (the Projects pages). */

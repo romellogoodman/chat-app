@@ -1,6 +1,7 @@
 // The kit as AI SDK tools, and what the model is told about it in each mode.
 import { tool } from "ai";
 import { chartSchema, choicesSchema, stepsSchema, variantsSchema, type WidgetType } from "./schemas";
+import type { Settings } from "../types";
 
 const DESCRIPTIONS: Record<WidgetType, string> = {
   variants:
@@ -28,3 +29,28 @@ export const JSON_PROMPT = `You can show small interactive widgets inside your r
 - {"type":"chart","kind":"bar|line|dot","title":"…","unit":"…","rows":[{"label":"…","value":12,"group":"…"}]} for numbers (group is optional)
 - {"type":"steps","title":"…","steps":[{"text":"…","detail":"…"}]} for a checklist
 When the person writes "more like <name>", show new variants built around that one.`;
+
+/** Every widget's outer element. */
+export const WIDGET_ROOT = "[data-gen-ui]";
+
+/** Whether any widget is on screen for the model to change. */
+export function hasWidgets() {
+  return typeof document !== "undefined" && document.querySelector(WIDGET_ROOT) !== null;
+}
+
+/** The prompt for changing widgets. It goes at the front of the request, so it never changes; what
+ *  is on screen goes at the end (withWidgetsOnScreen). */
+const ACT_PROMPT = `Widgets you showed earlier are still on screen, and you can change them in place with widgets_act. When the person asks to see or change something in one ("show me Pie" when Pie is one of the tabs, "pick Wednesday", "tick the first step"), call widgets_act instead of answering in words or showing a new widget, then say in one short sentence what you changed. The app lists the controls on screen after the person's newest message.`;
+
+/** Whether widgets go through tool calls. Anthropic has no tools here, so it gets widgets the
+ *  Inline JSON way. */
+export function usesTools(settings: Pick<Settings, "interactive" | "provider">) {
+  return settings.interactive === "tools" && settings.provider !== "anthropic";
+}
+
+/** The widget prompt a send carries, which counting its tokens reads too (compact.ts). */
+export function widgetPrompt(settings: Pick<Settings, "interactive" | "provider">) {
+  if (settings.interactive === "off") return "";
+  if (!usesTools(settings)) return JSON_PROMPT;
+  return hasWidgets() ? `${TOOLS_PROMPT}\n\n${ACT_PROMPT}` : TOOLS_PROMPT;
+}

@@ -3,6 +3,7 @@
 // incognito chat reaches disk.
 import { useSyncExternalStore } from "react";
 import type { Row } from "./diff";
+import { fenceFor } from "./quote";
 
 export type Line = Pick<Row, "kind" | "n" | "at" | "text">;
 
@@ -73,8 +74,7 @@ function quote(lines: Line[], marked: boolean) {
   if (shown.length > QUOTE_HEAD + QUOTE_TAIL + 1)
     shown = [...shown.slice(0, QUOTE_HEAD), `… (${shown.length - QUOTE_HEAD - QUOTE_TAIL} more lines)`, ...shown.slice(-QUOTE_TAIL)];
   const body = shown.join("\n");
-  const longest = Math.max(2, ...(body.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = "`".repeat(longest + 1);
+  const fence = fenceFor(body);
   return `${fence}\n${body}\n${fence}`;
 }
 

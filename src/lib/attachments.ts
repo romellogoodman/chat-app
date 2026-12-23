@@ -4,6 +4,7 @@
 // each, as bytes: src/lib/storage/pictures.ts) and goes into every export and every send, so sizes
 // are capped: pictures are shrunk, text is cut off.
 import type { Attachment, Message } from "./types";
+import { fenceFor } from "./quote";
 
 /** Most attachments on one message. */
 export const MAX_ATTACHMENTS = 10;
@@ -163,21 +164,16 @@ export async function listEntry(entry: FileSystemDirectoryEntry): Promise<string
   return names.sort((a, b) => a.localeCompare(b));
 }
 
-function fence(text: string) {
-  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((m) => m.length));
-  return "`".repeat(longest + 1);
-}
-
 /** The words of a message plus its text files and folders as fenced context. */
 export function messageText(m: Pick<Message, "content" | "attachments">) {
   const parts = [m.content];
   for (const a of m.attachments ?? []) {
     if (a.kind === "text") {
-      const f = fence(a.text ?? "");
+      const f = fenceFor(a.text ?? "");
       const lang = /\.([a-z0-9]+)$/i.exec(a.name)?.[1] ?? "";
       parts.push(`Attached file \`${a.name}\`${a.truncated ? ` (cut at ${TEXT_MAX_CHARS} characters)` : ""}:\n${f}${lang}\n${a.text}\n${f}`);
     } else if (a.kind === "folder") {
-      const f = fence(a.text ?? "");
+      const f = fenceFor(a.text ?? "");
       parts.push(`Attached folder \`${a.path ?? a.name}\` (top-level names only, not their contents):\n${f}\n${a.text}\n${f}`);
     }
   }
@@ -202,10 +198,4 @@ export function toChatMessage(m: Message): ChatMessage {
 export function splitDataUrl(url: string) {
   const m = /^data:([^;,]+);base64,([\s\S]*)$/.exec(url);
   return m ? { mime: m[1], data: m[2] } : null;
-}
-
-export function formatSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }

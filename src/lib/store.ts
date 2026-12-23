@@ -63,7 +63,8 @@ let storage: ChatStorage | null = null;
 const savedChatById = new Map<string, Chat>();
 const savedProjectById = new Map<string, Project>();
 let markReady: () => void = () => {};
-const whenReady = new Promise<void>((resolve) => (markReady = resolve));
+/** Resolves once the chats have been read. The first getState() starts that. */
+export const whenReady = new Promise<void>((resolve) => (markReady = resolve));
 
 const byUpdated = (a: Chat, b: Chat) => b.updatedAt - a.updatedAt;
 

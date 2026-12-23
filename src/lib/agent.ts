@@ -7,7 +7,7 @@
 import type { AgentAnswer, AgentEvent } from "../../desktop/bridge";
 import { memoryBlock, settingsForChat } from "./memory";
 import { fillPrompt } from "./prompts";
-import { actions, getState, uid } from "./store";
+import { actions, getState, uid, whenReady } from "./store";
 import { contextLength } from "./context";
 import { interruptRun, unsettled } from "./agent-runs";
 import { bridgeText, NO_ANTHROPIC_KEY, NO_MODEL, withDetails } from "./messages";
@@ -414,7 +414,8 @@ export function listenForAgents() {
 async function settleStaleRuns() {
   const bridge = desktop();
   // The chats come from the database a moment after the page does.
-  while (!getState().ready) await new Promise((r) => setTimeout(r, 50));
+  getState();
+  await whenReady;
   for (const chat of getState().chats) {
     if (!chat.agent || !chat.messages.some(unsettled)) continue;
     if (live.has(chat.id)) continue;

@@ -28,15 +28,3 @@ export function clearJump() {
 export function useJump() {
   return useSyncExternalStore(subscribe, () => pending, () => null);
 }
-
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** Where the words start a word in `text`, as [start, end) pairs in order. */
-export function matchRanges(text: string, terms: string[]): [number, number][] {
-  const out: [number, number][] = [];
-  for (const term of terms) {
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escape(term)}`, "giu");
-    for (const m of text.matchAll(re)) out.push([m.index, m.index + m[0].length]);
-  }
-  return out.sort((a, b) => a[0] - b[0]);
-}

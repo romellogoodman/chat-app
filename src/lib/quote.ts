@@ -9,11 +9,14 @@ function raw(node: QuoteNode): string {
   return typeof node === "string" ? node : node.children.map(raw).join("");
 }
 
+/** A longer fence than anything inside, so text that itself holds ``` stays whole. */
+export function fenceFor(text: string) {
+  return "`".repeat(Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
+}
+
 export function fenced(code: string, lang = "") {
   const body = code.replace(/^\n+|\s+$/g, "");
-  // A longer fence than anything inside, so code that itself holds ``` stays whole.
-  const longest = Math.max(2, ...[...body.matchAll(/`{3,}/g)].map((m) => m[0].length));
-  const fence = "`".repeat(longest + 1);
+  const fence = fenceFor(body);
   return `${fence}${lang}\n${body}\n${fence}`;
 }
 

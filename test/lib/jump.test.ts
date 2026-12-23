@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchRanges } from "@/lib/jump";
+import { matchRanges } from "@/lib/search";
 
 describe("matchRanges", () => {
   it("finds words that start a word, whatever the case", () => {

@@ -4,12 +4,12 @@
 // the page's first download.
 import { anthropicChat } from "./anthropic";
 import { isStepCount, readUIMessageStream, streamText, toUIMessageStream, type ToolSet, type UIMessage } from "ai";
-import { genUITools, JSON_PROMPT, TOOLS_PROMPT } from "./gen-ui/tools";
+import { genUITools, hasWidgets, usesTools, widgetPrompt } from "./gen-ui/tools";
 import type { ChatMessage } from "./attachments";
 import { viaServer, type ReplySoFar, type StreamOptions } from "./client";
 import { chatModel, modelMessages } from "./model";
 import { isToolPart } from "./gen-ui/parts";
-import { ACT_PROMPT, hasWidgets, widgetTools, withWidgetsOnScreen } from "./gen-ui/bridge";
+import { widgetTools, withWidgetsOnScreen } from "./gen-ui/bridge";
 import { fillPrompt } from "./prompts";
 import type { MessagePart, Settings } from "./types";
 
@@ -42,15 +42,12 @@ export async function streamChat(
   // Fill {{date}} and {{model}} in the system prompt at send time.
   messages = messages.map((m) => (m.role === "system" ? { ...m, content: fillPrompt(m.content, settings.model) } : m));
   const server = await viaServer(settings);
-  // Anthropic has no tools here, so it gets widgets the Inline JSON way.
-  const tools = settings.interactive === "tools" && settings.provider !== "anthropic";
+  const tools = usesTools(settings);
   // With widgets on screen, Tools mode can also change them in place (src/lib/gen-ui/bridge.ts).
   const act = tools && hasWidgets();
   if (act && !answerOnly) messages = withWidgetsOnScreen(messages);
-  if (settings.interactive !== "off") {
-    const prompt = tools ? (act ? `${TOOLS_PROMPT}\n\n${ACT_PROMPT}` : TOOLS_PROMPT) : JSON_PROMPT;
-    messages = [{ role: "system", content: prompt }, ...messages];
-  }
+  const prompt = widgetPrompt(settings);
+  if (prompt) messages = [{ role: "system", content: prompt }, ...messages];
   // No temperature for Claude: the API version this SDK speaks (2026-10-21) refuses one on every model.
   if (settings.provider === "anthropic") {
     const reply: ReplySoFar = { content: "", reasoning: "" };

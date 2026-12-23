@@ -5,6 +5,7 @@
 // sends by surprise. ./queue-run.ts decides when a waiting message goes.
 import { useSyncExternalStore } from "react";
 import type { Attachment } from "./types";
+import { pruneStored } from "./utils";
 
 export const QUEUE_PREFIX = "chat-app:queue:";
 /** Past this, a chat's waiting attachments aren't written: localStorage is small, and drafts and
@@ -183,12 +184,7 @@ export function forgetQueue(chatId: string) {
 
 /** At start: removes saved queues whose chat no longer exists. */
 export function pruneQueues(exists: (chatId: string) => boolean) {
-  try {
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-    for (const key of keys) {
-      if (key?.startsWith(QUEUE_PREFIX) && !exists(key.slice(QUEUE_PREFIX.length))) localStorage.removeItem(key);
-    }
-  } catch {}
+  pruneStored(QUEUE_PREFIX, exists);
 }
 
 /** Another tab or window changed a chat's queue: follow it, so nothing sends twice. A queue this

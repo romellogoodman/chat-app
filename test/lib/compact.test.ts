@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/lib/attachments";
 import { DEFAULT_SETTINGS, type Settings } from "@/lib/types";
 
@@ -183,5 +183,19 @@ describe("summarize", () => {
     expect(body).toMatch(/Assistant: STARTm+\n\[…\]\nm+END/);
     // (4096 − 200 − 256) tokens of room, at four characters each, less the fixed text.
     expect(body.length).toBeLessThan((4096 - 200 - 256) * 4 + 100);
+  });
+});
+
+describe("promptTokens with widgets on screen", () => {
+  const settings = { systemPrompt: "", memory: "", interactive: "tools", provider: "lmstudio" } as const;
+  afterEach(() => vi.unstubAllGlobals());
+  it("counts the extra prompt and list Tools mode sends for them", () => {
+    const without = promptTokens(settings);
+    vi.stubGlobal("document", { querySelector: () => ({}) });
+    expect(promptTokens(settings)).toBeGreaterThan(without + 200);
+    // Inline JSON can't change widgets in place, so it sends nothing more.
+    const json = promptTokens({ ...settings, interactive: "json" });
+    vi.unstubAllGlobals();
+    expect(promptTokens({ ...settings, interactive: "json" })).toBe(json);
   });
 });

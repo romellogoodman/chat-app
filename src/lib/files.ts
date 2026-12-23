@@ -4,8 +4,9 @@ import { chatsZip, isChatsZip, readChatsZip } from "./chats-zip";
 import { readZipText, isZip } from "./importers/zip";
 import { chatToMarkdown, parseImport, parseImportData, toChatsFile, type ParsedImport, type PortableProject } from "./portable";
 import { putProjectFileTexts, readProjectFiles } from "./project-files";
-import { actions, getState, savedChats } from "./store";
+import { actions, getState, savedChats, whenReady } from "./store";
 import type { Project } from "./types";
+import { copyText } from "./utils";
 
 /** Saves `content` as `name` (.json or .md text, or a .zip Blob). Resolves false if the person
  *  cancelled the dialog. */
@@ -105,6 +106,9 @@ async function portableProjects(projects: Project[]): Promise<PortableProject[]>
 /** Every chat in one .zip, with the projects and, unless `pictures` is false, each picture once.
  *  Resolves false if cancelled. */
 export async function exportAllChats({ pictures = true }: { pictures?: boolean } = {}) {
+  // Asked for as the page opens, it waits for the chats: an empty export would look like a good one.
+  getState();
+  await whenReady;
   const { projects } = getState();
   const now = new Date();
   const zip = await chatsZip(savedChats(), await portableProjects(projects), { pictures }, now);
@@ -158,9 +162,10 @@ export function downloadMarkdown(id: string) {
   if (!chat) return Promise.resolve(false);
   return saveFile(`${fileSlug(chat.title)}.md`, chatToMarkdown(chat));
 }
-export async function copyMarkdown(id: string) {
+/** False when the browser refused the clipboard. */
+export function copyMarkdown(id: string) {
   const chat = getState().chats.find((c) => c.id === id);
-  if (chat) await navigator.clipboard.writeText(chatToMarkdown(chat));
+  return chat ? copyText(chatToMarkdown(chat)) : Promise.resolve(false);
 }
 
 /** Asks for a chats file (or a ChatGPT or Claude export) and merges it in; a sentence saying what

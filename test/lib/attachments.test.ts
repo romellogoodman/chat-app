@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   folderAttachment,
-  formatSize,
   FOLDER_MAX_ENTRIES,
   IMAGE_MAX_BYTES,
   MAX_ATTACHMENTS,
@@ -137,12 +136,4 @@ describe("what goes to the model", () => {
     expect(splitDataUrl("data:text/plain,hello")).toBeNull();
     expect(splitDataUrl("https://example.com/a.png")).toBeNull();
   });
-
-  it.each([
-    [0, "0 B"],
-    [1023, "1023 B"],
-    [1024, "1 KB"],
-    [1536, "2 KB"],
-    [5 * 1024 * 1024, "5.0 MB"],
-  ])("formatSize(%i) is %s", (n, s) => expect(formatSize(n)).toBe(s));
 });

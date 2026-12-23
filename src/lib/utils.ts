@@ -9,3 +9,11 @@ export async function copyText(text: string) {
     return false;
   }
 }
+
+/** Removes what localStorage keeps under `prefix` for things that no longer exist. */
+export function pruneStored(prefix: string, exists: (key: string) => boolean) {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of keys) if (key?.startsWith(prefix) && !exists(key.slice(prefix.length))) localStorage.removeItem(key);
+  } catch {}
+}

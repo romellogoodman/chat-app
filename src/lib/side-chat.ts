@@ -12,7 +12,7 @@ import { NO_MODEL } from "./messages";
 import { isLocalAddress } from "./notices";
 import { chatHistory, fitRequest } from "./request";
 import { getState, uid } from "./store";
-import { needsModel, type Chat, type ChatSummary, type Message, type Project, type Settings } from "./types";
+import { needsFirstModel, type Chat, type ChatSummary, type Message, type Project, type Settings } from "./types";
 
 export type Side = {
   /** Question, answer, question, answer. */
@@ -187,7 +187,7 @@ export function askSide(chatId: string) {
   const content = draft.trim();
   if (!content || status !== "idle") return;
   const { settings } = getState();
-  if (needsModel(settings) && !settings.model) return put(chatId, { problem: NO_MODEL });
+  if (needsFirstModel(settings)) return put(chatId, { problem: NO_MODEL });
   const question: Message = { id: uid(), role: "user", content, createdAt: Date.now() };
   put(chatId, { messages: [...messages, question], draft: "", status: "waiting", problem: undefined });
   runWaiting();
