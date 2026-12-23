@@ -255,3 +255,18 @@ describe("the agent's questions", () => {
     expect(tool(replies(id)[0], "t1")).toMatchObject({ status: "error", output: "Stopped." });
   });
 });
+
+describe("changing the approval mode during a run", () => {
+  it("leaves the run and its open card alone, and restarts the agent for the next message", async () => {
+    const stopAgent = vi.fn(async () => {});
+    Object.assign(bridge, { stopAgent });
+    const id = agentChat();
+    await agent.sendToAgent(id, "go");
+    send(id, { type: "start", at: Date.now() }, ...call(id, "t1"), { type: "approval", requestId: "a1", toolCallId: "t1", tool: "bash", options: [] });
+    agent.setApprovalMode(id, "ask");
+    expect(stopAgent).not.toHaveBeenCalled();
+    send(id, done("t1"), settled(1));
+    await agent.sendToAgent(id, "next");
+    expect(stopAgent).toHaveBeenCalledWith(id);
+  });
+});

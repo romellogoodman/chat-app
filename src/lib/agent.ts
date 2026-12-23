@@ -43,6 +43,8 @@ type Run = {
 const live = new Map<string, Run>();
 /** Per chat: the last run's end checkpoint being taken. The next run waits for it. */
 const ending = new Map<string, Promise<void>>();
+/** Chats whose approval mode changed during a run: their pi restarts before the next one. */
+const outdated = new Set<string>();
 
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
@@ -401,6 +403,8 @@ export function listenForAgents() {
 /** On load: chats whose last run never settled and whose agent isn't working any more. */
 async function settleStaleRuns() {
   const bridge = desktop();
+  // The chats come from the database a moment after the page does.
+  while (!getState().ready) await new Promise((r) => setTimeout(r, 50));
   for (const chat of getState().chats) {
     if (!chat.agent || !chat.messages.some(unsettled)) continue;
     if (live.has(chat.id)) continue;
@@ -485,6 +489,7 @@ async function startRun(chatId: string, text: string) {
     const model = agentModel(settings);
     if (!model.model) throw new Error(NO_MODEL);
     if (model.provider === "anthropic" && !model.apiKey) throw new Error(NO_ANTHROPIC_KEY);
+    if (outdated.delete(chatId)) await bridge.stopAgent?.(chatId);
     if (!(await bridge.agentRunning?.(chatId))) {
       await bridge.startAgent!(chatId, {
         projectId,
@@ -611,7 +616,9 @@ export async function stopAgentRun(chatId: string): Promise<string[]> {
 /** A new approval mode takes effect from the next message (the process restarts with it). */
 export function setApprovalMode(chatId: string, mode: ApprovalMode) {
   actions.updateChat(chatId, (c) => ({ ...c, agent: { ...c.agent, mode } }));
-  if (getState().agentStatus[chatId] !== "running") void desktop()?.stopAgent?.(chatId);
+  // Never under a run, working or waiting on a card: that would end it without a word.
+  if (live.has(chatId)) outdated.add(chatId);
+  else void desktop()?.stopAgent?.(chatId);
 }
 
 export const MODE_LABELS: Record<ApprovalMode, string> = {
