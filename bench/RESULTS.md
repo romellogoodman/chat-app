@@ -179,3 +179,9 @@ with other work running on the Mac (load 25–50), so only differences that repe
   slowdown. `use-stick-to-bottom` committed React again as the text grew and `useThreadScroll`
   doesn't. Counting DOM text changes instead gave 850 and 528 before, 749 and 744 after. Don't
   compare scriptPerCommit across that change; use `script`.
+
+## Settings in its own chunk: tried, not kept (2026-12-23)
+
+Measured together with that day's clean-ups. Loading the Settings panel after the first screen took 10 KB gzipped off the page's scripts, but moved
+nothing a person would see (5 pairs, `bench/results/clean-load.json`): hydrated −1% with no chats and
++7% with 300, FCP −4% (3/5 pairs both times), and 13 KB more downloaded in all once it was preloaded.
