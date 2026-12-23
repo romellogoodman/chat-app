@@ -184,3 +184,36 @@ describe("stopping with a steer waiting", () => {
     send(id, settled(0, true));
   });
 });
+
+describe("a run's two checkpoints", () => {
+  it("takes one when the run ends and reviews only what's between them", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    send(id, ...say("Done."), settled());
+    await vi.waitFor(() => expect(bridge.agentChanges).toHaveBeenCalled());
+    const { checkpoint, end } = replies(id)[0].run!;
+    expect(end?.sha).toBeDefined();
+    expect(end?.sha).not.toBe(checkpoint?.sha);
+    expect(bridge.agentChanges).toHaveBeenCalledWith("p1", checkpoint!.sha, end!.sha);
+  });
+
+  it("finishes the last run's end checkpoint before the next run can touch the folder", async () => {
+    const id = agentChat();
+    const order: string[] = [];
+    let finishEnd = () => {};
+    await agent.sendToAgent(id, "first");
+    bridge.agentCheckpoint.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => (finishEnd = r));
+      order.push("end");
+      return { sha: "end", at: 1 };
+    });
+    bridge.sendToAgent.mockImplementationOnce(async () => (order.push("sent"), { disposition: "started" }));
+    send(id, settled());
+    const next = agent.sendToAgent(id, "second");
+    await new Promise((r) => setTimeout(r, 20));
+    finishEnd();
+    await next;
+    expect(order).toEqual(["end", "sent"]);
+    send(id, settled());
+  });
+});

@@ -1,6 +1,7 @@
 "use client";
-// Review an agent run's changes: a pane beside the thread with each changed file's diff since the
-// run's checkpoint, and the Undo confirmation that lists what goes back.
+// Review an agent run's changes: a pane beside the thread with each changed file's diff between the
+// run's two checkpoints (runs saved without the second: since the first), and the Undo confirmation
+// that lists what goes back.
 import { useEffect, useState } from "react";
 import { ExternalLink, FileMinus, FilePlus, FileText, FolderOpen, Pencil, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,19 +37,20 @@ export function ReviewPane({
   onUndo: () => void;
 }) {
   const sha = message.run?.checkpoint?.sha;
+  const end = message.run?.end;
   const [files, setFiles] = useState<{ path: string; patch: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!sha) return;
     let live = true;
-    window.chatAppDesktop?.agentChanges?.(projectId, sha).then(
+    window.chatAppDesktop?.agentChanges?.(projectId, sha, end?.sha).then(
       (c) => live && setFiles(splitPatch(c.patch)),
       (e) => live && setError(withDetails("Chat couldn't load these changes.", bridgeText(e))),
     );
     return () => {
       live = false;
     };
-  }, [projectId, sha, message.run?.undone]);
+  }, [projectId, sha, end?.sha, message.run?.undone]);
 
   // A file or folder that won't open (moved, deleted) says so where this pane's errors go.
   const failed = (what: string) => (e: unknown) => setError(withDetails(`Chat couldn't open ${what}. It may have been moved or deleted.`, bridgeText(e)));
@@ -59,7 +61,9 @@ export function ReviewPane({
       <div className="flex h-[52px] shrink-0 items-center gap-2 px-4">
         <span className="text-sm font-medium">Changes</span>
         {message.run?.checkpoint && (
-          <span className="text-xs text-faint">since checkpoint {clock(message.run.checkpoint.at)}</span>
+          <span className="text-xs text-faint">
+            {end ? `in the run at ${clock(message.run.checkpoint.at)}` : `since checkpoint ${clock(message.run.checkpoint.at)}`}
+          </span>
         )}
         <span className="flex-1" />
         <button
@@ -77,7 +81,9 @@ export function ReviewPane({
             {error}
           </p>
         )}
-        {files?.length === 0 && <p className="text-sm text-muted-foreground">No changes since the checkpoint.</p>}
+        {files?.length === 0 && (
+          <p className="text-sm text-muted-foreground">{end ? "This run changed no files." : "No changes since the checkpoint."}</p>
+        )}
         {files?.map((f) => (
           <div key={f.path} className="overflow-hidden rounded-xl bg-background shadow-[0_0_0_1px_var(--raise-line)]">
             <div className="flex items-center gap-2.5 px-3 py-2 text-sm">
@@ -174,7 +180,7 @@ export function UndoDialog({
           <DialogTitle>Undo to the checkpoint?</DialogTitle>
           <DialogDescription>
             {message?.run?.checkpoint
-              ? `These files go back to how they were at ${clock(message.run.checkpoint.at)}, before the agent's first edit. Anything you changed in them since is undone too.`
+              ? `These files go back to how they were at ${clock(message.run.checkpoint.at)}, before this run. Changes made to them since, by later runs or by you, are undone too.`
               : ""}
           </DialogDescription>
         </DialogHeader>

@@ -203,14 +203,14 @@ export function registerAgents({ handle, send }) {
     await runner?.stop(id);
   });
 
-  // Review changes: checkpoint before the first edit, the diff after, and undo.
+  // Review changes: a checkpoint before a run and after it, the diff between, and undo.
   handle("agent-checkpoint", async (_win, id, projectId) => {
     const folder = folderOf(projectId);
     const info = await gitInfo(folder);
     if (!info.repo) return null;
     return checkpoint(folder, chatId(id));
   });
-  handle("agent-changes", async (_win, projectId, sha) => changes(folderOf(projectId), sha));
+  handle("agent-changes", async (_win, projectId, sha, end) => changes(folderOf(projectId), sha, end ?? undefined));
   handle("agent-undo", async (_win, projectId, sha, dryRun) => undo(folderOf(projectId), sha, { dryRun: dryRun !== false }));
 
   /** Opens one file of the project (a path relative to its folder) in its default app. */

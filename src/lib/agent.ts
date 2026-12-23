@@ -1,8 +1,8 @@
 "use client";
 // Agent chats on the page: starts the chat's pi process through the desktop bridge, sends
 // messages, and turns its events (desktop/bridge.d.ts, AgentEvent) into the assistant message's
-// steps. Each send gets its own assistant message; a git checkpoint is taken before a run starts, so
-// its changes can be reviewed and undone. A message sent while the agent works (a steer) waits, with
+// steps. Each send gets its own assistant message; a git checkpoint is taken before a run starts and
+// another when it ends, so its changes can be reviewed on their own, and undone. A message sent while the agent works (a steer) waits, with
 // an empty reply of its own, until pi reads it; until then events stay on the reply that's running.
 import type { AgentAnswer, AgentEvent } from "../../desktop/bridge";
 import { fillPrompt } from "./prompts";
@@ -41,6 +41,8 @@ type Run = {
 
 /** Per chat: the run that's going. */
 const live = new Map<string, Run>();
+/** Per chat: the last run's end checkpoint being taken. The next run waits for it. */
+const ending = new Map<string, Promise<void>>();
 
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
@@ -238,7 +240,7 @@ function settleRun(chat: Chat, run: Run, event: Extract<AgentEvent, { type: "set
   after.push(() => {
     endRun(chatId, run);
     if (!event.aborted) actions.noteReply(chatId);
-    void loadChanges(chatId, messageId);
+    ending.set(chatId, finishRun(chatId, messageId));
   });
   return c;
 }
@@ -252,7 +254,11 @@ function exitRun(chat: Chat, run: Run, event: Extract<AgentEvent, { type: "exit"
       ...m,
       error: withDetails("The agent stopped unexpectedly. Send your message again to restart it.", event.stderr),
     }));
-  after.push(() => endRun(chatId, run));
+  const messageId = run.current.messageId;
+  after.push(() => {
+    endRun(chatId, run);
+    ending.set(chatId, finishRun(chatId, messageId));
+  });
   return c;
 }
 
@@ -345,14 +351,17 @@ function applyToMessage(
   return { ...m, steps, content: textOf(steps) };
 }
 
-/** After a run: what changed in the folder since its checkpoint, kept on the message. */
-async function loadChanges(chatId: string, messageId: string) {
+/** After a run: a second checkpoint, and what changed in the folder between the two, both kept on
+ *  the message. Without the second (it failed), the changes are those since the first. */
+async function finishRun(chatId: string, messageId: string) {
   const chat = getState().chats.find((c) => c.id === chatId);
   const message = chat?.messages.find((m) => m.id === messageId);
   const sha = message?.run?.checkpoint?.sha;
   if (!chat?.projectId || !sha || !desktop()?.agentChanges) return;
   try {
-    const { files } = await desktop()!.agentChanges!(chat.projectId, sha);
+    const end = await desktop()!.agentCheckpoint?.(chatId, chat.projectId).catch(() => null);
+    if (end) editMessage(chatId, messageId, (m) => ({ ...m, run: { ...m.run!, end } }));
+    const { files } = await desktop()!.agentChanges!(chat.projectId, sha, end?.sha);
     editMessage(chatId, messageId, (m) => ({ ...m, run: { ...m.run!, changes: files.map(({ path, added, removed, status }) => ({ path, added, removed, status })) } }));
   } catch {
     // the folder or checkpoint is gone; no card
@@ -450,6 +459,7 @@ async function startRun(chatId: string, text: string) {
   changed();
   actions.setAgentStatus(chatId, "running");
   try {
+    await ending.get(chatId);
     const { settings } = state;
     const model = agentModel(settings);
     if (!model.model) throw new Error(NO_MODEL);

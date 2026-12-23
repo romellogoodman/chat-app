@@ -234,8 +234,8 @@ export interface ChatAppDesktop {
   onAgentEvent?(cb: (e: { chatId: string; event: AgentEvent }) => void): Unsubscribe;
   /** A git checkpoint of the folder (null if it isn't a git repository). */
   agentCheckpoint?(chatId: string, projectId: string): Promise<AgentCheckpoint | null>;
-  /** The folder's changes since a checkpoint. */
-  agentChanges?(projectId: string, sha: string): Promise<AgentChanges>;
+  /** The folder's changes from a checkpoint to `end` (another), or to the folder as it is now. */
+  agentChanges?(projectId: string, sha: string, end?: string): Promise<AgentChanges>;
   /** Puts the folder back to the checkpoint; with dryRun (the default) only lists what it would do. */
   agentUndo?(projectId: string, sha: string, dryRun?: boolean): Promise<{ files: { path: string; action: "restore" | "delete" }[] }>;
   /** Opens a file of the project in its default app, or shows it in Finder with reveal. */
