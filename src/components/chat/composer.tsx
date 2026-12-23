@@ -195,7 +195,8 @@ export function Composer({
       <div className="mt-1 -ml-[9px] flex items-center gap-0.5 text-sm text-muted-foreground">
         <div className="flex min-w-0 items-center gap-0.5">{controls}</div>
         <span className="flex-1" />
-        {trailing}
+        {/* On a narrow screen the extra Stop button takes this one's place. */}
+        <span className={cn("flex items-center", sends && "max-sm:hidden")}>{trailing}</span>
         <DictateControls voice={voice} dictation={dictation} />
         {sends && !recording && (
           <>
