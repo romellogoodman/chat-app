@@ -732,11 +732,6 @@ export function AgentSteps({
   }, []);
   return (
     <div className="flex flex-col gap-3">
-      {waiting && (
-        <p role="status" className="text-sm text-faint">
-          {message.run?.checkpoint === undefined ? "Starting the agent…" : "Working…"}
-        </p>
-      )}
       {place === "queued" && (
         <p role="status" className="flex items-center gap-1.5 text-sm text-faint">
           <Clock className="size-3.5" /> Waiting: the agent reads this after its current step.
@@ -771,6 +766,11 @@ export function AgentSteps({
           <ToolStep key={s.id} step={s} messageId={message.id} />
         ) : null;
       })}
+      {waiting && (
+        <p role="status" className="text-sm text-faint">
+          {message.run?.checkpoint === undefined ? "Starting the agent…" : "Working…"}
+        </p>
+      )}
       {!running && message.run?.interrupted && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <CircleSlash className="size-3.5 text-faint" /> Interrupted: Chat or its agent stopped before this run finished.

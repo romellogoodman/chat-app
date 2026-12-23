@@ -33,6 +33,7 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 - `src/components/chat/review-diff.tsx` + `src/lib/review-comments.ts` — comments on the lines of a run's diff, in memory until they go in the message box; `src/lib/diff.ts` reads git patches
 - `src/lib/memory.ts` — "About you" (Settings › Prompts): sent after the system prompt in plain and agent chats, never incognito; build requests with `settingsForChat` + `openingMessages`
 - `src/components/chat/first-model.tsx` + `src/lib/first-model.ts` — with no usable model: the local servers that answered and the providers, under the message box; `firstRun` makes the first run's automatic pick
+- `src/lib/step-groups.ts` — an agent's reply folds each stretch of work between two texts into one line (`Work` in `agent-reply.tsx`), worked out when drawing; approvals, questions, failures and cut-off steps stay outside
 - `src/lib/search.ts` + `search-dialog.tsx` — Search (⌘K, or Edit › Search Chats… on desktop): keyword search over titles and message text, in the page; no embeddings
 - `src/lib/agent.ts` + `src/components/chat/agent-*.tsx`, `review-pane.tsx` — agent chats (desktop): pi events → message `steps`, approvals, review and undo
 - `src/lib/importers/` — ChatGPT and Claude data exports (conversations.json, or the .zip via `zip.ts`) → chats with ids `chatgpt-…` / `claude-…`; `parseImport` in `portable.ts` picks the reader
