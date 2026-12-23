@@ -5,7 +5,7 @@
 // theme from there before the page draws.
 import { useSyncExternalStore } from "react";
 import type {} from "../../desktop/bridge";
-import { clearDraft, deleteDraft, projectDraft, pruneDrafts, restoreDraft, setPrivateDraftCheck } from "./drafts";
+import { clearDraft, deleteDraft, forgetDraft, projectDraft, pruneDrafts, restoreDraft, setPrivateDraftCheck } from "./drafts";
 import { setStanding } from "./notices";
 import { PROMPT_PRESETS } from "./prompts";
 import { openStorage, type ChatStorage } from "./storage";
@@ -399,7 +399,7 @@ export const actions = {
     const dropped = chats.filter((c) => c.private && c.id !== keepId);
     if (!dropped.length) return;
     // While the chat is still here, so its draft is still known to be incognito.
-    for (const c of dropped) clearDraft(c.id);
+    for (const c of dropped) forgetDraft(c.id);
     set({ chats: chats.filter((c) => !c.private || c.id === keepId) });
   },
   /** Which chat is on screen (ChatApp says), so a reply landing there isn't called unread. */

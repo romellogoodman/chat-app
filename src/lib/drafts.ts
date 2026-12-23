@@ -27,6 +27,9 @@ const files = new Map<string, Attachment[]>();
 const dirty = new Set<string>();
 /** Drafts of deleted chats, for Undo. Gone with the page. */
 const deleted = new Map<string, { text: string; files: Attachment[] }>();
+/** Incognito chats already forgotten: words that turn up late (dictation still being transcribed)
+ *  must not be saved for them, and nothing would show them. */
+const forgotten = new Set<string>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let shown: string | null = null;
@@ -67,7 +70,7 @@ export function getDraft(key: string): string {
 }
 
 export function setDraft(key: string, text: string) {
-  if (getDraft(key) === text) return;
+  if (forgotten.has(key) || getDraft(key) === text) return;
   texts.set(key, text);
   if (!memoryOnly(key)) {
     dirty.add(key);
@@ -112,6 +115,12 @@ export function clearDraft(key: string) {
   deleted.delete(key);
   write(key, "");
   emit();
+}
+
+/** An incognito chat is gone: so is its draft, along with anything still on its way to it. */
+export function forgetDraft(key: string) {
+  clearDraft(key);
+  forgotten.add(key);
 }
 
 /** A deleted chat's draft: off the disk now, kept in memory in case of Undo. */

@@ -57,6 +57,19 @@ describe("drafts", () => {
     expect(drafts.getDraft("secret")).toBe("x");
   });
 
+  it("saves nothing that turns up after an incognito chat is forgotten", () => {
+    let open = true;
+    drafts.setPrivateDraftCheck((id) => id === "secret" || (open && id === "gone"));
+    drafts.setDraft("gone", "said aloud");
+    drafts.forgetDraft("gone");
+    open = false; // the store no longer knows the chat, so nothing says it was incognito
+    drafts.insertIntoDraft("gone", "and the rest, transcribed late");
+    vi.advanceTimersByTime(500);
+    drafts.flushDrafts();
+    expect(saved("gone")).toBeUndefined();
+    expect(drafts.getDraft("gone")).toBe("");
+  });
+
   it("moves what's typed between the new chat and the incognito one, off the disk", () => {
     drafts.setDraft("new", "plan");
     drafts.flushDrafts();
