@@ -46,7 +46,14 @@ export type Message = {
   /** Agent chats: the run itself. */
   run?: AgentRun;
   createdAt: number;
+  /** Retried replies: the other versions, oldest first. The message itself is the one showing
+   *  (src/lib/versions.ts). */
+  versions?: MessageVersion[];
+  /** Where the showing version sits among them all (0 = the first). */
+  version?: number;
 };
+
+export type MessageVersion = Omit<Message, "id" | "role" | "versions" | "version">;
 
 export type MessagePart = UIMessage["parts"][number];
 

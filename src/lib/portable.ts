@@ -44,9 +44,8 @@ const attachment = z.object({
 // tag and keep the rest as it is.
 const part = z.looseObject({ type: z.string() });
 
-const message = z.object({
-  id: z.string(),
-  role: z.enum(["system", "user", "assistant"]),
+/** What a message says: also what each other version of a retried reply holds. */
+const said = z.object({
   content: z.string(),
   error: z.string().optional(),
   reasoning: z.string().optional(),
@@ -58,6 +57,13 @@ const message = z.object({
   steps: z.array(part).optional(),
   run: z.looseObject({ startedAt: z.number() }).optional(),
   createdAt: z.number(),
+});
+
+const message = said.extend({
+  id: z.string(),
+  role: z.enum(["system", "user", "assistant"]),
+  versions: z.array(said).optional(),
+  version: z.number().int().nonnegative().optional(),
 });
 
 const chat = z.object({
