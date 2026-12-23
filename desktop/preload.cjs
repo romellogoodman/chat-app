@@ -140,7 +140,8 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
   stopAgent: (chatId) => invoke("agent-stop", String(chatId)),
   onAgentEvent: (cb) => subscribe("agent-event", cb),
   agentCheckpoint: (chatId, projectId) => invoke("agent-checkpoint", String(chatId), String(projectId)),
-  agentChanges: (projectId, sha) => invoke("agent-changes", String(projectId), String(sha)),
+  agentChanges: (projectId, sha, end) =>
+    invoke("agent-changes", String(projectId), String(sha), end == null ? undefined : String(end)),
   agentUndo: (projectId, sha, dryRun) => invoke("agent-undo", String(projectId), String(sha), dryRun !== false),
   openProjectPath: (projectId, relPath, reveal) =>
     invoke("open-project-path", String(projectId), String(relPath), Boolean(reveal)),

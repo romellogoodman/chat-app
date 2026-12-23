@@ -20,6 +20,9 @@
 //   so it takes effect on the next one). CHAT_GATE_SANDBOX=0, or no sandbox-exec, runs it plain.
 //
 // Approvals are a guard; the sandbox is what holds a shell command to the folder.
+//
+// A model making the same call over and over gets a line added to the result saying so
+// (nudgeRepeats). Nothing is ever blocked for it.
 // Imports beyond Node's are only the ones pi maps to its own copy, so it runs from any folder.
 import fs from "node:fs";
 import os from "node:os";
@@ -31,12 +34,68 @@ export const TITLE_PREFIX = "chat-gate:";
 
 type ToolCallEvent = { toolName: string; toolCallId: string; input: Record<string, unknown> };
 type Ctx = { cwd?: string; ui: { select(title: string, options: string[]): Promise<string | undefined> } };
-type Api = {
+type Api = RepeatApi & {
   on(event: "tool_call", handler: (event: ToolCallEvent, ctx: Ctx) => Promise<unknown>): void;
   registerTool(tool: unknown): void;
 };
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+
+/** The counts of identical calls in a row at which the model is told. */
+const REPEATS = [3, 5, 8];
+
+/** JSON with every object's keys in order, so the same arguments always read the same. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v) =>
+    v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v,
+  );
+}
+
+/** Counts identical tool calls (same tool, same arguments) in a row. `call` returns the note for
+ *  the model when the count reaches one of REPEATS; `reset` starts over, when the person speaks. */
+export function repeatCounter() {
+  let last = "";
+  let count = 0;
+  return {
+    call(tool: string, args: unknown) {
+      const key = canonical([tool, args]);
+      count = key === last ? count + 1 : 1;
+      last = key;
+      if (!REPEATS.includes(count)) return undefined;
+      return `[Note from Chat: you have now made this same ${tool} call ${count} times in a row. Repeating it won't give a different result. Try something else, or tell the person what is blocking you.]`;
+    },
+    reset() {
+      last = "";
+      count = 0;
+    },
+  };
+}
+
+type Message = { role: string; toolCallId?: string; content?: unknown };
+type RepeatApi = {
+  on(event: "tool_execution_start", handler: (event: { toolCallId: string; toolName: string; args: unknown }) => void): void;
+  on(event: "message_start" | "message_end", handler: (event: { message: Message }) => unknown): void;
+};
+
+/** Adds the note to the result the model reads. Not on `tool_result`: pi skips that for calls that
+ *  were refused or malformed, the likeliest ones to be repeated. Every call starts and ends in a
+ *  result message. */
+export function nudgeRepeats(pi: RepeatApi) {
+  const counter = repeatCounter();
+  const calls = new Map<string, { tool: string; args: unknown }>();
+  pi.on("tool_execution_start", (event) => void calls.set(event.toolCallId, { tool: event.toolName, args: event.args }));
+  pi.on("message_start", ({ message }) => {
+    if (message.role === "user") counter.reset();
+  });
+  pi.on("message_end", ({ message }) => {
+    const call = message.role === "toolResult" ? calls.get(message.toolCallId ?? "") : undefined;
+    if (!call) return undefined;
+    calls.delete(message.toolCallId!);
+    const note = counter.call(call.tool, call.args);
+    if (!note || !Array.isArray(message.content)) return undefined;
+    return { message: { ...message, content: [...message.content, { type: "text", text: note }] } };
+  });
+}
 
 function realRoot() {
   const root = process.env.CHAT_GATE_ROOT || process.cwd();
@@ -135,6 +194,7 @@ function sandboxBash(pi: Api, root: string) {
 export default function chatGate(pi: Api) {
   const root = realRoot();
   sandboxBash(pi, root);
+  nudgeRepeats(pi);
   const mode = process.env.CHAT_GATE_MODE === "all" || process.env.CHAT_GATE_MODE === "edits" ? process.env.CHAT_GATE_MODE : "ask";
   // Kinds the person already allowed for this chat (kept on the chat by the page).
   const allowed = new Set<"edits" | "bash">(

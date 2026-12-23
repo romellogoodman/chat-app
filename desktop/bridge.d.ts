@@ -226,15 +226,16 @@ export interface ChatAppDesktop {
   sendToAgent?(chatId: string, message: string): Promise<{ disposition: string }>;
   /** Answers an approval card; null cancels it. */
   answerApproval?(chatId: string, requestId: string, value: AgentAnswer | null): Promise<boolean>;
-  /** Stops the current run (the process stays). */
-  abortAgent?(chatId: string): Promise<boolean>;
+  /** Stops the current run (the process stays). Resolves to the queued messages pi never read,
+   *  oldest first; they're cleared, not sent later. */
+  abortAgent?(chatId: string): Promise<string[]>;
   /** Ends the process: stdin closed, then SIGTERM, then SIGKILL. */
   stopAgent?(chatId: string): Promise<void>;
   onAgentEvent?(cb: (e: { chatId: string; event: AgentEvent }) => void): Unsubscribe;
   /** A git checkpoint of the folder (null if it isn't a git repository). */
   agentCheckpoint?(chatId: string, projectId: string): Promise<AgentCheckpoint | null>;
-  /** The folder's changes since a checkpoint. */
-  agentChanges?(projectId: string, sha: string): Promise<AgentChanges>;
+  /** The folder's changes from a checkpoint to `end` (another), or to the folder as it is now. */
+  agentChanges?(projectId: string, sha: string, end?: string): Promise<AgentChanges>;
   /** Puts the folder back to the checkpoint; with dryRun (the default) only lists what it would do. */
   agentUndo?(projectId: string, sha: string, dryRun?: boolean): Promise<{ files: { path: string; action: "restore" | "delete" }[] }>;
   /** Opens a file of the project in its default app, or shows it in Finder with reveal. */
@@ -364,6 +365,8 @@ export interface AgentToolResult {
 export type AgentEvent =
   | { type: "start"; at: number }
   | { type: "message-start" }
+  /** pi has read a message sent while it was working: what follows answers it. */
+  | { type: "steer-read"; text: string }
   | { type: "text"; index: number; delta: string }
   | { type: "thinking"; index: number; delta: string }
   | { type: "tool-call"; id: string; name: string }

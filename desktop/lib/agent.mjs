@@ -11,8 +11,10 @@
 // - `-ne -e chat-gate.ts --no-approve`: only our extension loads (desktop/agent/chat-gate.ts, which
 //   asks before edits, writes and shell commands); a repo's own .pi/ settings don't.
 // - stdout is JSONL split on LF only (readline would also split on U+2028/U+2029 inside strings).
-// - Abort stops the current run and keeps the process; stop closes stdin, then SIGTERM after a
-//   grace period, then SIGKILL.
+// - A message sent while a run is going is a steer: pi queues it and echoes it as a user message
+//   when the model is about to read it, which the page hears as "steer-read".
+// - Abort empties pi's queue (returning what was never read), stops the current run and keeps the
+//   process; stop closes stdin, then SIGTERM after a grace period, then SIGKILL.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -30,8 +32,15 @@ const HOME = os.homedir();
 const GATE_TITLE = "chat-gate:";
 const STOP_GRACE_MS = 3000;
 const KILL_AFTER_MS = 6000;
+/** How long Stop waits for pi to hand back its queue before stopping the run anyway. */
+const CLEAR_QUEUE_MS = 2000;
 /** The most text of one tool result passed to the page. */
 const RESULT_MAX_CHARS = 64_000;
+/** The context window taken for a model whose size isn't known. */
+const DEFAULT_WINDOW = 32768;
+/** pi's CONTEXT_SAFETY_TOKENS, and the window from which it no longer matters (see marginFor). */
+const PI_MARGIN = 4096;
+const SMALL_WINDOW = 32768;
 
 export const INSTALL_HINT = "npm i -g @earendil-works/pi-coding-agent";
 
@@ -73,6 +82,57 @@ export function findPi(loginPath) {
 }
 
 /**
+ * How much of a model's context window pi should keep free, how much of the conversation
+ * compaction should keep, and how long an answer may be. pi's defaults (16384 free, 20000 kept,
+ * answers of 8192) need a large window: on a 32k one compaction would keep more than it starts at.
+ * From about 66k up this gives those defaults back.
+ */
+export function contextBudget(contextWindow = DEFAULT_WINDOW) {
+  const reserveTokens = Math.min(16384, Math.floor(contextWindow / 4));
+  // Under half of where compaction starts, so there's room to work again after it.
+  const keepRecentTokens = Math.min(20000, Math.floor((contextWindow - reserveTokens) * 0.4));
+  return { reserveTokens, keepRecentTokens, maxTokens: Math.min(8192, reserveTokens) };
+}
+
+/**
+ * pi asks a model for at most its window less the prompt less 4096 tokens to spare. On a small
+ * model that's next to nothing (one token on a 4k window, summaries for compaction included), so
+ * pi is told the window is that much larger. The reserve grows with it: compaction starts where it
+ * would have. From SMALL_WINDOW up there's room anyway.
+ */
+function marginFor(contextWindow) {
+  return contextWindow < SMALL_WINDOW ? PI_MARGIN : 0;
+}
+
+/** Puts the model's compaction settings in pi's settings.json, leaving the rest of it as it is. */
+function writeCompaction(agentDir, model, { reserveTokens, keepRecentTokens }) {
+  const file = path.join(agentDir, "settings.json");
+  const settings = readObject(file);
+  const compaction = objectOr(settings.compaction);
+  const modelOverrides = objectOr(compaction.modelOverrides);
+  modelOverrides[`chat/${model}`] = { reserveTokens, keepRecentTokens };
+  writeAtomic(file, { ...settings, compaction: { ...compaction, modelOverrides } });
+}
+
+const objectOr = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+
+function readObject(file) {
+  try {
+    return objectOr(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch {
+    return {}; // none yet, or unreadable
+  }
+}
+
+/** Written whole or not at all (0600): another chat's pi may be reading it. */
+function writeAtomic(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  fs.chmodSync(file, 0o600);
+}
+
+/**
  * Writes pi's model config into <agentDir> and returns the provider to start pi with.
  * - OpenAI-compatible servers: models.json with one provider, "chat", for the chat's server and model.
  * - Anthropic: pi's built-in "anthropic" provider (it knows the models, and takes ids it doesn't
@@ -92,6 +152,9 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
     writeAuth(agentDir, { anthropic: { type: "api_key", key: apiKey } });
     return { provider: "anthropic", model };
   }
+  const window = contextWindow || DEFAULT_WINDOW;
+  const budget = contextBudget(window);
+  const margin = marginFor(window);
   const config = {
     providers: {
       chat: {
@@ -106,14 +169,15 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
             name: model,
             reasoning: true,
             input: ["text"],
-            contextWindow: contextWindow || 32768,
-            maxTokens: 8192,
+            contextWindow: window + margin,
+            maxTokens: budget.maxTokens,
           },
         ],
       },
     },
   };
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
+  writeCompaction(agentDir, model, { ...budget, reserveTokens: budget.reserveTokens + margin });
   return { provider: "chat", model };
 }
 
@@ -121,17 +185,7 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
  *  so an entry is replaced, never removed. */
 function writeAuth(agentDir, entries) {
   const file = path.join(agentDir, "auth.json");
-  let auth = {};
-  try {
-    auth = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!auth || typeof auth !== "object" || Array.isArray(auth)) auth = {};
-  } catch {
-    // none yet
-  }
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...auth, ...entries }, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
+  writeAtomic(file, { ...readObject(file), ...entries });
 }
 
 /** Where a chat's "Allow network" lives: a file chat-gate reads before each shell command. */
@@ -178,6 +232,17 @@ function clip(text) {
   return typeof text === "string" && text.length > RESULT_MAX_CHARS
     ? text.slice(0, RESULT_MAX_CHARS) + `\n[… ${text.length - RESULT_MAX_CHARS} more characters]`
     : text;
+}
+
+/** The text of a message's content, as pi joins it. */
+function textContent(content) {
+  if (typeof content === "string") return content;
+  return Array.isArray(content)
+    ? content
+        .filter((c) => c?.type === "text")
+        .map((c) => c.text)
+        .join("")
+    : "";
 }
 
 /** A tool result trimmed for the page: its text, and an edit's patch. */
@@ -368,6 +433,12 @@ export class AgentRunner {
       child,
       folder,
       running: false,
+      /** The first message is with pi, but it hasn't said the run started. */
+      prompting: false,
+      /** That message, until pi echoes it: its echo isn't a steer being read. */
+      promptEcho: null,
+      /** Steers pi hasn't read yet. */
+      steers: [],
       pendingUi: new Set(),
       nextId: 1,
       waiters: new Map(),
@@ -394,6 +465,21 @@ export class AgentRunner {
         agent.waiters.delete(record.id);
         resolve(record);
       }
+      if (record.type === "agent_start") agent.prompting = false;
+      if (record.type === "message_start" && record.message?.role === "user") {
+        const text = textContent(record.message.content);
+        if (text === agent.promptEcho) agent.promptEcho = null;
+        else if (agent.steers.includes(text)) {
+          agent.steers.splice(agent.steers.indexOf(text), 1);
+          emit({ type: "steer-read", text });
+        }
+      }
+      // A steer that arrived as the run was ending: pi holds it until the next prompt. Send it on
+      // as that prompt, so to the page it's still the one run.
+      if (record.type === "agent_settled" && !record.aborted && agent.steers.length) {
+        void this.resume(chatId);
+        return;
+      }
       if (record.type === "agent_start" && !agent.running) {
         agent.running = true;
         agent.runStart = Date.now();
@@ -411,6 +497,8 @@ export class AgentRunner {
       if (event) emit(event);
       if (record.type === "agent_settled") {
         agent.running = false;
+        agent.prompting = false;
+        agent.steers = [];
         agent.pendingUi.clear();
         this.request(chatId, { type: "get_state" }).then((r) => {
           if (r?.success && r.data?.sessionFile) emit({ type: "session", sessionFile: r.data.sessionFile, sessionId: r.data.sessionId });
@@ -452,15 +540,46 @@ export class AgentRunner {
     return true;
   }
 
+  /** Sends the steers a finished run never read as the next one's messages. */
+  async resume(chatId) {
+    const agent = this.agents.get(chatId);
+    if (!agent) return;
+    const [first, ...rest] = agent.steers;
+    await this.request(chatId, { type: "clear_queue" });
+    const response = await this.request(chatId, { type: "prompt", message: first });
+    if (response?.success) {
+      for (const message of rest) await this.request(chatId, { type: "steer", message });
+      return;
+    }
+    // It can't go on: the run is over after all.
+    agent.running = false;
+    agent.steers = [];
+    this.onEvent(chatId, { type: "settled", aborted: false, ms: Date.now() - agent.runStart, tools: agent.tools });
+  }
+
   /** Sends a message: a new prompt when idle, or a steer while a run is going. */
   async prompt(chatId, message) {
     const agent = this.agents.get(chatId);
     if (!agent) throw new Error("This chat's agent isn't running.");
-    const command = agent.running ? { type: "steer", message } : { type: "prompt", message };
-    const response = await this.request(chatId, command);
-    if (!response) throw new Error("The agent stopped before it took your message. Send it again to restart it.");
-    if (!response.success) throw new Error(details("The agent didn't take your message. Send it again.", response.error));
-    return { disposition: response.data?.disposition ?? (agent.running ? "queued" : "started") };
+    const steering = agent.running || agent.prompting;
+    if (steering) agent.steers.push(message);
+    else {
+      agent.prompting = true;
+      agent.promptEcho = message;
+    }
+    const response = await this.request(chatId, { type: steering ? "steer" : "prompt", message });
+    if (!response?.success) {
+      if (steering) {
+        const i = agent.steers.indexOf(message);
+        if (i !== -1) agent.steers.splice(i, 1);
+      } else {
+        agent.prompting = false;
+        agent.promptEcho = null;
+      }
+      if (!response) throw new Error("The agent stopped before it took your message. Send it again to restart it.");
+      throw new Error(details("The agent didn't take your message. Send it again.", response.error));
+    }
+    return { disposition: response.data?.disposition ?? (steering ? "queued" : "started") };
   }
 
   /** Answers an approval card with one of chat-gate's options (or cancels it with null). */
@@ -479,14 +598,26 @@ export class AgentRunner {
     return this.write(chatId, value === null ? { type: "extension_ui_response", id: requestId, cancelled: true } : { type: "extension_ui_response", id: requestId, value });
   }
 
-  /** Stops the current run; the process stays for the next message. */
-  abort(chatId) {
+  /**
+   * Stops the current run; the process stays for the next message. Resolves to the steers pi never
+   * read, oldest first. The queue is emptied first: abort alone would leave them in it, to be sent
+   * along with whatever comes next.
+   */
+  async abort(chatId) {
     const agent = this.agents.get(chatId);
-    if (!agent) return false;
+    if (!agent) return [];
+    let timer;
+    const cleared = await Promise.race([
+      this.request(chatId, { type: "clear_queue" }),
+      new Promise((resolve) => (timer = setTimeout(resolve, CLEAR_QUEUE_MS, null))),
+    ]);
+    clearTimeout(timer);
+    const unread = cleared?.success ? [...(cleared.data?.steering ?? []), ...(cleared.data?.followUp ?? [])] : [...agent.steers];
+    agent.steers = [];
     // Questions still open would hold the run: cancel them first.
     for (const id of [...agent.pendingUi]) this.answer(chatId, id, null);
     this.write(chatId, { type: "abort" });
-    return true;
+    return unread;
   }
 
   /** Ends the process: close stdin, then SIGTERM, then SIGKILL. Resolves when it has exited. */

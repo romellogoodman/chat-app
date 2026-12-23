@@ -57,7 +57,7 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
 | Updates | `checkForUpdates()` | `lib/updates.mjs`: electron-updater, generic feed from `CHAT_APP_UPDATE_URL` or `userData/update.json` |
 | Project folders | `pickProjectFolder(id)`, `listProjectFiles(id)`, `readProjectFile(id, rel)`, `openProjectFolder(id)` | `lib/projects.mjs`: project → folder in `userData/projects.json` (only main writes it, only from the open dialog); reads resolve symlinks and stay inside; listings follow `.gitignore` |
 | Agent chats | `startAgent`, `sendToAgent`, `answerApproval`, `abortAgent`, `stopAgent`, `onAgentEvent`, `agentPreflight`, `agentState`, `setAgentNetwork` | `lib/agents-main.mjs` → `lib/agent.mjs`: `pi --mode rpc` per chat in the project folder, `PI_CODING_AGENT_DIR=userData/pi-agent` (models.json from Chat's settings), sessions in `userData/agent-sessions`, only `agent/chat-gate.ts` loaded |
-| Checkpoints | `agentCheckpoint`, `agentChanges`, `agentUndo`, `openProjectPath` | `lib/git.mjs`: a commit built with a temporary index under `refs/chat-app/checkpoints/<chat>`; branch, index and stash untouched |
+| Checkpoints | `agentCheckpoint`, `agentChanges`, `agentUndo`, `openProjectPath` | `lib/git.mjs`: a commit built with a temporary index, one before a run and one after, each under `refs/chat-app/runs/<chat>/` (pruned: 50 runs a chat, 90 days idle); undo copies first (`refs/chat-app/undo/`) and rolls back if it fails; branch, index and stash untouched |
 
 - Sync (desktop only; the website never syncs): chats.db stays what the app reads, Postgres is
   the shared copy (`chat_app_chats`, `chat_app_projects`, `chat_app_pictures`, made on first connect).
