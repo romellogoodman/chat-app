@@ -10,7 +10,7 @@ import { barHeights, BAR_COUNT, follow, levelOf, REST, STEADY } from "@/lib/mic-
 import { transcribeLocal, transcribeOpenAI, type Dictation } from "@/lib/transcribe";
 import { liveDue, liveWords, LIVE_SLICE_MS, NOTHING_SETTLED, settle } from "@/lib/whisper";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { controlButton } from "./control";
+import { controlButton, controlLabel } from "./control";
 
 type Meter = { read: () => number; close: () => void };
 
@@ -249,9 +249,9 @@ export function DictateControls({
 
   const why = !voice.supported ? "This browser can't record audio." : dictation.backend ? null : dictation.reason;
   const button = (
-    <button type="button" disabled={!!why} onClick={() => void voice.start()} className={controlButton}>
+    <button type="button" title={why ? undefined : "Dictate"} disabled={!!why} onClick={() => void voice.start()} className={controlButton}>
       <Mic />
-      Dictate
+      <span className={controlLabel}>Dictate</span>
     </button>
   );
   if (!why) return button;

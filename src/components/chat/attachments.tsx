@@ -15,7 +15,7 @@ import {
 import { bridgeText } from "@/lib/messages";
 import type { Attachment } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { controlButton } from "./control";
+import { controlButton, controlLabel } from "./control";
 
 const never = () => () => {};
 const SCREENSHOT_FAILED = "Chat couldn't take the screenshot. Try again.";
@@ -169,7 +169,7 @@ export function AttachButton({
         className={controlButton}
       >
         <Paperclip />
-        Attach
+        <span className={controlLabel}>Attach</span>
       </button>
       <input
         ref={input}
@@ -216,7 +216,7 @@ export function ScreenshotButton({
       className={controlButton}
     >
       <Camera />
-      Screenshot
+      <span className={controlLabel}>Screenshot</span>
     </button>
   );
 }

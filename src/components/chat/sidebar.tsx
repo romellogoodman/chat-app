@@ -125,7 +125,7 @@ const ChatRow = memo(function ChatRow({
           className="h-full w-full rounded-lg bg-background px-2.5 outline-none ring-1 ring-ring"
         />
       ) : (
-        <button onClick={() => onSelect(chat.id)} aria-current={active ? "page" : undefined} className={rowButton}>
+        <button onClick={() => onSelect(chat.id)} aria-current={active ? "page" : undefined} className={cn(rowButton, status === "waiting" && "pr-20")}>
           {icon &&
             (chat.agent ? (
               <Bot className="size-4 shrink-0 text-muted-foreground" />

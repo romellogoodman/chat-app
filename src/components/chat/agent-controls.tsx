@@ -55,7 +55,7 @@ export function ModeMenu({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={control}>
+      <DropdownMenuTrigger className={cn(control, "shrink-0")}>
         <Shield className="shrink-0" /> <span className="truncate">{MODE_LABELS[mode]}</span>
         {network && <Globe aria-label="Network allowed" />} <ChevronDown className="!size-3.5 shrink-0" />
       </DropdownMenuTrigger>
@@ -94,7 +94,8 @@ export function FolderChip({ project, onError }: { project: Project; onError: (m
       title={project.folder}
       // A folder that's gone says so under the message box.
       onClick={() => void window.chatAppDesktop?.openProjectFolder?.(project.id).catch(() => onError(CANT_OPEN_FOLDER))}
-      className={control}
+      // The header names the project and opens the folder too, so this goes first when space is short.
+      className={cn(control, "@max-xl:hidden")}
     >
       <FolderOpen className="shrink-0" /> <span className="max-w-32 truncate">{project.name}</span>
     </button>

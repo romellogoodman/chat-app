@@ -158,7 +158,7 @@ export function Composer({
         else if (stops) onStop();
         else if (canSend) onSend();
       }}
-      className="rounded-[24px] bg-card pt-3.5 pr-3 pb-2.5 pl-[18px] text-card-foreground shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)] transition-shadow focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent),0_4px_20px_var(--lift)]"
+      className="@container rounded-[24px] bg-card pt-3.5 pr-3 pb-2.5 pl-[18px] text-card-foreground shadow-[0_0_0_1px_var(--raise-line),0_4px_20px_var(--lift)] transition-shadow focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent),0_4px_20px_var(--lift)]"
     >
       {attachments}
       <textarea

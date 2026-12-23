@@ -1232,7 +1232,7 @@ export function ChatApp() {
             the desktop app leaves room for the traffic lights. */}
         <header
           className={cn(
-            "drag flex h-[52px] shrink-0 items-center gap-0.5 pr-3",
+            "drag @container flex h-[52px] shrink-0 items-center gap-0.5 pr-3",
             sidebarOpen ? "pl-5" : "desktop-inset pl-2.5",
           )}
         >
@@ -1274,9 +1274,9 @@ export function ChatApp() {
           ) : (
             project && (
               <>
-                <button onClick={() => newChatIn(project.id)} className={cn(crumb, "min-w-0")}>
+                <button title={project.name} onClick={() => newChatIn(project.id)} className={cn(crumb, "min-w-0")}>
                   <ProjectMark project={project} size="sm" />
-                  <span className="truncate">{project.name}</span>
+                  <span className="truncate @max-lg:sr-only">{project.name}</span>
                 </button>
                 {chat && <ChevronRight className="mx-1 size-3.5 shrink-0 text-faint" />}
               </>
@@ -1355,7 +1355,7 @@ export function ChatApp() {
           {chat?.agent && project?.folder && (
             <>
               {preflight?.git.repo && preflight.git.branch && (
-                <span className="mr-2 flex items-center gap-1 text-xs text-muted-foreground">
+                <span className="mr-2 flex items-center gap-1 text-xs text-muted-foreground @max-lg:hidden">
                   <GitBranch className="size-3.5" /> {preflight.git.branch}
                 </span>
               )}
