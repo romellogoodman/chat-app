@@ -5,13 +5,13 @@ Read this before changing anything under `desktop/` or how the page behaves insi
 - `desktop/main.mjs` makes one window (hidden title bar, background the sidebar's grey; the 52px top
   row of the sidebar, or of the thread while the sidebar is closed, is the title bar, and
   `.desktop-inset` in `src/app/globals.css` leaves 84px for the traffic lights).
-- `desktop/lib/server.mjs` attaches to a chat-app already answering `/api/health` on `127.0.0.1:4848`
-  (`PORT`, line 11), else runs the checkout's production build with `next start` under Electron's own
+- `desktop/lib/server.mjs` attaches to a chat-app already answering `/api/health` on `127.0.0.1:4848`,
+  else runs the checkout's production build with `next start` under Electron's own
   Node (`ELECTRON_RUN_AS_NODE`), run from the `Chat Helper.app` binary: the main binary run as Node
   gets its own "exec" icon in the Dock, the helper (LSUIElement) doesn't. It only stops a server it started, and stops it however the app ends (quit, SIGTERM/SIGINT/SIGHUP, exit). If something else holds 4848, the server starts on a free port (remembered in `~/Library/Logs/chat-app-server.port`, so a server left from a crash is found again) and `lib/port-forward.mjs` intercepts `http` in the app's session to send requests for `BASE` there: the windows still load `127.0.0.1:4848`. The page's address is fixed on purpose:
   localStorage is per origin, and settings live there, so a new port would lose them. (Chats kept
   in localStorage before `chats.db` aren't moved by the app.) Chats and projects live in
-  `userData/chats.db` (see the bridge table), which no port change touches.
+  `userData/chats.db` which no port change touches.
 - Test the database without the app: `lib/db.mjs` doesn't need Electron when given a path, so
   `ELECTRON_RUN_AS_NODE=1 desktop/node_modules/.bin/electron script.mjs` can open a temp file.
   A copy run with `CHAT_APP_USER_DATA` has its own `chats.db`.
@@ -22,7 +22,8 @@ Read this before changing anything under `desktop/` or how the page behaves insi
   `desktop/` itself, run `install:mac` again.
 - Icons: edit `desktop/build/icon.svg` (and `icon-dev.svg`, the Dock icon for `npm start`), then
   `npm run icons`. `public/icon.svg` and `public/apple-icon.png` are the web copies.
-- Server log: `~/Library/Logs/chat-app-server.log`.
+- Server log: `~/Library/Logs/chat-app-server.log`, emptied each time a server starts, including by a
+  test copy. To keep the installed app's log, start the server yourself (below).
 - Running `npm start` while the installed Chat.app is open only brings Chat.app forward (they share
   userData and its single-instance lock). `CHAT_APP_USER_DATA=/some/dir npm start` runs a separate copy.
 
@@ -34,30 +35,21 @@ older app builds may lack methods, so the page checks each method before calling
 is checked again in `main.mjs`: it must come from the top frame of one of the app's windows showing
 `BASE` (`127.0.0.1:4848`), with arguments of the right types; anything else is dropped or rejected.
 
-| Feature | Bridge | Main side |
-| --- | --- | --- |
-| Dock badge | `setBadge(text \| null)` | `app.dock.setBadge`, one bounce if unfocused; cleared when a window is focused |
-| File paths | `getPathForFile(file)` | `webUtils` in the preload; `""` for files with no path (a dropped folder's path) |
-| Attach | `pickAttachments()` | `dialog.showOpenDialog` for files and folders together; files ≤ 20 MB come back as bytes, folders as path + top-level names (≤ 200) |
-| Chats and projects | `db.load()`, `db.save(changes, pictures)`, `db.pictures(hashes)`, `db.onChange(cb)` | `lib/db-main.mjs` → `lib/db.mjs`: `userData/chats.db`, SQLite through Node's built-in `node:sqlite` (WAL). Rows of JSON with `changed_at` and tombstones (`deleted_at`) for sync; pictures once each by SHA-256 in `pictures`, dropped at open when no live chat uses them. A save is one transaction and goes to the app's other windows (not quick entry) |
-| Sync | `sync.status()`, `sync.test(url)`, `sync.connect(url)`, `sync.disconnect()`, `sync.now()`, `sync.onStatus(cb)` | `lib/sync-main.mjs` → `lib/sync.mjs`: the person's own Postgres (`postgres` package), shared by several Macs. The connection string lives in secrets as `app.sync-url` (pages can't read `app.` secrets). Pulled changes go to every window as `db-change`; status as `sync-status` |
-| Window places | — | `lib/window-state.mjs` → `userData/window-state.json`, one slot per open window, pulled back on screen |
-| Secrets | `getSecret(name)`, `setSecret(name, value \| null)` | `lib/secrets.mjs`: `safeStorage` (Keychain key), ciphertext in `userData/secrets.json` |
-| Menus, theme | `onMenuAction(cb)`, `setThemeSource(src)` | menu in `main.mjs`; right-click menu in `lib/context-menu.mjs` (spelling, links, images) |
-| Quit guard | `setBusy(bool)` | ⌘Q or closing a busy window asks; "Don't ask again" → `userData/prefs.json` |
-| Model servers | `modelServers()`, `startModelServer(id)`, `stopModelServer(id)` | `lib/model-servers.mjs`: `ollama serve` (stopped on quit) / `lms server start\|stop`, found on the login shell's PATH |
-| Prompt links | `onOpenPrompt(cb)` | `chat://new?prompt=…&model=…` via `open-url` / `second-instance`; held until the page subscribes |
-| Quick entry | `quickEntryShortcut()`, `quickSubmit(text)`, `quickHide()`, `quickResize(h)`, `onQuickShown(cb)` | `lib/quick-entry.mjs`: global ⌥Space (⌃⌥Space if taken) toggles a frameless, transparent `panel` window on `BASE/quick` (`src/components/chat/quick-entry.tsx`, the composer alone); Enter → `open-prompt` with `send: true` in the main window; Esc or blur hides |
-| Dictate anywhere | `dictateAnywhere()`, `setDictateAnywhere(on)`, `openAccessibilitySettings()`, `onDictateAnywhereStatus(cb)`; the pill's page: `onDictate(cb)`, `dictateDone(take, result)` | `lib/dictate-anywhere.mjs` (switch in `prefs.json`, the pill window) → `lib/dictate-flow.mjs` (one take) → `lib/dictate-helper.mjs` → `Chat Dictation.app` (`helper/ChatDictation.swift`): hold Right ⌥ in any app, the pill on `BASE/dictate` (`src/components/chat/dictate-hud.tsx`) records and transcribes through `/api/transcribe`, the helper pastes (clipboard, ⌘V, clipboard back after 500 ms; not if another app came forward); Right ⌥ ⇧ writes with the person's model from the spoken instruction and the selected text |
-| Finder, Dock | `onOpenFiles(cb)`, `finderServices()`, `setFinderServices(on)` | `open-file` (Dock drop, Open With, Send to Chat) → `readPicks` → a new chat's draft; `lib/services.mjs` writes two Quick Actions to `~/Library/Services` from Settings › Shortcuts |
-| Windows | `openWindow(chatId?)` | `BASE/?chat=<id>` or `BASE/` in a new window |
-| Find | `find(text, opts)`, `stopFind()`, `onFindResult(cb)` | `webContents.findInPage` |
-| Screenshot | `captureScreen()`, `onScreenshot(cb)` | `lib/screenshot.mjs`: `screencapture -i -x`; global hotkey ⌘⇧2 |
-| Microphone | `askMicrophone()` | `systemPreferences.askForMediaAccess`; the session grants audio (not video) to `BASE` only |
-| Updates | `checkForUpdates()` | `lib/updates.mjs`: electron-updater, generic feed from `CHAT_APP_UPDATE_URL` or `userData/update.json` |
-| Project folders | `pickProjectFolder(id)`, `listProjectFiles(id)`, `readProjectFile(id, rel)`, `openProjectFolder(id)` | `lib/projects.mjs`: project → folder in `userData/projects.json` (only main writes it, only from the open dialog); reads resolve symlinks and stay inside; listings follow `.gitignore` |
-| Agent chats | `startAgent`, `sendToAgent`, `answerApproval`, `answerQuestion`, `abortAgent`, `stopAgent`, `onAgentEvent`, `agentPreflight`, `agentState`, `setAgentNetwork` | `lib/agents-main.mjs` → `lib/agent.mjs`: `pi --mode rpc` per chat in the project folder, `PI_CODING_AGENT_DIR=userData/pi-agent` (models.json from Chat's settings), sessions in `userData/agent-sessions`, only `agent/chat-gate.ts` loaded |
-| Checkpoints | `agentCheckpoint`, `agentChanges`, `agentUndo`, `openProjectPath` | `lib/git.mjs`: a commit built with a temporary index, one before a run and one after, each under `refs/chat-app/runs/<chat>/` (pruned: 50 runs a chat, 90 days idle); undo copies first (`refs/chat-app/undo/`) and rolls back if it fails; branch, index and stash untouched |
+What each method does is in `bridge.d.ts`. What isn't plain from there:
+
+- Pages can't read secrets whose name starts with `app.` (sync's connection string is one), so
+  nothing in the page can leak it.
+- Only main writes `userData/projects.json`, and only from the open dialog, so a page can't point a
+  project at a folder the person didn't pick. Reads resolve symlinks and stay inside the folder.
+- Prompt links, quick replies, dropped files and screenshots are held until the page subscribes,
+  because they can arrive while it loads. Status events (`listen` in the preload) aren't held.
+- Checkpoints around an agent run are commits built with a temporary index under `refs/chat-app/`, so
+  the person's branch, index and stash are never touched. Undo makes a copy first and rolls back if
+  it fails partway.
+- Agents get their own pi folder (`userData/pi-agent`), so the person's pi settings and extensions
+  don't load.
+
+## Sync, agents and dictation
 
 - Sync (desktop only; the website never syncs): chats.db stays what the app reads, Postgres is
   the shared copy (`chat_app_chats`, `chat_app_projects`, `chat_app_pictures`, made on first connect).
@@ -72,7 +64,9 @@ is checked again in `main.mjs`: it must come from the top frame of one of the ap
   U+0000, so it goes up as U+FFFD. Test with a PGlite socket server (`@electric-sql/pglite-socket`)
   and two chats.db files under `ELECTRON_RUN_AS_NODE=1`.
 - Running a separate copy without touching the real server log: start `next start -p <port>`
-  yourself (with your own log) and launch with `CHAT_APP_PORT=<port>`; the app attaches to it.
+  yourself (with your own log) and launch with `CHAT_APP_PORT=<port>` and `CHAT_APP_USER_DATA=<dir>`;
+  the app attaches to it. Playwright's `_electron.launch` with the same variables can click the real
+  menu and stub the file dialogs.
 - Menu actions go to the focused window. A page that hasn't called `onMenuAction` gets its own
   shortcuts as keystrokes instead (⌘⇧O, ⌘B, ⌘,), so the menu keeps working before the page is wired.
   With every window closed, Settings, Search, Import and Export open one and are held (`pending`)
