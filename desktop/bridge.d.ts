@@ -139,6 +139,13 @@ export interface ChatAppDesktop {
   quickEntryShortcut?(): Promise<string | null>;
   /** From the quick entry box only: hide it, start a new chat in the main window and send `text`. */
   quickSubmit?(text: string): void;
+  /** From the quick entry box only: the newest saved plain chats (no agent or incognito ones). */
+  quickRecentChats?(): Promise<{ id: string; title: string }[]>;
+  /** From the quick entry box only: hide it and send `text` to that chat in the main window.
+   *  False: the chat is gone, and nothing was done. */
+  quickReply?(chatId: string, text: string): Promise<boolean>;
+  /** A window's side of quickReply. Held until something listens. Links never come this way. */
+  onQuickReply?(cb: (p: { chatId: string; text: string }) => void): Unsubscribe;
   /** From the quick entry box only. */
   quickHide?(): void;
   /** From the quick entry box only: the height its content wants (clamped by the app). */

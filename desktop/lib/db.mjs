@@ -57,7 +57,16 @@ export function openChatsDb(file = defaultFile()) {
     fs.chmodSync(file, 0o600);
   } catch {}
 
+  // Chats a message can be added to from outside the page: saved, not deleted, not agent runs, and
+  // never an incognito one (which shouldn't be here at all).
+  const PLAIN = `deleted_at IS NULL AND CASE WHEN json_valid(data)
+    THEN json_extract(data, '$.agent') IS NULL AND json_extract(data, '$.private') IS NOT 1 ELSE 0 END`;
   const q = {
+    recentPlain: db.prepare(
+      `SELECT id, CASE WHEN json_valid(data) THEN json_extract(data, '$.title') END AS title
+       FROM chats WHERE ${PLAIN} ORDER BY updated_at DESC LIMIT ?`,
+    ),
+    isPlain: db.prepare(`SELECT 1 FROM chats WHERE id = ? AND ${PLAIN}`),
     liveChats: db.prepare("SELECT data FROM chats WHERE deleted_at IS NULL"),
     liveProjects: db.prepare("SELECT data FROM projects WHERE deleted_at IS NULL"),
     allHashes: db.prepare("SELECT hash FROM pictures"),
@@ -146,6 +155,13 @@ export function openChatsDb(file = defaultFile()) {
 
     /** Pictures by hash (those the database has). */
     pictures,
+
+    /** The newest plain chats as `{ id, title }`, without reading their messages into the page. */
+    recentPlainChats(limit) {
+      return q.recentPlain.all(limit).map((r) => ({ id: r.id, title: String(r.title ?? "").slice(0, 80) || "New chat" }));
+    },
+
+    isPlainChat: (id) => q.isPlain.get(id) !== undefined,
 
     /** One save, all or nothing: chats and projects (whole objects, pictures already as
      *  `picture:<hash>`), deleted ids, and pictures not yet stored. */

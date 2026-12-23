@@ -25,6 +25,8 @@ export type ChatsDb = {
   file: string;
   load(): { chats: Doc[]; projects: Doc[]; pictures: Picture[] };
   pictures(hashes: string[]): Picture[];
+  recentPlainChats(limit: number): { id: string; title: string }[];
+  isPlainChat(id: string): boolean;
   save(changes: Changes, pictures?: Picture[]): void;
   sync: SyncSide;
   close(): void;

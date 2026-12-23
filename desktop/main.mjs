@@ -21,7 +21,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { agentsBusy, registerAgents, stopAllAgents, windowClosed, windowReloaded } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
-import { closeChatsDb, registerChatsDb } from "./lib/db-main.mjs";
+import { chatsDb, closeChatsDb, registerChatsDb } from "./lib/db-main.mjs";
 import {
   dictateDone,
   dictateStatus,
@@ -33,6 +33,7 @@ import {
 } from "./lib/dictate-anywhere.mjs";
 import { MODEL_SERVER_IDS, modelServers, startModelServer, stopModelServer, stopOwnModelServers } from "./lib/model-servers.mjs";
 import { captureScreen } from "./lib/screenshot.mjs";
+import { checkQuickReply, isPromptText, RECENT_CHATS } from "./lib/quick-send.mjs";
 import { getSecret, SECRET_NAME, setSecret } from "./lib/secrets.mjs";
 import { closeSync, registerSync } from "./lib/sync-main.mjs";
 import { forwardBase } from "./lib/port-forward.mjs";
@@ -218,10 +219,9 @@ function send(win, channel, payload) {
 }
 
 /** Events a page may not be listening for yet (it's still loading): held until it subscribes. */
-const pending = { "open-prompt": [], "open-files": [], screenshot: [] };
+const pending = { "open-prompt": [], "quick-reply": [], "open-files": [], screenshot: [] };
 
-function deliver(channel, payload) {
-  const win = target() ?? bringUp();
+function deliver(channel, payload, win = target() ?? bringUp()) {
   if (windows.get(win)?.subs.has(channel)) send(win, channel, payload);
   else pending[channel].push(payload);
 }
@@ -333,7 +333,7 @@ on("set-theme-source", (_win, source) => {
 });
 on("subscribe", (win, channel, listening) => {
   if (!windows.has(win)) return;
-  if (!["menu-action", "open-prompt", "open-files", "screenshot", "find-result", "agent-event"].includes(channel) || !isBool(listening)) return;
+  if (!["menu-action", "open-prompt", "quick-reply", "open-files", "screenshot", "find-result", "agent-event"].includes(channel) || !isBool(listening)) return;
   const { subs } = windows.get(win);
   if (listening) {
     subs.add(channel);
@@ -540,13 +540,29 @@ handle("open-import-file", async (win) => {
 });
 
 // 16 · Quick entry (lib/quick-entry.mjs): the floating box sends its words here; they start a new
-// chat in the main window and are sent.
-const PROMPT_MAX = 100_000;
+// chat in the main window, or go to a recent one the person picked in the box, and are sent.
 on("quick-submit", (win, text) => {
-  if (!isQuickEntry(win) || typeof text !== "string" || !text.trim() || text.length > PROMPT_MAX) return;
+  if (!isQuickEntry(win) || !isPromptText(text)) return;
   hideQuickEntry();
   bringForward(target() ?? bringUp());
   deliver("open-prompt", { prompt: text, send: true });
+});
+handle("quick-recent-chats", (win) => {
+  if (!isQuickEntry(win)) throw new Error(NOT_ALLOWED);
+  return chatsDb().recentPlainChats(RECENT_CHATS);
+});
+// False: the chat has gone since the box listed it, and the box keeps the words.
+handle("quick-reply", (win, chatId, text) => {
+  const result = isQuickEntry(win) ? checkQuickReply(chatsDb(), chatId, text) : null;
+  if (!result) throw new Error(NOT_ALLOWED);
+  if (result === "gone") return false;
+  hideQuickEntry();
+  // A window with a reply streaming first: if the chat is replying there, only that window knows
+  // to put these words in line behind it.
+  const to = [...windows].find(([, state]) => state.busy)?.[0] ?? target() ?? bringUp();
+  bringForward(to);
+  deliver("quick-reply", { chatId, text }, to);
+  return true;
 });
 on("quick-hide", (win) => {
   if (isQuickEntry(win)) hideQuickEntry();

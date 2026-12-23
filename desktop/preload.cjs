@@ -69,6 +69,9 @@ contextBridge.exposeInMainWorld("chatAppDesktop", {
 
   quickEntryShortcut: () => invoke("quick-entry-shortcut"),
   quickSubmit: (text) => send("quick-submit", String(text)),
+  quickRecentChats: () => invoke("quick-recent-chats"),
+  quickReply: (chatId, text) => invoke("quick-reply", String(chatId), String(text)),
+  onQuickReply: (cb) => subscribe("quick-reply", cb),
   quickHide: () => send("quick-hide"),
   quickResize: (height) => send("quick-resize", Number(height)),
   onQuickShown: (cb) => {
