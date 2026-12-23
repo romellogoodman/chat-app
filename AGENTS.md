@@ -30,6 +30,7 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 - `desktop/lib/sync.mjs` + `sync-main.mjs`, `src/components/chat/settings/sync.tsx` — desktop only: sync chats.db with the person's own Postgres (Settings › Chats › Sync); newer `changed_at` wins, see `agent_docs/desktop.md`
 - `src/lib/queue.ts` (what waits, per chat, in localStorage) + `queue-run.ts` (when it goes) + `queue-list.tsx` — messages waiting for a reply or an agent run; paused after Stop, a failure or a reload
 - `src/components/chat/use-thread-scroll.ts` (+ `src/lib/scroll.ts`) — how the thread scrolls: a sent message holds near the top, Latest follows. `landing.ts` + `src/lib/jump.ts` land on a message and mark words (Search, the list of your messages in `message-list.tsx`); `quote-button.tsx` + `src/lib/quote.ts` quote selected text
+- `src/components/chat/review-diff.tsx` + `src/lib/review-comments.ts` — comments on the lines of a run's diff, in memory until they go in the message box; `src/lib/diff.ts` reads git patches
 - `src/lib/search.ts` + `search-dialog.tsx` — Search (⌘K, or Edit › Search Chats… on desktop): keyword search over titles and message text, in the page; no embeddings
 - `src/lib/agent.ts` + `src/components/chat/agent-*.tsx`, `review-pane.tsx` — agent chats (desktop): pi events → message `steps`, approvals, review and undo
 - `src/lib/importers/` — ChatGPT and Claude data exports (conversations.json, or the .zip via `zip.ts`) → chats with ids `chatgpt-…` / `claude-…`; `parseImport` in `portable.ts` picks the reader

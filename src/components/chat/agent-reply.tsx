@@ -553,35 +553,34 @@ function ChangesCard({ message }: { message: Message }) {
           </li>
         ))}
       </ul>
-      {!run.undone && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+      {/* Review stays after an undo: comments not sent yet are in there. */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => ui?.onReview(message.id)}
+          className="flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <Eye className="size-4" /> Review changes
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            ui?.projectId && void window.chatAppDesktop?.openProjectFolder?.(ui.projectId).catch(() => ui.onNotice(CANT_OPEN_FOLDER))
+          }
+          className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <FolderOpen className="size-4" /> Open in Finder
+        </button>
+        {run.checkpoint && !run.undone && (
           <button
             type="button"
-            onClick={() => ui?.onReview(message.id)}
-            className="flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-sm font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50"
+            onClick={() => ui?.onUndo(message.id)}
+            className="flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            <Eye className="size-4" /> Review changes
+            <Undo2 className="size-4" /> Undo to checkpoint
           </button>
-          <button
-            type="button"
-            onClick={() =>
-              ui?.projectId && void window.chatAppDesktop?.openProjectFolder?.(ui.projectId).catch(() => ui.onNotice(CANT_OPEN_FOLDER))
-            }
-            className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm shadow-[0_0_0_1px_var(--raise-line)] outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <FolderOpen className="size-4" /> Open in Finder
-          </button>
-          {run.checkpoint && (
-            <button
-              type="button"
-              onClick={() => ui?.onUndo(message.id)}
-              className="flex h-9 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-            >
-              <Undo2 className="size-4" /> Undo to checkpoint
-            </button>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
