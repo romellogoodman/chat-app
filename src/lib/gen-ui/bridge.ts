@@ -35,6 +35,10 @@ const agent =
 
 type Noted = { messageId: string; ref: string; key: string; label?: string; previous: unknown; value: unknown };
 const noted: Noted[] = [];
+// What was said with each message, by its id: later sends say it again, so the history they share
+// with this one reads the same (local servers reuse their work only that far). Kept while the page
+// is open.
+const saidWith = new Map<string, Noted[]>();
 
 /** A value as the person sees it: an item's label (a tab's name) rather than its value. */
 function shown(ref: string, value: unknown, entry?: AgentComponent) {
@@ -70,15 +74,22 @@ function changeText(n: Pick<Noted, "key" | "label" | "previous" | "value">) {
 }
 
 /** The history for a model call, with what the person changed in this chat's widgets since the
- *  last turn added to the newest user turn, in a few words. Takes those changes off the queue. */
+ *  last turn added to the newest user turn, in a few words, and to the earlier turns that said so
+ *  before. Takes the new changes off the queue. `history` is one entry per message that's sent
+ *  (`sendable` in compact.ts). */
 export function withWidgetChanges(history: ChatMessage[], messages: Message[]) {
   const ids = new Set(messages.map((m) => m.id));
   const mine = noted.filter((n) => ids.has(n.messageId) && n.previous !== n.value);
   for (let i = noted.length - 1; i >= 0; i--) if (ids.has(noted[i].messageId)) noted.splice(i, 1);
-  const last = history.at(-1);
-  if (!mine.length || last?.role !== "user") return history;
-  const text = `(Since your last reply, in the widgets above I ${mine.map(changeText).join("; ")}.)`;
-  return [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${text}` }];
+  const sent = messages.filter((m) => !m.error || m.content);
+  const newest = sent.at(-1);
+  if (mine.length && newest?.role === "user") saidWith.set(newest.id, [...(saidWith.get(newest.id) ?? []), ...mine]);
+  return history.map((entry, i) => {
+    const said = saidWith.get(sent[i]?.id);
+    if (!said || entry.role !== "user") return entry;
+    const text = `(Since your last reply, in the widgets above I ${said.map(changeText).join("; ")}.)`;
+    return { ...entry, content: `${entry.content}\n\n${text}` };
+  });
 }
 
 // ── Act ─────────────────────────────────────────────────────────────────────────────────────────
@@ -207,7 +218,9 @@ export const widgetTools = {
   }),
 };
 
-const ACT_PROMPT = `Widgets you showed earlier are still on screen, and you can change them in place with widgets_act. When the person asks to see or change something in one ("show me Pie" when Pie is one of the tabs, "pick Wednesday", "tick the first step"), call widgets_act instead of answering in words or showing a new widget, then say in one short sentence what you changed.`;
+/** The prompt for changing widgets. It goes at the front of the request, so it never changes; what
+ *  is on screen goes at the end (withWidgetsOnScreen). */
+export const ACT_PROMPT = `Widgets you showed earlier are still on screen, and you can change them in place with widgets_act. When the person asks to see or change something in one ("show me Pie" when Pie is one of the tabs, "pick Wednesday", "tick the first step"), call widgets_act instead of answering in words or showing a new widget, then say in one short sentence what you changed. The app lists the controls on screen after the person's newest message.`;
 
 /** One control on screen in a few words, like `tabs "Charts": Bar (open), Line, Pie`. */
 function controlLine(c: AgentComponent) {
@@ -218,10 +231,15 @@ function controlLine(c: AgentComponent) {
   return `${c.component}${name}`;
 }
 
-/** The prompt for changing widgets, with the newest widgets' controls listed, so a small model
- *  can name one without looking first. */
-export function actPrompt() {
+/** The request's messages with the newest widgets' controls listed after the newest user turn, so a
+ *  small model can name one without looking first. Not at the front, where each change would make a
+ *  local server read the whole chat again; not as a system message, which some chat templates
+ *  refuse in the middle. */
+export function withWidgetsOnScreen(messages: ChatMessage[]): ChatMessage[] {
   const controls = widgetSnapshot(scope().inScope).filter((c) => c.actions.length);
   const listed = controls.slice(0, 24).map((c) => `- ${controlLine(c)}`).join("\n");
-  return listed ? `${ACT_PROMPT}\nOn screen now:\n${listed}` : ACT_PROMPT;
+  const at = messages.findLastIndex((m) => m.role === "user");
+  if (!listed || at < 0) return messages;
+  const content = `${messages[at].content}\n\n(Added by the app. Widgets on screen now:\n${listed})`;
+  return messages.with(at, { ...messages[at], content });
 }
