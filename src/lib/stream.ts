@@ -9,7 +9,7 @@ import type { ChatMessage } from "./attachments";
 import { viaServer, type ReplySoFar } from "./client";
 import { chatModel, modelMessages } from "./model";
 import { isToolPart } from "./gen-ui/parts";
-import { actPrompt, hasWidgets, widgetTools } from "./gen-ui/bridge";
+import { ACT_PROMPT, hasWidgets, widgetTools, withWidgetsOnScreen } from "./gen-ui/bridge";
 import { fillPrompt } from "./prompts";
 import type { MessagePart, Settings } from "./types";
 
@@ -41,8 +41,9 @@ export async function streamChat(
   const tools = settings.interactive === "tools" && settings.provider !== "anthropic";
   // With widgets on screen, Tools mode can also change them in place (src/lib/gen-ui/bridge.ts).
   const act = tools && hasWidgets();
+  if (act) messages = withWidgetsOnScreen(messages);
   if (settings.interactive !== "off") {
-    const prompt = tools ? (act ? `${TOOLS_PROMPT}\n\n${actPrompt()}` : TOOLS_PROMPT) : JSON_PROMPT;
+    const prompt = tools ? (act ? `${TOOLS_PROMPT}\n\n${ACT_PROMPT}` : TOOLS_PROMPT) : JSON_PROMPT;
     messages = [{ role: "system", content: prompt }, ...messages];
   }
   // No temperature for Claude: the API version this SDK speaks (2026-10-21) refuses one on every model.

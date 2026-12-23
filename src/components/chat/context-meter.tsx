@@ -80,7 +80,7 @@ export function ContextMeter({
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- messages are counted, not watched
-  }, [project, settings.model, settings.systemPrompt, context, count]);
+  }, [project, settings.model, settings.systemPrompt, settings.interactive, context, count]);
 
   const plan = project && planned?.projectId === project.id ? planned.plan : null;
   if (project && !plan) return null;
@@ -94,7 +94,9 @@ export function ContextMeter({
   const byName = items.filter((i) => !i.pinned && i.status === "listed");
   // Pinned files that couldn't be read are told apart from the ones there was no room for.
   const unread = items.filter((i) => i.unreadable);
-  const leftOut = items.filter((i) => !i.unreadable && ((i.pinned && i.status !== "sent") || i.status === "left"));
+  const leftOut = items.filter((i) => !i.unreadable && i.pinned && i.status !== "sent");
+  // The list of names has a small fixed share, so a big folder always has some past it: no warning.
+  const unnamed = items.filter((i) => !i.unreadable && !i.pinned && i.status === "left");
   const warn = leftOut.length > 0 || unread.length > 0 || used + reply > context;
   // Without a project there is little to say until the chat is most of the way there.
   const numbers = Boolean(project) || warn || used + reply > context * 0.8;
@@ -204,17 +206,29 @@ export function ContextMeter({
                       <FileText className="size-3.5 shrink-0 text-faint" />
                       <span className="min-w-0 flex-1 truncate">{i.name}</span>
                       <span className="shrink-0 text-xs text-faint">{shortTokens(i.tokens)}</span>
-                      {!i.pinned && (
-                        <button
-                          type="button"
-                          onClick={() => project && pin(project, i)}
-                          className="flex items-center gap-1 rounded-md px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-                        >
-                          <Pin className="size-3" /> Pin
-                        </button>
-                      )}
                     </li>
                   ))}
+                </ul>
+              </>
+            )}
+            {unnamed.length > 0 && (
+              <>
+                <p className="mt-2 text-xs text-faint">Not sent or named · pin a file to send it</p>
+                <ul className="max-h-28 overflow-y-auto">
+                  {unnamed.slice(0, 50).map((i) => (
+                    <li key={i.name} className="flex items-center gap-2 py-1">
+                      <FileText className="size-3.5 shrink-0 text-faint" />
+                      <span className="min-w-0 flex-1 truncate">{i.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => project && pin(project, i)}
+                        className="flex items-center gap-1 rounded-md px-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        <Pin className="size-3" /> Pin
+                      </button>
+                    </li>
+                  ))}
+                  {unnamed.length > 50 && <li className="py-1 text-xs text-faint">… and {unnamed.length - 50} more</li>}
                 </ul>
               </>
             )}
