@@ -557,9 +557,10 @@ const Work = memo(
             <ChevronRight className={cn("size-4 shrink-0 text-faint transition-transform motion-reduce:transition-none", open && "rotate-90")} />
             {live ? (
               <>
-                <span className="min-w-0 truncate text-foreground">{words.now}</span>
                 <LoaderCircle aria-hidden className="size-3.5 shrink-0 animate-spin text-faint motion-reduce:animate-none" />
-                {words.done && <span className="min-w-0 flex-1 truncate text-faint">{words.done}</span>}
+                <span className="min-w-0 truncate text-foreground">{words.now}</span>
+                {/* A long command gives way before the counts do. */}
+                {words.done && <span className="max-w-[45%] shrink-0 truncate text-faint">{words.done}</span>}
               </>
             ) : (
               <span className="min-w-0 truncate">{words.done}</span>
