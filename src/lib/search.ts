@@ -5,13 +5,17 @@
 // remember from the chat, which keywords find.
 import type { Chat } from "./types";
 
-export type SearchEntry = { chat: Chat; title: string; body: string };
+export type SearchEntry = { chat: Chat; title: string; body: string; parts: Part[] };
+/** Where one message's text starts in `body`. */
+type Part = { start: number; messageId: string };
 export type SearchHit = {
   chat: Chat;
   /** Where the words were found. */
   inTitle: boolean;
   /** Message text around the first match (missing when the title matched and no message did). */
   snippet?: { text: string; marks: [number, number][] };
+  /** The message the snippet is from, for opening the chat there. */
+  messageId?: string;
 };
 
 /** Lower-cased text for a chat, made once per open of the search box. Long chats are capped. */
@@ -19,12 +23,27 @@ const BODY_CAP = 400_000;
 export function indexChats(chats: Chat[]): SearchEntry[] {
   return chats.map((chat) => {
     let body = "";
+    const parts: Part[] = [];
     for (const m of chat.messages) {
       if (body.length > BODY_CAP) break;
-      if (m.content) body += m.content.replace(/\s+/g, " ") + "   ";
+      if (!m.content) continue;
+      parts.push({ start: body.length, messageId: m.id });
+      body += m.content.replace(/\s+/g, " ") + "   ";
     }
-    return { chat, title: chat.title.toLowerCase(), body };
+    return { chat, title: chat.title.toLowerCase(), body, parts };
   });
+}
+
+/** Which message to open a hit at: the first that holds every word found in the messages, else
+ *  the one with the first word found. */
+function matchIn({ body, parts }: SearchEntry, res: RegExp[], first: number) {
+  const found = res.filter((re) => re.test(body));
+  for (let i = 0; i < parts.length; i++) {
+    const text = body.slice(parts[i].start, parts[i + 1]?.start ?? body.length);
+    if (!found.every((re) => re.test(text))) continue;
+    return { at: parts[i].start + Math.min(...found.map((re) => re.exec(text)!.index)), part: parts[i] };
+  }
+  return { at: first, part: parts.findLast((p) => p.start <= first) };
 }
 
 export function queryTerms(q: string) {
@@ -39,7 +58,7 @@ export function searchChats(entries: SearchEntry[], q: string, limit = 50): Sear
   const terms = queryTerms(q);
   if (!terms.length) return [];
   const res = terms.map(termRe);
-  const scored: { hit: SearchHit; score: number }[] = [];
+  const scored: { hit: SearchHit; score: number; entry: SearchEntry; first: number }[] = [];
   for (const e of entries) {
     let score = 0;
     let titleAll = true;
@@ -61,17 +80,15 @@ export function searchChats(entries: SearchEntry[], q: string, limit = 50): Sear
     }
     if (!ok) continue;
     if (titleAll) score += 20;
-    scored.push({
-      score,
-      hit: {
-        chat: e.chat,
-        inTitle: titleAll,
-        snippet: firstBody >= 0 ? snippet(e.body, firstBody, terms) : undefined,
-      },
-    });
+    scored.push({ score, entry: e, first: firstBody, hit: { chat: e.chat, inTitle: titleAll } });
   }
   scored.sort((a, b) => b.score - a.score || b.hit.chat.updatedAt - a.hit.chat.updatedAt);
-  return scored.slice(0, limit).map((s) => s.hit);
+  // Only the hits that are shown are worth finding a message for.
+  return scored.slice(0, limit).map(({ hit, entry, first }) => {
+    if (first < 0) return hit;
+    const { at, part } = matchIn(entry, res, first);
+    return { ...hit, snippet: snippet(entry.body, at, terms), messageId: part?.messageId };
+  });
 }
 
 /** About 140 characters of message text around `at`, with every term's matches marked. */

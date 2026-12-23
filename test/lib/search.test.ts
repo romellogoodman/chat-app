@@ -73,3 +73,14 @@ describe("searchChats", () => {
     expect(searchChats(many, "note", 3)).toHaveLength(3);
   });
 });
+
+describe("where a hit opens", () => {
+  it("is the first message holding every word, not the first word", () => {
+    const c = chat({
+      messages: [msg({ role: "user", content: "about zebras" }), msg({ role: "assistant", content: "zebra stripes" })],
+    });
+    const [hit] = searchChats(indexChats([c]), "zebra stripes");
+    expect(hit.messageId).toBe(c.messages[1].id);
+    expect(hit.snippet!.text).toContain("zebra stripes");
+  });
+});
