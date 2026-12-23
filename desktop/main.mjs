@@ -19,7 +19,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { agentsBusy, registerAgents, stopAllAgents, windowClosed } from "./lib/agents-main.mjs";
+import { agentsBusy, registerAgents, stopAllAgents, windowClosed, windowReloaded } from "./lib/agents-main.mjs";
 import { attachContextMenu } from "./lib/context-menu.mjs";
 import { closeChatsDb, registerChatsDb } from "./lib/db-main.mjs";
 import {
@@ -119,8 +119,12 @@ function createWindow() {
   // WebRTC. The app uses none, so its packets are turned off here.
   wc.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   // A fresh page load forgets what the old page said.
-  wc.on("did-navigate", () => windows.set(win, { busy: false, subs: new Set() }));
-  wc.on("render-process-gone", () => windows.set(win, { busy: false, subs: new Set() }));
+  const forget = () => {
+    windows.set(win, { busy: false, subs: new Set() });
+    windowReloaded(win);
+  };
+  wc.on("did-navigate", forget);
+  wc.on("render-process-gone", forget);
   wc.on("found-in-page", (_event, result) => {
     if (result.finalUpdate) send(win, "find-result", { matches: result.matches, active: result.activeMatchOrdinal });
   });
@@ -695,7 +699,7 @@ handle("open-project-folder", async (_win, projectId) => {
 });
 
 // 15 · Agent chats (pi), approvals, checkpoints and review: lib/agents-main.mjs.
-registerAgents({ handle, send });
+registerAgents({ handle, send, open: openWindow });
 
 // 18 · Chats and projects in userData/chats.db (SQLite): lib/db-main.mjs.
 registerChatsDb({ handle, send, windows });

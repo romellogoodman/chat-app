@@ -217,3 +217,41 @@ describe("a run's two checkpoints", () => {
     send(id, settled());
   });
 });
+
+describe("the agent's questions", () => {
+  const asked: AgentEvent = { type: "question", requestId: "q1", toolCallId: "t1", question: "Which?", options: ["a", "b"] };
+  const answerQuestion = vi.fn(async () => true);
+  const open = (id: string) => (tool(replies(id)[0], "t1") as { question?: { requestId?: string } }).question?.requestId;
+
+  async function asking() {
+    Object.assign(bridge, { answerQuestion });
+    const id = agentChat();
+    await agent.sendToAgent(id, "go");
+    send(id, { type: "start", at: Date.now() }, { type: "message-start" }, { type: "tool-start", id: "t1", name: "ask_user", args: {} }, asked);
+    return id;
+  }
+
+  it("waits on the step, then keeps the question with its answer", async () => {
+    const id = await asking();
+    expect(store.getState().agentStatus[id]).toBe("waiting");
+    expect(open(id)).toBe("q1");
+    await agent.answerQuestion(id, replies(id)[0].id, "t1", "q1", "b");
+    expect(answerQuestion).toHaveBeenCalledWith(id, "q1", "b");
+    expect(open(id)).toBeUndefined();
+    send(id, { type: "tool-end", id: "t1", name: "ask_user", result: { text: "The person answered: b" }, isError: false, allowed: "not-gated" }, settled(1));
+    expect(tool(replies(id)[0], "t1")).toMatchObject({ status: "done", output: "The person answered: b", question: { question: "Which?" } });
+  });
+
+  it("closes an open question when pi ends", async () => {
+    const id = await asking();
+    send(id, { type: "exit", code: 1, signal: null });
+    expect(tool(replies(id)[0], "t1")).toMatchObject({ status: "interrupted" });
+    expect(store.getState().agentStatus[id]).toBeUndefined();
+  });
+
+  it("closes it when the run is stopped", async () => {
+    const id = await asking();
+    send(id, settled(0, true));
+    expect(tool(replies(id)[0], "t1")).toMatchObject({ status: "error", output: "Stopped." });
+  });
+});

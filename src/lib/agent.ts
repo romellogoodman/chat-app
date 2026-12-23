@@ -110,7 +110,17 @@ function flush() {
   for (const [chatId, events] of byChat) applyEvents(chatId, events);
 }
 
+/** A notification was clicked: shows the chat, the way Back and Forward do (chat-app.tsx reads
+ *  the address on popstate). Incognito chats have no address. */
+function openChatPage(chatId: string) {
+  const chat = getState().chats.find((c) => c.id === chatId);
+  if (!chat || chat.private || new URLSearchParams(window.location.search).get("chat") === chatId) return;
+  window.history.pushState(null, "", `?chat=${encodeURIComponent(chatId)}`);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
 export function handleAgentEvent(chatId: string, event: AgentEvent) {
+  if (event.type === "open") return openChatPage(chatId);
   queued.push({ chatId, event });
   // Anything but a delta goes at once, so approvals and stops never wait for a frame.
   if (event.type !== "text" && event.type !== "thinking") {
@@ -157,7 +167,7 @@ function replyFor(run: Run, event: AgentEvent): Reply {
   const id =
     event.type === "tool-call" || event.type === "tool-start" || event.type === "tool-update" || event.type === "tool-end"
       ? event.id
-      : event.type === "approval"
+      : event.type === "approval" || event.type === "question"
         ? event.toolCallId
         : undefined;
   if (!id) return run.current;
@@ -322,7 +332,8 @@ function applyToMessage(
       break;
     case "tool-end": {
       const i = toolAt(event.id);
-      const started = i === -1 ? undefined : (steps[i] as { startedAt?: number }).startedAt;
+      const before = i === -1 ? undefined : (steps[i] as Extract<AgentStep, { type: "tool" }>);
+      const started = before?.startedAt;
       setTool(
         event.id,
         {
@@ -332,6 +343,8 @@ function applyToMessage(
           exitCode: event.result?.exitCode,
           allowed: event.allowed,
           approval: undefined,
+          // Closed: what was asked stays, and can't be answered any more.
+          ...(before?.question && { question: { question: before.question.question, options: before.question.options } }),
           ms: started ? Date.now() - started : undefined,
         },
         event.name,
@@ -340,6 +353,14 @@ function applyToMessage(
     }
     case "approval":
       if (event.toolCallId) setTool(event.toolCallId, { approval: { requestId: event.requestId } }, event.tool);
+      after.push(() => actions.setAgentStatus(chatId, "waiting"));
+      break;
+    case "question":
+      setTool(
+        event.toolCallId,
+        { status: "running", question: { requestId: event.requestId, question: event.question, options: event.options } },
+        "ask_user",
+      );
       after.push(() => actions.setAgentStatus(chatId, "waiting"));
       break;
     case "notice":
@@ -473,6 +494,7 @@ async function startRun(chatId: string, text: string) {
         mode: chat.agent!.mode,
         allowed: chat.agent!.allowed,
         network: chat.agent!.network === true,
+        ...(chat.private && { private: true }),
       });
     }
     // null: the folder isn't a git repository. A throw is any other failure (git missing, a locked
@@ -515,6 +537,20 @@ export async function answerApproval(chatId: string, messageId: string, toolCall
   }));
   actions.setAgentStatus(chatId, "running");
   await desktop()?.answerApproval?.(chatId, requestId, value);
+}
+
+/** The person's answer to the agent's question. It goes back as the tool's result, nothing else. */
+export async function answerQuestion(chatId: string, messageId: string, toolCallId: string, requestId: string, text: string) {
+  editMessage(chatId, messageId, (m) => ({
+    ...m,
+    steps: m.steps?.map((s) =>
+      s.type === "tool" && s.id === toolCallId && s.question
+        ? { ...s, question: { question: s.question.question, options: s.question.options } }
+        : s,
+    ),
+  }));
+  actions.setAgentStatus(chatId, "running");
+  await desktop()?.answerQuestion?.(chatId, requestId, text);
 }
 
 /** The model an agent chat runs on: the server in Settings, or Anthropic through pi's own provider. */

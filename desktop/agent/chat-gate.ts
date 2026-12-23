@@ -21,6 +21,11 @@
 //
 // Approvals are a guard; the sandbox is what holds a shell command to the folder.
 //
+// - `ask_user` lets the model ask the person one question. It goes through ctx.ui.input, never
+//   ui.select: Chat only draws an approval card for a select with TITLE_PREFIX, so nothing the
+//   model writes can become one, and an answer is only ever text in this tool's result. It can't
+//   allow an edit or a command, and no mode answers it.
+//
 // A model making the same call over and over gets a line added to the result saying so
 // (nudgeRepeats). Nothing is ever blocked for it.
 // Imports beyond Node's are only the ones pi maps to its own copy, so it runs from any folder.
@@ -31,9 +36,17 @@ import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
 
 export const OPTIONS = ["Allow once", "Allow in this chat", "Deny"] as const;
 export const TITLE_PREFIX = "chat-gate:";
+export const ASK_PREFIX = "chat-ask:";
+export const ASK_TOOL = "ask_user";
 
 type ToolCallEvent = { toolName: string; toolCallId: string; input: Record<string, unknown> };
-type Ctx = { cwd?: string; ui: { select(title: string, options: string[]): Promise<string | undefined> } };
+type Ctx = {
+  cwd?: string;
+  ui: {
+    select(title: string, options: string[]): Promise<string | undefined>;
+    input(title: string, placeholder?: string, opts?: { signal?: AbortSignal }): Promise<string | undefined>;
+  };
+};
 type Api = RepeatApi & {
   on(event: "tool_call", handler: (event: ToolCallEvent, ctx: Ctx) => Promise<unknown>): void;
   registerTool(tool: unknown): void;
@@ -96,6 +109,64 @@ export function nudgeRepeats(pi: RepeatApi) {
     return { message: { ...message, content: [...message.content, { type: "text", text: note }] } };
   });
 }
+
+/** The model's words as the card may show them: no control or direction-changing characters (they
+ *  can reorder what's on screen), and no longer than a card can hold. */
+function plain(value: unknown, max: number) {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "").trim();
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/** Small models send a list as a string, or one answer on its own. */
+function asList(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+    // one answer
+  }
+  return [value];
+}
+
+/** The `ask_user` tool: kept short, since every word of it costs a small model context. */
+export const askTool = {
+  name: ASK_TOOL,
+  label: "Ask",
+  description: "Ask the person one question and wait for the answer. Use only when you can't sensibly decide yourself.",
+  parameters: {
+    type: "object",
+    properties: {
+      question: { type: "string" },
+      options: { type: "array", items: { type: "string" }, description: "2-4 short suggested answers" },
+    },
+    required: ["question"],
+  },
+  // Nothing else in the same turn runs while the person is being asked.
+  executionMode: "sequential",
+  prepareArguments(args: unknown) {
+    const given = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+    return { ...given, options: asList(given.options).map((o) => (typeof o === "string" ? o : JSON.stringify(o))) };
+  },
+  async execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, _onUpdate: unknown, ctx: Ctx) {
+    const result = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
+    const question = plain(params.question, 1000);
+    if (!question) throw new Error("No question given.");
+    const options = [...new Set(asList(params.options).map((o) => plain(o, 200)))].filter(Boolean).slice(0, 4);
+    const reply = await ctx.ui.input(ASK_PREFIX + JSON.stringify({ toolCallId, question, options }), "", { signal });
+    let answer: { answer?: unknown; instead?: unknown } = {};
+    try {
+      answer = JSON.parse(reply ?? "{}");
+    } catch {
+      // not Chat's reply: no answer
+    }
+    if (typeof answer.answer === "string") return result(`The person answered: ${answer.answer}`);
+    if (answer.instead) return result("The person didn't answer the question. They sent you a message instead; it comes next.");
+    return result("The person didn't answer.");
+  },
+};
 
 function realRoot() {
   const root = process.env.CHAT_GATE_ROOT || process.cwd();
@@ -195,6 +266,7 @@ export default function chatGate(pi: Api) {
   const root = realRoot();
   sandboxBash(pi, root);
   nudgeRepeats(pi);
+  pi.registerTool(askTool);
   const mode = process.env.CHAT_GATE_MODE === "all" || process.env.CHAT_GATE_MODE === "edits" ? process.env.CHAT_GATE_MODE : "ask";
   // Kinds the person already allowed for this chat (kept on the chat by the page).
   const allowed = new Set<"edits" | "bash">(
