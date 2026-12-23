@@ -1,8 +1,9 @@
 "use client";
 // Agent chats on the page: starts the chat's pi process through the desktop bridge, sends
 // messages, and turns its events (desktop/bridge.d.ts, AgentEvent) into the assistant message's
-// steps. Each send gets its own assistant message; a git checkpoint is taken before it starts, so
-// its changes can be reviewed and undone.
+// steps. Each send gets its own assistant message; a git checkpoint is taken before a run starts, so
+// its changes can be reviewed and undone. A message sent while the agent works (a steer) waits, with
+// an empty reply of its own, until pi reads it; until then events stay on the reply that's running.
 import type { AgentAnswer, AgentEvent } from "../../desktop/bridge";
 import { fillPrompt } from "./prompts";
 import { actions, getState, uid } from "./store";
@@ -17,8 +18,61 @@ export function agentsAvailable() {
   return Boolean(desktop()?.startAgent);
 }
 
-/** Per chat: the assistant message events go into, and where each content block landed. */
-const live = new Map<string, { messageId: string; turn: number; blocks: Map<string, number> }>();
+/** One reply of a run: the message its events go into, and where each content block landed. */
+type Reply = { messageId: string; turn: number; blocks: Map<string, number> };
+
+/** A message sent to a working agent that pi hasn't read yet. */
+export type Steer = { userId: string; replyId: string; text: string };
+
+/** A run as this page follows it: one reply, plus one for each steer pi has read. */
+type Run = {
+  current: Reply;
+  replies: Reply[];
+  /** Which reply each tool call started on: its later events go there. */
+  tools: Map<string, Reply>;
+  /** Replaced, never changed in place, so React can watch it. */
+  steers: readonly Steer[];
+  /** Resolves once the run's first message is in pi's hands, or can't be. */
+  ready: Promise<void>;
+  sent: boolean;
+  stopped?: boolean;
+  failed?: string;
+};
+
+/** Per chat: the run that's going. */
+const live = new Map<string, Run>();
+
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((l) => l());
+
+/** For useSyncExternalStore: tells when a run starts, ends, or a steer is sent or read. */
+export function subscribeRuns(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+const NO_STEERS: readonly Steer[] = [];
+
+/** The messages sent to the chat's working agent that it hasn't read yet, oldest first. */
+export function unreadSteers(chatId: string): readonly Steer[] {
+  return live.get(chatId)?.steers ?? NO_STEERS;
+}
+
+/** The reply the chat's agent is writing now, which needn't be the last message. */
+export function workingReplyId(chatId: string): string | undefined {
+  return live.get(chatId)?.current.messageId;
+}
+
+const replyTo = (messageId: string): Reply => ({ messageId, turn: 0, blocks: new Map() });
+
+function endRun(chatId: string, run: Run) {
+  if (live.get(chatId) !== run) return;
+  live.delete(chatId);
+  actions.setAgentStatus(chatId, null);
+  changed();
+}
+
+const toolCount = (m: Message) => m.steps?.filter((s) => s.type === "tool").length ?? 0;
 
 function editMessage(chatId: string, messageId: string, fn: (m: Message) => Message) {
   actions.updateChat(chatId, (c) => ({ ...c, messages: c.messages.map((m) => (m.id === messageId ? fn(m) : m)) }));
@@ -66,7 +120,6 @@ export function handleAgentEvent(chatId: string, event: AgentEvent) {
 }
 
 function applyEvents(chatId: string, events: AgentEvent[]) {
-  const target = live.get(chatId);
   const after: (() => void)[] = [];
   actions.updateChat(chatId, (chat) => {
     let c = chat;
@@ -75,21 +128,138 @@ function applyEvents(chatId: string, events: AgentEvent[]) {
         c = { ...c, agent: { mode: c.agent?.mode ?? "ask", ...c.agent, sessionFile: event.sessionFile } };
         continue;
       }
-      if (!target) continue;
-      c = {
-        ...c,
-        messages: c.messages.map((m) => (m.id === target.messageId ? applyToMessage(m, event, target, chatId, after) : m)),
-      };
+      const run = live.get(chatId);
+      if (!run) continue;
+      if (event.type === "steer-read") c = readSteer(c, run, event.text);
+      else if (event.type === "settled") c = settleRun(c, run, event, chatId, after);
+      else if (event.type === "exit") c = exitRun(c, run, event, chatId, after);
+      else {
+        const reply = replyFor(run, event);
+        c = editIn(c, reply.messageId, (m) => applyToMessage(m, event, reply, chatId, after));
+      }
     }
     return c;
   });
   for (const fn of after) fn();
 }
 
+const editIn = (chat: Chat, messageId: string, fn: (m: Message) => Message): Chat => ({
+  ...chat,
+  messages: chat.messages.map((m) => (m.id === messageId ? fn(m) : m)),
+});
+
+/** A tool's events go to the reply it started on, however late; everything else to the current one. */
+function replyFor(run: Run, event: AgentEvent): Reply {
+  if (event.type === "message")
+    for (const part of event.message.content) if (part.type === "toolCall" && !run.tools.has(part.id)) run.tools.set(part.id, run.current);
+  const id =
+    event.type === "tool-call" || event.type === "tool-start" || event.type === "tool-update" || event.type === "tool-end"
+      ? event.id
+      : event.type === "approval"
+        ? event.toolCallId
+        : undefined;
+  if (!id) return run.current;
+  const reply = run.tools.get(id) ?? run.current;
+  run.tools.set(id, reply);
+  return reply;
+}
+
+/** pi read a steer: the reply so far is finished, and what comes next answers the steer. */
+function readSteer(chat: Chat, run: Run, text: string): Chat {
+  const steer = run.steers.find((s) => s.text === text);
+  if (!steer) return chat;
+  const now = Date.now();
+  const before = chat.messages.find((m) => m.id === run.current.messageId)?.run;
+  let c = editIn(chat, run.current.messageId, (m) => ({
+    ...m,
+    run: { ...m.run!, ms: now - (m.run?.startedAt ?? now), tools: toolCount(m) },
+  }));
+  // The same run, so the same checkpoint: none is taken while the agent is working.
+  c = editIn(c, steer.replyId, (m) => ({
+    ...m,
+    run: {
+      startedAt: now,
+      ...(before?.checkpoint !== undefined && { checkpoint: before.checkpoint }),
+      ...(before?.checkpointFailed && { checkpointFailed: true }),
+    },
+  }));
+  run.current = replyTo(steer.replyId);
+  run.replies.push(run.current);
+  run.steers = run.steers.filter((s) => s !== steer);
+  changed();
+  return c;
+}
+
+/** No tool of a finished run is still going. */
+function closeTools(m: Message): Message {
+  if (!m.steps) return m;
+  return {
+    ...m,
+    steps: m.steps.map((s) =>
+      s.type === "tool" && (s.status === "pending" || s.status === "running" || s.approval)
+        ? { ...s, status: "error" as const, approval: undefined, output: s.output ?? "Stopped." }
+        : s,
+    ),
+  };
+}
+
+function settleRun(chat: Chat, run: Run, event: Extract<AgentEvent, { type: "settled" }>, chatId: string, after: (() => void)[]): Chat {
+  // pi finished just before the steer reached it: it goes in as a new message, so keep following.
+  if (!event.aborted && run.steers.length) return readSteer(chat, run, run.steers[0].text);
+  let c = chat;
+  let earlierTools = 0;
+  for (const reply of run.replies) {
+    if (reply === run.current) continue;
+    c = editIn(c, reply.messageId, (m) => {
+      earlierTools += toolCount(m);
+      return closeTools(m);
+    });
+  }
+  const split = run.replies.length > 1;
+  const now = Date.now();
+  c = editIn(c, run.current.messageId, (m) => {
+    const done = closeTools(m);
+    const startedAt = m.run?.startedAt ?? now;
+    return {
+      ...done,
+      content: textOf(done.steps ?? []),
+      run: {
+        ...m.run,
+        startedAt,
+        ms: split ? now - startedAt : event.ms,
+        tools: Math.max(0, event.tools - earlierTools),
+        aborted: event.aborted,
+      },
+    };
+  });
+  // Stopped before pi read these: stopAgentRun takes them out again.
+  for (const steer of run.steers) c = editIn(c, steer.replyId, (m) => ({ ...m, run: { ...m.run!, ms: 0, aborted: true } }));
+  const messageId = run.current.messageId;
+  after.push(() => {
+    endRun(chatId, run);
+    if (!event.aborted) actions.noteReply(chatId);
+    void loadChanges(chatId, messageId);
+  });
+  return c;
+}
+
+/** pi ended before the run settled: what was still going won't finish. */
+function exitRun(chat: Chat, run: Run, event: Extract<AgentEvent, { type: "exit" }>, chatId: string, after: (() => void)[]): Chat {
+  let c = chat;
+  for (const id of [...run.replies.map((r) => r.messageId), ...run.steers.map((s) => s.replyId)]) c = editIn(c, id, interruptRun);
+  if (event.code)
+    c = editIn(c, run.current.messageId, (m) => ({
+      ...m,
+      error: withDetails("The agent stopped unexpectedly. Send your message again to restart it.", event.stderr),
+    }));
+  after.push(() => endRun(chatId, run));
+  return c;
+}
+
 function applyToMessage(
   m: Message,
   event: AgentEvent,
-  target: { turn: number; blocks: Map<string, number> },
+  target: Reply,
   chatId: string,
   after: (() => void)[],
 ): Message {
@@ -171,36 +341,6 @@ function applyToMessage(
       break;
     case "error":
       return { ...m, error: m.error ? `${m.error}\n${event.text}` : event.text };
-    case "settled": {
-      for (let i = 0; i < steps.length; i++) {
-        const s = steps[i];
-        if (s.type === "tool" && (s.status === "pending" || s.status === "running" || s.approval))
-          steps[i] = { ...s, status: "error", approval: undefined, output: s.output ?? "Stopped." };
-      }
-      after.push(() => {
-        actions.setAgentStatus(chatId, null);
-        live.delete(chatId);
-        if (!event.aborted) actions.noteReply(chatId);
-        void loadChanges(chatId, m.id);
-      });
-      return {
-        ...m,
-        steps,
-        content: textOf(steps),
-        run: { ...m.run, startedAt: m.run?.startedAt ?? Date.now(), ms: event.ms, tools: event.tools, aborted: event.aborted },
-      };
-    }
-    case "exit":
-      after.push(() => {
-        actions.setAgentStatus(chatId, null);
-        live.delete(chatId);
-      });
-      // pi ended before the run settled: what was still going won't finish.
-      if (event.code) {
-        const ended = interruptRun(m);
-        return { ...ended, error: withDetails("The agent stopped unexpectedly. Send your message again to restart it.", event.stderr) };
-      }
-      return interruptRun(m);
   }
   return { ...m, steps, content: textOf(steps) };
 }
@@ -243,44 +383,92 @@ async function settleStaleRuns() {
 
 // ── Actions ──────────────────────────────────────────────────────────────────────────────────
 
-/** Sends a message in an agent chat: starts its pi if needed, takes a checkpoint, then prompts
- *  (or steers, while it's working). */
-export async function sendToAgent(chatId: string, text: string) {
-  const bridge = desktop();
-  const state = getState();
-  const chat = state.chats.find((c) => c.id === chatId);
-  if (!chat?.agent || !chat.projectId || !bridge?.startAgent || !bridge.sendToAgent) return;
+/** A message and the empty reply that will answer it, added to the chat. */
+function addTurn(chatId: string, text: string) {
   const now = Date.now();
   const user: Message = { id: uid(), role: "user", content: text, createdAt: now };
-  const reply: Message = { id: uid(), role: "assistant", content: "", steps: [], model: agentModel(state.settings).model, createdAt: now, run: { startedAt: now } };
+  const model = agentModel(getState().settings).model;
+  const reply: Message = { id: uid(), role: "assistant", content: "", steps: [], model, createdAt: now, run: { startedAt: now } };
   actions.updateChat(chatId, (c) => ({ ...c, messages: [...c.messages, user, reply], updatedAt: now }));
-  live.set(chatId, { messageId: reply.id, turn: 0, blocks: new Map() });
-  actions.setAgentStatus(chatId, "running");
-  const fail = (e: unknown) => {
-    editMessage(chatId, reply.id, (m) => ({ ...m, error: bridgeText(e), run: { ...m.run!, ms: Date.now() - now } }));
-    actions.setAgentStatus(chatId, null);
-    live.delete(chatId);
+  return { user, reply };
+}
+
+function removeMessages(chatId: string, ids: Set<string>) {
+  actions.updateChat(chatId, (c) => ({ ...c, messages: c.messages.filter((m) => !ids.has(m.id)) }));
+}
+
+/** Sends a message in an agent chat: starts its pi if needed, takes a checkpoint, then prompts.
+ *  While it's working, the message steers the run instead (unreadSteers says until when). */
+export async function sendToAgent(chatId: string, text: string) {
+  const bridge = desktop();
+  const chat = getState().chats.find((c) => c.id === chatId);
+  if (!chat?.agent || !chat.projectId || !bridge?.startAgent || !bridge.sendToAgent) return;
+  const run = live.get(chatId);
+  if (run) await steerRun(chatId, run, text);
+  else await startRun(chatId, text);
+}
+
+async function steerRun(chatId: string, run: Run, text: string) {
+  const { user, reply } = addTurn(chatId, text);
+  const steer: Steer = { userId: user.id, replyId: reply.id, text };
+  run.steers = [...run.steers, steer];
+  changed();
+  const fail = (error: string) => {
+    editMessage(chatId, reply.id, (m) => ({ ...m, error, run: { ...m.run!, ms: 0 } }));
+    run.steers = run.steers.filter((s) => s !== steer);
+    // The run had already moved on to this reply: nothing more is coming.
+    if (run.current.messageId === reply.id) endRun(chatId, run);
+    changed();
   };
+  // pi can only be steered once it has the run's first message.
+  await run.ready;
+  if (run.stopped) return;
+  if (run.failed) return fail(run.failed);
+  if (live.get(chatId) !== run && run.steers.includes(steer)) {
+    // The run was over before this could go: it starts a run of its own.
+    removeMessages(chatId, new Set([user.id, reply.id]));
+    return startRun(chatId, text);
+  }
+  try {
+    await desktop()!.sendToAgent!(chatId, text);
+  } catch (e) {
+    fail(bridgeText(e));
+  }
+}
+
+async function startRun(chatId: string, text: string) {
+  const bridge = desktop()!;
+  const state = getState();
+  const chat = state.chats.find((c) => c.id === chatId)!;
+  const projectId = chat.projectId!;
+  const now = Date.now();
+  const { reply } = addTurn(chatId, text);
+  let settle = () => {};
+  const first = replyTo(reply.id);
+  const run: Run = { current: first, replies: [first], tools: new Map(), steers: NO_STEERS, sent: false, ready: new Promise((r) => (settle = r)) };
+  live.set(chatId, run);
+  changed();
+  actions.setAgentStatus(chatId, "running");
   try {
     const { settings } = state;
     const model = agentModel(settings);
     if (!model.model) throw new Error(NO_MODEL);
     if (model.provider === "anthropic" && !model.apiKey) throw new Error(NO_ANTHROPIC_KEY);
     if (!(await bridge.agentRunning?.(chatId))) {
-      await bridge.startAgent(chatId, {
-        projectId: chat.projectId,
+      await bridge.startAgent!(chatId, {
+        projectId,
         model,
         instructions: instructionsFor(chat),
-        sessionFile: chat.agent.sessionFile,
-        mode: chat.agent.mode,
-        allowed: chat.agent.allowed,
-        network: chat.agent.network === true,
+        sessionFile: chat.agent!.sessionFile,
+        mode: chat.agent!.mode,
+        allowed: chat.agent!.allowed,
+        network: chat.agent!.network === true,
       });
     }
     // null: the folder isn't a git repository. A throw is any other failure (git missing, a locked
     // index, a full disk): say that, not "isn't a git repository".
     let checkpointFailed = false;
-    const checkpoint = await bridge.agentCheckpoint?.(chatId, chat.projectId).catch(() => {
+    const checkpoint = await bridge.agentCheckpoint?.(chatId, projectId).catch(() => {
       checkpointFailed = true;
       return null;
     });
@@ -288,9 +476,16 @@ export async function sendToAgent(chatId: string, text: string) {
       ...m,
       run: { ...m.run!, checkpoint: checkpoint ?? null, ...(checkpointFailed && { checkpointFailed }) },
     }));
-    await bridge.sendToAgent(chatId, text);
+    // Stopped while this was getting ready: the message never goes.
+    if (run.stopped) return;
+    await bridge.sendToAgent!(chatId, text);
+    run.sent = true;
   } catch (e) {
-    fail(e);
+    run.failed = bridgeText(e);
+    editMessage(chatId, reply.id, (m) => ({ ...m, error: run.failed, run: { ...m.run!, ms: Date.now() - now } }));
+    endRun(chatId, run);
+  } finally {
+    settle();
   }
 }
 
@@ -326,8 +521,45 @@ export function setAgentNetwork(chatId: string, network: boolean) {
   void desktop()?.setAgentNetwork?.(chatId, network);
 }
 
-export function stopAgentRun(chatId: string) {
-  void desktop()?.abortAgent?.(chatId);
+/** Stops the chat's run. Resolves to the steers pi never read, oldest first, after taking their
+ *  messages and empty replies out of the chat, so the caller can put the text back in the box. */
+export async function stopAgentRun(chatId: string): Promise<string[]> {
+  const bridge = desktop();
+  const run = live.get(chatId);
+  const drop = (steers: readonly Steer[]) => {
+    if (!run || !steers.length) return;
+    removeMessages(chatId, new Set(steers.flatMap((s) => [s.userId, s.replyId])));
+    run.steers = run.steers.filter((s) => !steers.includes(s));
+    if (steers.some((s) => s.replyId === run.current.messageId)) endRun(chatId, run);
+    changed();
+  };
+  if (run && !run.sent) {
+    // pi doesn't have the first message yet, and now it won't get it.
+    run.stopped = true;
+    const waiting = run.steers;
+    editMessage(chatId, run.current.messageId, (m) => ({
+      ...m,
+      run: { ...m.run!, ms: Date.now() - (m.run?.startedAt ?? Date.now()), aborted: true },
+    }));
+    drop(waiting);
+    endRun(chatId, run);
+    void bridge?.abortAgent?.(chatId);
+    return waiting.map((s) => s.text);
+  }
+  const waiting = run?.steers ?? NO_STEERS;
+  // An older app answers true or false.
+  const answer: unknown = await bridge?.abortAgent?.(chatId)?.catch(() => []);
+  const cleared = Array.isArray(answer) ? (answer as string[]) : [];
+  if (!run) return cleared;
+  // pi returns the queue's texts; anything it no longer had was read, and stays.
+  const left = [...cleared];
+  const unread = [...waiting].reverse().filter((s) => {
+    const i = left.lastIndexOf(s.text);
+    if (i !== -1) left.splice(i, 1);
+    return i !== -1;
+  }).reverse();
+  drop(unread);
+  return unread.map((s) => s.text);
 }
 
 /** A new approval mode takes effect from the next message (the process restarts with it). */

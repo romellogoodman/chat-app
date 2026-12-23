@@ -197,7 +197,7 @@ export function registerAgents({ handle, send }) {
     return ok;
   });
 
-  handle("agent-abort", (_win, id) => runner?.abort(chatId(id)) ?? false);
+  handle("agent-abort", (_win, id) => runner?.abort(chatId(id)) ?? []);
   handle("agent-stop", async (_win, id) => {
     owners.delete(chatId(id));
     await runner?.stop(id);

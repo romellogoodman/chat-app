@@ -1,7 +1,7 @@
 "use client";
 // An agent's reply: its steps in order (text, thinking, tool cards), an approval card on the step
 // waiting for one, and after the run a card with what changed in the folder.
-import { createContext, use, useEffect, useRef, useState } from "react";
+import { createContext, use, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Check,
   ChevronRight,
@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import type { AgentAnswer } from "../../../desktop/bridge";
-import { answerApproval, setAgentNetwork } from "@/lib/agent";
+import { answerApproval, setAgentNetwork, subscribeRuns, unreadSteers, workingReplyId } from "@/lib/agent";
 import { CANT_OPEN_FOLDER, cantOpenFile } from "@/lib/messages";
 import type { AgentStep, ApprovalMode, Message } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -460,6 +460,17 @@ function ChangesCard({ message }: { message: Message }) {
   );
 }
 
+/** Where a reply stands in a run that's going: "writing" (its events still arrive, even with a
+ *  steer below it), "queued" (answering a message the agent hasn't read yet), or neither. */
+function useRunPlace(messageId: string) {
+  const chatId = use(AgentUIContext)?.chatId ?? "";
+  return useSyncExternalStore(
+    subscribeRuns,
+    () => (workingReplyId(chatId) === messageId ? "writing" : unreadSteers(chatId).some((s) => s.replyId === messageId) ? "queued" : null),
+    () => null,
+  );
+}
+
 export function AgentSteps({
   message,
   streaming,
@@ -471,19 +482,26 @@ export function AgentSteps({
 }) {
   const steps = message.steps ?? [];
   const lastText = steps.findLastIndex((s) => s.type === "text");
-  const waiting = streaming && steps.length === 0;
+  const place = useRunPlace(message.id);
+  const running = place === "writing" || (streaming && place !== "queued");
+  const waiting = running && steps.length === 0;
   return (
     <div className="flex flex-col gap-3">
       {waiting && (
         <p role="status" className="text-sm text-faint">
-          Starting the agent…
+          {message.run?.checkpoint === undefined ? "Starting the agent…" : "Working…"}
+        </p>
+      )}
+      {place === "queued" && (
+        <p role="status" className="flex items-center gap-1.5 text-sm text-faint">
+          <Clock className="size-3.5" /> Waiting: the agent reads this after its current step.
         </p>
       )}
       {steps.map((s, i) =>
         s.type === "text" ? (
-          s.text.trim() ? renderText(s.text, streaming && i === lastText, i) : null
+          s.text.trim() ? renderText(s.text, running && i === lastText, i) : null
         ) : s.type === "thinking" ? (
-          s.text.trim() ? <Reasoning key={i} text={s.text} thinking={streaming && i === steps.length - 1} /> : null
+          s.text.trim() ? <Reasoning key={i} text={s.text} thinking={running && i === steps.length - 1} /> : null
         ) : s.type === "notice" ? (
           <p key={i} className="flex items-center gap-1.5 text-sm text-faint">
             <ChevronRight className="size-3.5" /> {s.text}
@@ -492,12 +510,12 @@ export function AgentSteps({
           <ToolStep key={s.id} step={s} messageId={message.id} />
         ),
       )}
-      {!streaming && message.run?.interrupted && (
+      {!running && message.run?.interrupted && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
           <CircleSlash className="size-3.5 text-faint" /> Interrupted: Chat or its agent stopped before this run finished.
         </p>
       )}
-      {!streaming && message.run && <ChangesCard message={message} />}
+      {!running && !place && message.run && <ChangesCard message={message} />}
     </div>
   );
 }

@@ -1,0 +1,186 @@
+// Agent runs on the page (src/lib/agent.ts) against a stand-in desktop bridge: what lands on which
+// reply when a working agent is steered or stopped. Events are fed in as pi would send them.
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Changes, ChatStorage } from "@/lib/storage";
+import type { Chat, Message } from "@/lib/types";
+import type { AgentEvent } from "../../desktop/bridge";
+import { chat } from "../helpers";
+
+const memory: ChatStorage = {
+  kind: "indexeddb",
+  load: async () => ({ chats: [], projects: [] }),
+  save: async (c: Changes) => void c,
+};
+vi.mock("@/lib/storage", () => ({ openStorage: async () => memory }));
+
+let checkpoints = 0;
+const bridge = {
+  startAgent: vi.fn(async () => ({ pid: 1 })),
+  agentRunning: vi.fn(async () => true),
+  agentState: vi.fn(async () => ({ alive: true, busy: false })),
+  agentCheckpoint: vi.fn(async () => ({ sha: `sha${++checkpoints}`, at: checkpoints })),
+  agentChanges: vi.fn<(project: string, sha: string, end?: string) => Promise<unknown>>(async () => ({ files: [], patch: "", truncated: false })),
+  sendToAgent: vi.fn<(chat: string, text: string) => Promise<{ disposition: string }>>(async () => ({ disposition: "queued" })),
+  abortAgent: vi.fn<(chat: string) => Promise<string[]>>(async () => []),
+};
+
+let store: typeof import("@/lib/store");
+let agent: typeof import("@/lib/agent");
+beforeAll(async () => {
+  const local = new Map<string, string>();
+  vi.stubGlobal("window", { chatAppDesktop: bridge });
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => local.get(k) ?? null,
+    setItem: (k: string, v: string) => void local.set(k, v),
+    removeItem: (k: string) => void local.delete(k),
+  });
+  vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0));
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  store = await import("@/lib/store");
+  agent = await import("@/lib/agent");
+  store.getState();
+  await vi.waitFor(() => expect(store.getState().ready).toBe(true));
+  store.actions.setSettings({ model: "test-model" });
+});
+afterAll(() => vi.unstubAllGlobals());
+beforeEach(() => vi.clearAllMocks());
+
+let n = 0;
+function agentChat() {
+  const c: Chat = chat({ id: `agent${++n}`, projectId: "p1", agent: { mode: "all" } });
+  store.actions.upsertChat(c);
+  return c.id;
+}
+const messages = (id: string) => store.getState().chats.find((c) => c.id === id)!.messages;
+const replies = (id: string) => messages(id).filter((m) => m.role === "assistant");
+const users = (id: string) => messages(id).filter((m) => m.role === "user").map((m) => m.content);
+const tool = (m: Message, id: string) => m.steps?.find((s) => s.type === "tool" && s.id === id);
+const send = (id: string, ...events: AgentEvent[]) => events.forEach((e) => agent.handleAgentEvent(id, e));
+const call = (id: string, tool: string): AgentEvent[] => [
+  { type: "message-start" },
+  { type: "tool-call", id: tool, name: "bash" },
+  { type: "tool-start", id: tool, name: "bash", args: { command: "sleep 1" } },
+];
+const done = (tool: string): AgentEvent => ({
+  type: "tool-end",
+  id: tool,
+  name: "bash",
+  result: { text: "ok" },
+  isError: false,
+  allowed: "auto",
+});
+const say = (text: string): AgentEvent[] => [{ type: "message-start" }, { type: "text", index: 0, delta: text }];
+const settled = (tools = 0, aborted = false): AgentEvent => ({ type: "settled", aborted, ms: 1000, tools });
+
+describe("steering a working agent", () => {
+  it("keeps the running reply's events on it until pi reads the steer", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    send(id, { type: "start", at: Date.now() }, ...call(id, "t1"));
+    await agent.sendToAgent(id, "also this");
+    send(id, done("t1"));
+
+    const [one, two] = replies(id);
+    expect(tool(one, "t1")).toMatchObject({ status: "done", output: "ok" });
+    expect(two.steps).toEqual([]);
+    // No checkpoint in the middle of a run.
+    expect(bridge.agentCheckpoint).toHaveBeenCalledTimes(1);
+    expect(bridge.sendToAgent).toHaveBeenLastCalledWith(id, "also this");
+  });
+
+  it("closes the earlier reply cleanly when the steer is read, and moves on to the new one", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    send(id, { type: "start", at: Date.now() }, ...call(id, "t1"));
+    await agent.sendToAgent(id, "also this");
+    expect(agent.unreadSteers(id).map((s) => s.text)).toEqual(["also this"]);
+    send(id, done("t1"), { type: "steer-read", text: "also this" });
+    expect(agent.unreadSteers(id)).toEqual([]);
+    send(id, ...say("Done both."), settled(1));
+
+    const [one, two] = replies(id);
+    expect(one.run?.ms).toBeDefined();
+    expect(one.run?.aborted).toBeFalsy();
+    expect(one.run?.interrupted).toBeFalsy();
+    expect(one.run?.tools).toBe(1);
+    expect(two.content).toBe("Done both.");
+    expect(two.run?.tools).toBe(0);
+    // The new reply reuses the run's checkpoint.
+    expect(two.run?.checkpoint).toEqual(one.run?.checkpoint);
+    expect(store.getState().agentStatus[id]).toBeUndefined();
+  });
+
+  it("puts a tool that finishes late on the reply that started it", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    send(id, { type: "start", at: Date.now() }, ...call(id, "slow"));
+    await agent.sendToAgent(id, "next");
+    send(id, { type: "steer-read", text: "next" }, ...say("On it."), done("slow"), settled(1));
+
+    const [one, two] = replies(id);
+    expect(tool(one, "slow")).toMatchObject({ status: "done" });
+    expect(tool(two, "slow")).toBeUndefined();
+  });
+
+  it("waits for the first message to reach pi before sending a second", async () => {
+    const id = agentChat();
+    const sent: string[] = [];
+    bridge.sendToAgent.mockImplementation(async (_c, text) => (sent.push(text), { disposition: "queued" }));
+    await Promise.all([agent.sendToAgent(id, "first"), agent.sendToAgent(id, "second")]);
+    expect(sent).toEqual(["first", "second"]);
+    expect(bridge.agentCheckpoint).toHaveBeenCalledTimes(1);
+    send(id, { type: "steer-read", text: "second" }, settled());
+  });
+
+  it("leaves the run going when a steer can't be sent", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    bridge.sendToAgent.mockRejectedValueOnce(new Error("nope"));
+    await agent.sendToAgent(id, "second");
+    expect(replies(id)[1].error).toContain("nope");
+    expect(store.getState().agentStatus[id]).toBe("running");
+    send(id, ...say("Still here."), settled());
+    expect(replies(id)[0].content).toBe("Still here.");
+  });
+});
+
+describe("stopping with a steer waiting", () => {
+  it("returns the unread texts and takes their message and empty reply out of the chat", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    send(id, { type: "start", at: Date.now() }, ...call(id, "t1"));
+    await agent.sendToAgent(id, "read me");
+    await agent.sendToAgent(id, "never read");
+    send(id, done("t1"), { type: "steer-read", text: "read me" });
+    bridge.abortAgent.mockImplementationOnce(async () => {
+      // pi settles before the answer gets back to the page.
+      send(id, settled(1, true));
+      return ["never read"];
+    });
+    await expect(agent.stopAgentRun(id)).resolves.toEqual(["never read"]);
+    expect(users(id)).toEqual(["first", "read me"]);
+    expect(replies(id)).toHaveLength(2);
+    expect(replies(id)[1].run?.aborted).toBe(true);
+    expect(agent.unreadSteers(id)).toEqual([]);
+  });
+
+  it("keeps a steer pi had already read", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    await agent.sendToAgent(id, "too late");
+    bridge.abortAgent.mockImplementationOnce(async () => {
+      send(id, { type: "steer-read", text: "too late" }, settled(0, true));
+      return [];
+    });
+    await expect(agent.stopAgentRun(id)).resolves.toEqual([]);
+    expect(users(id)).toEqual(["first", "too late"]);
+  });
+
+  it("works with an older app, whose abort answers true", async () => {
+    const id = agentChat();
+    await agent.sendToAgent(id, "first");
+    bridge.abortAgent.mockResolvedValueOnce(true as unknown as string[]);
+    await expect(agent.stopAgentRun(id)).resolves.toEqual([]);
+    send(id, settled(0, true));
+  });
+});

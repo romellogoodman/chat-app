@@ -226,8 +226,9 @@ export interface ChatAppDesktop {
   sendToAgent?(chatId: string, message: string): Promise<{ disposition: string }>;
   /** Answers an approval card; null cancels it. */
   answerApproval?(chatId: string, requestId: string, value: AgentAnswer | null): Promise<boolean>;
-  /** Stops the current run (the process stays). */
-  abortAgent?(chatId: string): Promise<boolean>;
+  /** Stops the current run (the process stays). Resolves to the queued messages pi never read,
+   *  oldest first; they're cleared, not sent later. */
+  abortAgent?(chatId: string): Promise<string[]>;
   /** Ends the process: stdin closed, then SIGTERM, then SIGKILL. */
   stopAgent?(chatId: string): Promise<void>;
   onAgentEvent?(cb: (e: { chatId: string; event: AgentEvent }) => void): Unsubscribe;
@@ -364,6 +365,8 @@ export interface AgentToolResult {
 export type AgentEvent =
   | { type: "start"; at: number }
   | { type: "message-start" }
+  /** pi has read a message sent while it was working: what follows answers it. */
+  | { type: "steer-read"; text: string }
   | { type: "text"; index: number; delta: string }
   | { type: "thinking"; index: number; delta: string }
   | { type: "tool-call"; id: string; name: string }

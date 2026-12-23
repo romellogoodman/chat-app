@@ -11,8 +11,10 @@
 // - `-ne -e chat-gate.ts --no-approve`: only our extension loads (desktop/agent/chat-gate.ts, which
 //   asks before edits, writes and shell commands); a repo's own .pi/ settings don't.
 // - stdout is JSONL split on LF only (readline would also split on U+2028/U+2029 inside strings).
-// - Abort stops the current run and keeps the process; stop closes stdin, then SIGTERM after a
-//   grace period, then SIGKILL.
+// - A message sent while a run is going is a steer: pi queues it and echoes it as a user message
+//   when the model is about to read it, which the page hears as "steer-read".
+// - Abort empties pi's queue (returning what was never read), stops the current run and keeps the
+//   process; stop closes stdin, then SIGTERM after a grace period, then SIGKILL.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -30,6 +32,8 @@ const HOME = os.homedir();
 const GATE_TITLE = "chat-gate:";
 const STOP_GRACE_MS = 3000;
 const KILL_AFTER_MS = 6000;
+/** How long Stop waits for pi to hand back its queue before stopping the run anyway. */
+const CLEAR_QUEUE_MS = 2000;
 /** The most text of one tool result passed to the page. */
 const RESULT_MAX_CHARS = 64_000;
 
@@ -178,6 +182,17 @@ function clip(text) {
   return typeof text === "string" && text.length > RESULT_MAX_CHARS
     ? text.slice(0, RESULT_MAX_CHARS) + `\n[… ${text.length - RESULT_MAX_CHARS} more characters]`
     : text;
+}
+
+/** The text of a message's content, as pi joins it. */
+function textContent(content) {
+  if (typeof content === "string") return content;
+  return Array.isArray(content)
+    ? content
+        .filter((c) => c?.type === "text")
+        .map((c) => c.text)
+        .join("")
+    : "";
 }
 
 /** A tool result trimmed for the page: its text, and an edit's patch. */
@@ -368,6 +383,12 @@ export class AgentRunner {
       child,
       folder,
       running: false,
+      /** The first message is with pi, but it hasn't said the run started. */
+      prompting: false,
+      /** That message, until pi echoes it: its echo isn't a steer being read. */
+      promptEcho: null,
+      /** Steers pi hasn't read yet. */
+      steers: [],
       pendingUi: new Set(),
       nextId: 1,
       waiters: new Map(),
@@ -394,6 +415,21 @@ export class AgentRunner {
         agent.waiters.delete(record.id);
         resolve(record);
       }
+      if (record.type === "agent_start") agent.prompting = false;
+      if (record.type === "message_start" && record.message?.role === "user") {
+        const text = textContent(record.message.content);
+        if (text === agent.promptEcho) agent.promptEcho = null;
+        else if (agent.steers.includes(text)) {
+          agent.steers.splice(agent.steers.indexOf(text), 1);
+          emit({ type: "steer-read", text });
+        }
+      }
+      // A steer that arrived as the run was ending: pi holds it until the next prompt. Send it on
+      // as that prompt, so to the page it's still the one run.
+      if (record.type === "agent_settled" && !record.aborted && agent.steers.length) {
+        void this.resume(chatId);
+        return;
+      }
       if (record.type === "agent_start" && !agent.running) {
         agent.running = true;
         agent.runStart = Date.now();
@@ -411,6 +447,8 @@ export class AgentRunner {
       if (event) emit(event);
       if (record.type === "agent_settled") {
         agent.running = false;
+        agent.prompting = false;
+        agent.steers = [];
         agent.pendingUi.clear();
         this.request(chatId, { type: "get_state" }).then((r) => {
           if (r?.success && r.data?.sessionFile) emit({ type: "session", sessionFile: r.data.sessionFile, sessionId: r.data.sessionId });
@@ -452,15 +490,46 @@ export class AgentRunner {
     return true;
   }
 
+  /** Sends the steers a finished run never read as the next one's messages. */
+  async resume(chatId) {
+    const agent = this.agents.get(chatId);
+    if (!agent) return;
+    const [first, ...rest] = agent.steers;
+    await this.request(chatId, { type: "clear_queue" });
+    const response = await this.request(chatId, { type: "prompt", message: first });
+    if (response?.success) {
+      for (const message of rest) await this.request(chatId, { type: "steer", message });
+      return;
+    }
+    // It can't go on: the run is over after all.
+    agent.running = false;
+    agent.steers = [];
+    this.onEvent(chatId, { type: "settled", aborted: false, ms: Date.now() - agent.runStart, tools: agent.tools });
+  }
+
   /** Sends a message: a new prompt when idle, or a steer while a run is going. */
   async prompt(chatId, message) {
     const agent = this.agents.get(chatId);
     if (!agent) throw new Error("This chat's agent isn't running.");
-    const command = agent.running ? { type: "steer", message } : { type: "prompt", message };
-    const response = await this.request(chatId, command);
-    if (!response) throw new Error("The agent stopped before it took your message. Send it again to restart it.");
-    if (!response.success) throw new Error(details("The agent didn't take your message. Send it again.", response.error));
-    return { disposition: response.data?.disposition ?? (agent.running ? "queued" : "started") };
+    const steering = agent.running || agent.prompting;
+    if (steering) agent.steers.push(message);
+    else {
+      agent.prompting = true;
+      agent.promptEcho = message;
+    }
+    const response = await this.request(chatId, { type: steering ? "steer" : "prompt", message });
+    if (!response?.success) {
+      if (steering) {
+        const i = agent.steers.indexOf(message);
+        if (i !== -1) agent.steers.splice(i, 1);
+      } else {
+        agent.prompting = false;
+        agent.promptEcho = null;
+      }
+      if (!response) throw new Error("The agent stopped before it took your message. Send it again to restart it.");
+      throw new Error(details("The agent didn't take your message. Send it again.", response.error));
+    }
+    return { disposition: response.data?.disposition ?? (steering ? "queued" : "started") };
   }
 
   /** Answers an approval card with one of chat-gate's options (or cancels it with null). */
@@ -479,14 +548,26 @@ export class AgentRunner {
     return this.write(chatId, value === null ? { type: "extension_ui_response", id: requestId, cancelled: true } : { type: "extension_ui_response", id: requestId, value });
   }
 
-  /** Stops the current run; the process stays for the next message. */
-  abort(chatId) {
+  /**
+   * Stops the current run; the process stays for the next message. Resolves to the steers pi never
+   * read, oldest first. The queue is emptied first: abort alone would leave them in it, to be sent
+   * along with whatever comes next.
+   */
+  async abort(chatId) {
     const agent = this.agents.get(chatId);
-    if (!agent) return false;
+    if (!agent) return [];
+    let timer;
+    const cleared = await Promise.race([
+      this.request(chatId, { type: "clear_queue" }),
+      new Promise((resolve) => (timer = setTimeout(resolve, CLEAR_QUEUE_MS, null))),
+    ]);
+    clearTimeout(timer);
+    const unread = cleared?.success ? [...(cleared.data?.steering ?? []), ...(cleared.data?.followUp ?? [])] : [...agent.steers];
+    agent.steers = [];
     // Questions still open would hold the run: cancel them first.
     for (const id of [...agent.pendingUi]) this.answer(chatId, id, null);
     this.write(chatId, { type: "abort" });
-    return true;
+    return unread;
   }
 
   /** Ends the process: close stdin, then SIGTERM, then SIGKILL. Resolves when it has exited. */
