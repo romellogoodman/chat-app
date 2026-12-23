@@ -159,3 +159,23 @@ Notes on the rounds:
   `AI_InvalidResponseDataError: Response stream ended without a finish reason` at the end of the
   stream. Real servers send one; a server that doesn't may end every reply in an error. Not
   checked what the page shows then.
+
+## The features from other chat apps (2026-12-23)
+
+3a1d224 (before) against 7cc87b8 + the one-layout fix in `use-thread-scroll.ts`, paired, on battery
+with other work running on the Mac (load 25–50), so only differences that repeat count. Results:
+`bench/results/grab-{type,switch,stream}.json`.
+
+| Scenario | Metric | Before | After | Pairs |
+| --- | --- | --- | --- | --- |
+| type-long | key latency p50 | 40 ms | 32 ms | 5/5 |
+| type-long | script per key | 16.1 ms | 5.7 ms | 5/5 |
+| switch-chats | click latency p50 | 68 ms | 80 ms | 7/8 (script per click +4%, 5/8) |
+| long-reply | script | 5906 ms | 5880 ms | 3/5 |
+
+- Opening a chat: the fix alone took about 22% off (5/6). What's left is one 8 ms step of Event
+  Timing at 4x throttling; the same build against itself moved more than that (+28%, 2/4).
+- `scriptPerCommit` rose about 60% on long-reply and `commits` fell about 40%, but that isn't a
+  slowdown. `use-stick-to-bottom` committed React again as the text grew and `useThreadScroll`
+  doesn't. Counting DOM text changes instead gave 850 and 528 before, 749 and 744 after. Don't
+  compare scriptPerCommit across that change; use `script`.

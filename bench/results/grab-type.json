@@ -1,0 +1,199 @@
+{
+  "label": "p2-type",
+  "cpu": 4,
+  "reps": 5,
+  "split": "train",
+  "at": "2026-12-23T21:11:07.770Z",
+  "sides": {
+    "A": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/bench-before",
+      "scenarios": {
+        "type-long": {
+          "kind": "type",
+          "split": "train",
+          "runs": [
+            {
+              "keyP50Ms": 40,
+              "keyP90Ms": 48,
+              "keyMaxMs": 80,
+              "keyMeanMs": 42.80701754385965,
+              "scriptPerKeyMs": 16.014,
+              "taskPerKeyMs": 45.351596491228065
+            },
+            {
+              "keyP50Ms": 40,
+              "keyP90Ms": 48,
+              "keyMaxMs": 64,
+              "keyMeanMs": 43.08771929824562,
+              "scriptPerKeyMs": 16.09456140350877,
+              "taskPerKeyMs": 45.367754385964915
+            },
+            {
+              "keyP50Ms": 40,
+              "keyP90Ms": 48,
+              "keyMaxMs": 72,
+              "keyMeanMs": 43.64912280701754,
+              "scriptPerKeyMs": 17.10756140350877,
+              "taskPerKeyMs": 46.962315789473685
+            },
+            {
+              "keyP50Ms": 40,
+              "keyP90Ms": 48,
+              "keyMaxMs": 56,
+              "keyMeanMs": 41.68421052631579,
+              "scriptPerKeyMs": 15.984280701754384,
+              "taskPerKeyMs": 44.22242105263158
+            },
+            {
+              "keyP50Ms": 40,
+              "keyP90Ms": 48,
+              "keyMaxMs": 56,
+              "keyMeanMs": 41.26315789473684,
+              "scriptPerKeyMs": 16.298122807017542,
+              "taskPerKeyMs": 44.307842105263155
+            }
+          ],
+          "summary": {
+            "keyP50Ms": {
+              "median": 40,
+              "mean": 40,
+              "ci95": 0,
+              "min": 40,
+              "max": 40
+            },
+            "keyP90Ms": {
+              "median": 48,
+              "mean": 48,
+              "ci95": 0,
+              "min": 48,
+              "max": 48
+            },
+            "keyMaxMs": {
+              "median": 64,
+              "mean": 65.6,
+              "ci95": 9.14293257111743,
+              "min": 56,
+              "max": 80
+            },
+            "keyMeanMs": {
+              "median": 42.80701754385965,
+              "mean": 42.498245614035085,
+              "ci95": 0.8716418204856006,
+              "min": 41.26315789473684,
+              "max": 43.64912280701754
+            },
+            "scriptPerKeyMs": {
+              "median": 16.09456140350877,
+              "mean": 16.299705263157893,
+              "ci95": 0.4101597272646821,
+              "min": 15.984280701754384,
+              "max": 17.10756140350877
+            },
+            "taskPerKeyMs": {
+              "median": 45.351596491228065,
+              "mean": 45.24238596491229,
+              "ci95": 0.9701013445573727,
+              "min": 44.22242105263158,
+              "max": 46.962315789473685
+            }
+          }
+        }
+      }
+    },
+    "B": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/agent-aff46c83b75089daa",
+      "scenarios": {
+        "type-long": {
+          "kind": "type",
+          "split": "train",
+          "runs": [
+            {
+              "keyP50Ms": 32,
+              "keyP90Ms": 40,
+              "keyMaxMs": 56,
+              "keyMeanMs": 34.10526315789474,
+              "scriptPerKeyMs": 5.551333333333335,
+              "taskPerKeyMs": 38.40322807017543
+            },
+            {
+              "keyP50Ms": 32,
+              "keyP90Ms": 40,
+              "keyMaxMs": 40,
+              "keyMeanMs": 33.12280701754386,
+              "scriptPerKeyMs": 5.613245614035085,
+              "taskPerKeyMs": 37.21328070175438
+            },
+            {
+              "keyP50Ms": 32,
+              "keyP90Ms": 40,
+              "keyMaxMs": 48,
+              "keyMeanMs": 34.10526315789474,
+              "scriptPerKeyMs": 6.058438596491228,
+              "taskPerKeyMs": 39.56143859649123
+            },
+            {
+              "keyP50Ms": 32,
+              "keyP90Ms": 40,
+              "keyMaxMs": 56,
+              "keyMeanMs": 33.40350877192982,
+              "scriptPerKeyMs": 5.912701754385965,
+              "taskPerKeyMs": 38.21366666666667
+            },
+            {
+              "keyP50Ms": 32,
+              "keyP90Ms": 40,
+              "keyMaxMs": 48,
+              "keyMeanMs": 32.14035087719298,
+              "scriptPerKeyMs": 5.682561403508772,
+              "taskPerKeyMs": 36.68147368421053
+            }
+          ],
+          "summary": {
+            "keyP50Ms": {
+              "median": 32,
+              "mean": 32,
+              "ci95": 0,
+              "min": 32,
+              "max": 32
+            },
+            "keyP90Ms": {
+              "median": 40,
+              "mean": 40,
+              "ci95": 0,
+              "min": 40,
+              "max": 40
+            },
+            "keyMaxMs": {
+              "median": 48,
+              "mean": 49.6,
+              "ci95": 5.86691878246154,
+              "min": 40,
+              "max": 56
+            },
+            "keyMeanMs": {
+              "median": 33.40350877192982,
+              "mean": 33.375438596491236,
+              "ci95": 0.7141692567597059,
+              "min": 32.14035087719298,
+              "max": 34.10526315789474
+            },
+            "scriptPerKeyMs": {
+              "median": 5.682561403508772,
+              "mean": 5.763656140350877,
+              "ci95": 0.18768570936229842,
+              "min": 5.551333333333335,
+              "max": 6.058438596491228
+            },
+            "taskPerKeyMs": {
+              "median": 38.21366666666667,
+              "mean": 38.01461754385964,
+              "ci95": 0.980265284232645,
+              "min": 36.68147368421053,
+              "max": 39.56143859649123
+            }
+          }
+        }
+      }
+    }
+  }
+}

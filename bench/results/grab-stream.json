@@ -1,0 +1,319 @@
+{
+  "label": "p4-stream",
+  "cpu": 4,
+  "reps": 5,
+  "split": "train",
+  "at": "2026-12-23T21:21:16.625Z",
+  "sides": {
+    "A": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/bench-before",
+      "scenarios": {
+        "long-reply": {
+          "kind": "stream",
+          "split": "train",
+          "runs": [
+            {
+              "wallMs": 15540,
+              "lagMs": 16,
+              "taskMs": 15080.471000000001,
+              "scriptMs": 6384.118,
+              "layoutMs": 1295.6979999999999,
+              "commits": 1338,
+              "scriptPerCommitMs": 4.771388639760837,
+              "blockingMs": 378,
+              "maxTaskMs": 331,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14944,
+              "lagMs": 44,
+              "taskMs": 11580.22,
+              "scriptMs": 4922.990000000001,
+              "layoutMs": 1052.301,
+              "commits": 1519,
+              "scriptPerCommitMs": 3.2409414088215938,
+              "blockingMs": 255,
+              "maxTaskMs": 247,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 14811,
+              "lagMs": 58,
+              "taskMs": 11713.176000000001,
+              "scriptMs": 4956.0599999999995,
+              "layoutMs": 1053.434,
+              "commits": 1533,
+              "scriptPerCommitMs": 3.2329158512720153,
+              "blockingMs": 207,
+              "maxTaskMs": 186,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 16374,
+              "lagMs": 3,
+              "taskMs": 16142.503,
+              "scriptMs": 6148.7660000000005,
+              "layoutMs": 1226.216,
+              "commits": 846,
+              "scriptPerCommitMs": 7.268044917257684,
+              "blockingMs": 812,
+              "maxTaskMs": 456,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 15167,
+              "lagMs": 112,
+              "taskMs": 13812.471,
+              "scriptMs": 5906.063,
+              "layoutMs": 1228.4940000000001,
+              "commits": 1476,
+              "scriptPerCommitMs": 4.001397696476965,
+              "blockingMs": 238,
+              "maxTaskMs": 241,
+              "saveMs": 0.7000000476837158,
+              "saves": 1
+            }
+          ],
+          "summary": {
+            "wallMs": {
+              "median": 15167,
+              "mean": 15367.2,
+              "ci95": 549.5070345536988,
+              "min": 14811,
+              "max": 16374
+            },
+            "lagMs": {
+              "median": 44,
+              "mean": 46.6,
+              "ci95": 37.32037641825173,
+              "min": 3,
+              "max": 112
+            },
+            "taskMs": {
+              "median": 13812.471,
+              "mean": 13665.7682,
+              "ci95": 1770.4805191444123,
+              "min": 11580.22,
+              "max": 16142.503
+            },
+            "scriptMs": {
+              "median": 5906.063,
+              "mean": 5663.599400000001,
+              "ci95": 598.1110395128469,
+              "min": 4922.990000000001,
+              "max": 6384.118
+            },
+            "layoutMs": {
+              "median": 1226.216,
+              "mean": 1171.2286,
+              "ci95": 97.81844712128411,
+              "min": 1052.301,
+              "max": 1295.6979999999999
+            },
+            "commits": {
+              "median": 1476,
+              "mean": 1342.4,
+              "ci95": 252.45119563194785,
+              "min": 846,
+              "max": 1533
+            },
+            "scriptPerCommitMs": {
+              "median": 4.001397696476965,
+              "mean": 4.502937702717818,
+              "ci95": 1.4650928771406149,
+              "min": 3.2329158512720153,
+              "max": 7.268044917257684
+            },
+            "blockingMs": {
+              "median": 255,
+              "mean": 378,
+              "ci95": 220.15171605054545,
+              "min": 207,
+              "max": 812
+            },
+            "maxTaskMs": {
+              "median": 247,
+              "mean": 292.2,
+              "ci95": 92.22294673236156,
+              "min": 186,
+              "max": 456
+            },
+            "saveMs": {
+              "median": 0,
+              "mean": 0.14000000953674316,
+              "ci95": 0.2744000186920166,
+              "min": 0,
+              "max": 0.7000000476837158
+            },
+            "saves": {
+              "median": 0,
+              "mean": 0.2,
+              "ci95": 0.392,
+              "min": 0,
+              "max": 1
+            }
+          }
+        }
+      }
+    },
+    "B": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/agent-aff46c83b75089daa",
+      "scenarios": {
+        "long-reply": {
+          "kind": "stream",
+          "split": "train",
+          "runs": [
+            {
+              "wallMs": 15921,
+              "lagMs": 94,
+              "taskMs": 14079.969000000001,
+              "scriptMs": 5879.879000000001,
+              "layoutMs": 1195.859,
+              "commits": 787,
+              "scriptPerCommitMs": 7.471256670902161,
+              "blockingMs": 477,
+              "maxTaskMs": 337,
+              "saveMs": 1,
+              "saves": 1
+            },
+            {
+              "wallMs": 14819,
+              "lagMs": 63,
+              "taskMs": 11647.712,
+              "scriptMs": 5071.666,
+              "layoutMs": 1043.55,
+              "commits": 980,
+              "scriptPerCommitMs": 5.175169387755102,
+              "blockingMs": 292,
+              "maxTaskMs": 289,
+              "saveMs": 0,
+              "saves": 0
+            },
+            {
+              "wallMs": 16506,
+              "lagMs": 96,
+              "taskMs": 14195.005,
+              "scriptMs": 5977.928000000001,
+              "layoutMs": 1308.646,
+              "commits": 898,
+              "scriptPerCommitMs": 6.656935412026727,
+              "blockingMs": 504,
+              "maxTaskMs": 336,
+              "saveMs": 1,
+              "saves": 1
+            },
+            {
+              "wallMs": 16163,
+              "lagMs": 245,
+              "taskMs": 15458.354,
+              "scriptMs": 5906.0779999999995,
+              "layoutMs": 1209.227,
+              "commits": 570,
+              "scriptPerCommitMs": 10.361540350877192,
+              "blockingMs": 542,
+              "maxTaskMs": 348,
+              "saveMs": 0.6000000238418579,
+              "saves": 1
+            },
+            {
+              "wallMs": 15484,
+              "lagMs": 60,
+              "taskMs": 14211.595,
+              "scriptMs": 5812.634,
+              "layoutMs": 1194.8200000000002,
+              "commits": 712,
+              "scriptPerCommitMs": 8.163811797752809,
+              "blockingMs": 419,
+              "maxTaskMs": 350,
+              "saveMs": 0,
+              "saves": 0
+            }
+          ],
+          "summary": {
+            "wallMs": {
+              "median": 15921,
+              "mean": 15778.6,
+              "ci95": 572.2349484748376,
+              "min": 14819,
+              "max": 16506
+            },
+            "lagMs": {
+              "median": 94,
+              "mean": 111.6,
+              "ci95": 67.00391224398767,
+              "min": 60,
+              "max": 245
+            },
+            "taskMs": {
+              "median": 14195.005,
+              "mean": 13918.527000000002,
+              "ci95": 1217.415657724609,
+              "min": 11647.712,
+              "max": 15458.354
+            },
+            "scriptMs": {
+              "median": 5879.879000000001,
+              "mean": 5729.637,
+              "ci95": 326.55236564165034,
+              "min": 5071.666,
+              "max": 5977.928000000001
+            },
+            "layoutMs": {
+              "median": 1195.859,
+              "mean": 1190.4204,
+              "ci95": 83.098949547356,
+              "min": 1043.55,
+              "max": 1308.646
+            },
+            "commits": {
+              "median": 787,
+              "mean": 789.4,
+              "ci95": 140.1469900354624,
+              "min": 570,
+              "max": 980
+            },
+            "scriptPerCommitMs": {
+              "median": 7.471256670902161,
+              "mean": 7.5657427238627974,
+              "ci95": 1.6817137061752865,
+              "min": 5.175169387755102,
+              "max": 10.361540350877192
+            },
+            "blockingMs": {
+              "median": 477,
+              "mean": 446.8,
+              "ci95": 85.41508194692551,
+              "min": 292,
+              "max": 542
+            },
+            "maxTaskMs": {
+              "median": 337,
+              "mean": 332,
+              "ci95": 21.781588555475015,
+              "min": 289,
+              "max": 350
+            },
+            "saveMs": {
+              "median": 0.6000000238418579,
+              "mean": 0.5200000047683716,
+              "ci95": 0.44001890951722417,
+              "min": 0,
+              "max": 1
+            },
+            "saves": {
+              "median": 1,
+              "mean": 0.6,
+              "ci95": 0.480099989585503,
+              "min": 0,
+              "max": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

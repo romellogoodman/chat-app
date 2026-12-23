@@ -1,0 +1,187 @@
+{
+  "label": "p4-switch",
+  "cpu": 4,
+  "reps": 8,
+  "split": "train",
+  "at": "2026-12-23T21:19:14.646Z",
+  "sides": {
+    "A": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/bench-before",
+      "scenarios": {
+        "switch-chats": {
+          "kind": "switch",
+          "split": "train",
+          "runs": [
+            {
+              "clickP50Ms": 64,
+              "clickMaxMs": 200,
+              "scriptPerClickMs": 66.607125,
+              "taskPerClickMs": 107.437875
+            },
+            {
+              "clickP50Ms": 64,
+              "clickMaxMs": 200,
+              "scriptPerClickMs": 64.27674999999999,
+              "taskPerClickMs": 103.51150000000001
+            },
+            {
+              "clickP50Ms": 80,
+              "clickMaxMs": 336,
+              "scriptPerClickMs": 87.9315,
+              "taskPerClickMs": 136.814375
+            },
+            {
+              "clickP50Ms": 72,
+              "clickMaxMs": 200,
+              "scriptPerClickMs": 66.95524999999999,
+              "taskPerClickMs": 108.57575
+            },
+            {
+              "clickP50Ms": 64,
+              "clickMaxMs": 200,
+              "scriptPerClickMs": 66.13074999999999,
+              "taskPerClickMs": 106.25925
+            },
+            {
+              "clickP50Ms": 192,
+              "clickMaxMs": 688,
+              "scriptPerClickMs": 207.444625,
+              "taskPerClickMs": 341.483
+            },
+            {
+              "clickP50Ms": 64,
+              "clickMaxMs": 192,
+              "scriptPerClickMs": 72.695125,
+              "taskPerClickMs": 120.617
+            },
+            {
+              "clickP50Ms": 120,
+              "clickMaxMs": 360,
+              "scriptPerClickMs": 118.87474999999999,
+              "taskPerClickMs": 190.85399999999998
+            }
+          ],
+          "summary": {
+            "clickP50Ms": {
+              "median": 68,
+              "mean": 90,
+              "ci95": 31.464824804851528,
+              "min": 64,
+              "max": 192
+            },
+            "clickMaxMs": {
+              "median": 200,
+              "mean": 297,
+              "ci95": 119.17380249031243,
+              "min": 192,
+              "max": 688
+            },
+            "scriptPerClickMs": {
+              "median": 69.8251875,
+              "mean": 93.86448437499999,
+              "ci95": 34.27095609692238,
+              "min": 64.27674999999999,
+              "max": 207.444625
+            },
+            "taskPerClickMs": {
+              "median": 114.596375,
+              "mean": 151.94409375,
+              "ci95": 56.748026941035754,
+              "min": 103.51150000000001,
+              "max": 341.483
+            }
+          }
+        }
+      }
+    },
+    "B": {
+      "dir": "/Users/romello/code/chat-app/.claude/worktrees/agent-aff46c83b75089daa",
+      "scenarios": {
+        "switch-chats": {
+          "kind": "switch",
+          "split": "train",
+          "runs": [
+            {
+              "clickP50Ms": 72,
+              "clickMaxMs": 208,
+              "scriptPerClickMs": 71.031125,
+              "taskPerClickMs": 113.36737500000001
+            },
+            {
+              "clickP50Ms": 80,
+              "clickMaxMs": 256,
+              "scriptPerClickMs": 86.48025000000001,
+              "taskPerClickMs": 134.69187499999998
+            },
+            {
+              "clickP50Ms": 72,
+              "clickMaxMs": 208,
+              "scriptPerClickMs": 69.8625,
+              "taskPerClickMs": 111.611125
+            },
+            {
+              "clickP50Ms": 80,
+              "clickMaxMs": 336,
+              "scriptPerClickMs": 97.89775,
+              "taskPerClickMs": 150.62725
+            },
+            {
+              "clickP50Ms": 80,
+              "clickMaxMs": 216,
+              "scriptPerClickMs": 69.878,
+              "taskPerClickMs": 111.48899999999999
+            },
+            {
+              "clickP50Ms": 232,
+              "clickMaxMs": 648,
+              "scriptPerClickMs": 211.651875,
+              "taskPerClickMs": 347.95675000000006
+            },
+            {
+              "clickP50Ms": 72,
+              "clickMaxMs": 200,
+              "scriptPerClickMs": 66.96787499999999,
+              "taskPerClickMs": 109.08112499999999
+            },
+            {
+              "clickP50Ms": 128,
+              "clickMaxMs": 344,
+              "scriptPerClickMs": 112.3305,
+              "taskPerClickMs": 179.39612499999998
+            }
+          ],
+          "summary": {
+            "clickP50Ms": {
+              "median": 80,
+              "mean": 102,
+              "ci95": 38.607522583040726,
+              "min": 72,
+              "max": 232
+            },
+            "clickMaxMs": {
+              "median": 236,
+              "mean": 302,
+              "ci95": 104.83971766463317,
+              "min": 200,
+              "max": 648
+            },
+            "scriptPerClickMs": {
+              "median": 78.75568750000001,
+              "mean": 98.26248437500001,
+              "ci95": 33.671394493559085,
+              "min": 66.96787499999999,
+              "max": 211.651875
+            },
+            "taskPerClickMs": {
+              "median": 124.029625,
+              "mean": 157.277578125,
+              "ci95": 56.07397464339483,
+              "min": 109.08112499999999,
+              "max": 347.95675000000006
+            }
+          }
+        }
+      }
+    }
+  }
+}
