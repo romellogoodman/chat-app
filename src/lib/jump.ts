@@ -21,7 +21,6 @@ const subscribe = (l: () => void) => {
 };
 
 export const requestJump = (jump: Jump) => set(jump);
-export const peekJump = () => pending;
 /** The thread took it (or it was for a chat that isn't the one on screen any more). */
 export function clearJump() {
   if (pending) set(null);

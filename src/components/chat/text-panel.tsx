@@ -62,6 +62,7 @@ export function BlockChip({ code, lang, incomplete }: { code: string; lang?: str
   return (
     <button
       type="button"
+      data-block-chip
       aria-pressed={on}
       aria-busy={incomplete || undefined}
       onClick={() => host && setOpen(on ? null : { messageId: host.messageId, key: keyOf(code) })}

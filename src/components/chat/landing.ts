@@ -8,7 +8,7 @@ const MARK_MS = 3000;
 /** Around a reply's own text: its footer, buttons and screen-reader words. */
 const NOT_TEXT = "[data-footer], button, .sr-only";
 /** A long block's stand-in (BlockChip in text-panel.tsx). */
-const CHIP = "button.not-prose[aria-pressed]";
+const CHIP = "[data-block-chip]";
 const BLOCK = "p, li, pre, td, th, h1, h2, h3, h4, h5, h6, div";
 
 export function messageElement(root: Element, id: string) {
