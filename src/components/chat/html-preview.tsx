@@ -51,8 +51,9 @@ function Frame({ doc, scheme, fill }: { doc: string; scheme: "light" | "dark"; f
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+  // In a code block, inset by the block's 1px line so the page doesn't paint over it.
   return (
-    <div className={cn("font-sans", fill && "flex h-full flex-col")}>
+    <div className={cn("font-sans", fill ? "flex h-full flex-col" : "mx-px mb-px overflow-hidden rounded-b-[11px]")}>
       <iframe
         ref={frame}
         title="Preview"
