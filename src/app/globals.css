@@ -70,7 +70,7 @@
   --muted: #f3f3f3;
   --muted-foreground: #5d5d5d;
   /* Tertiary text: placeholders, group labels, metadata, quiet icons. */
-  --faint: #8f8f8f;
+  --faint: #6e6e6e;
   --accent: #ececec;
   --accent-foreground: #0d0d0d;
   --destructive: oklch(0.577 0.245 27.325);
