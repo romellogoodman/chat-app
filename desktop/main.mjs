@@ -115,6 +115,9 @@ function createWindow() {
   });
 
   const wc = win.webContents;
+  // A previewed page (src/lib/html-frame.ts) is kept offline by its policy, which doesn't cover
+  // WebRTC. The app uses none, so its packets are turned off here.
+  wc.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   // A fresh page load forgets what the old page said.
   wc.on("did-navigate", () => windows.set(win, { busy: false, subs: new Set() }));
   wc.on("render-process-gone", () => windows.set(win, { busy: false, subs: new Set() }));
