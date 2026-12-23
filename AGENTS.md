@@ -32,6 +32,7 @@ Next.js 16 app (App Router, shadcn on Base UI, Tailwind 4) is both the website
 - `src/components/chat/use-thread-scroll.ts` (+ `src/lib/scroll.ts`) — how the thread scrolls: a sent message holds near the top, Latest follows. `landing.ts` + `src/lib/jump.ts` land on a message and mark words (Search, the list of your messages in `message-list.tsx`); `quote-button.tsx` + `src/lib/quote.ts` quote selected text
 - `src/components/chat/review-diff.tsx` + `src/lib/review-comments.ts` — comments on the lines of a run's diff, in memory until they go in the message box; `src/lib/diff.ts` reads git patches
 - `src/lib/memory.ts` — "About you" (Settings › Prompts): sent after the system prompt in plain and agent chats, never incognito; build requests with `settingsForChat` + `openingMessages`
+- `src/components/chat/first-model.tsx` + `src/lib/first-model.ts` — with no usable model: the local servers that answered and the providers, under the message box; `firstRun` makes the first run's automatic pick
 - `src/lib/search.ts` + `search-dialog.tsx` — Search (⌘K, or Edit › Search Chats… on desktop): keyword search over titles and message text, in the page; no embeddings
 - `src/lib/agent.ts` + `src/components/chat/agent-*.tsx`, `review-pane.tsx` — agent chats (desktop): pi events → message `steps`, approvals, review and undo
 - `src/lib/importers/` — ChatGPT and Claude data exports (conversations.json, or the .zip via `zip.ts`) → chats with ids `chatgpt-…` / `claude-…`; `parseImport` in `portable.ts` picks the reader

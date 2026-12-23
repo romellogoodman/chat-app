@@ -296,7 +296,11 @@ function Connect({
                 autoFocus
                 aria-label="Server address"
                 value={address}
-                onChange={edited(setAddress)}
+                onChange={edited((typed) => {
+                  setAddress(typed);
+                  // A saved key belongs to the address it was saved with: never send it elsewhere.
+                  if (key && key === savedFor(getState().settings, id)?.apiKey) setKey("");
+                })}
                 placeholder="http://localhost:8000/v1"
                 spellCheck={false}
                 autoComplete="off"
