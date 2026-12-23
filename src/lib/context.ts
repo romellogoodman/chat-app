@@ -2,9 +2,12 @@
 // send carries only what fits, in this order:
 //   1. the project's instructions, always;
 //   2. pinned files, smallest first (so one big file can't crowd out the rest), each cut at a cap;
-//   3. a list of the other files by name and size, so the model can ask for one;
-// stopping at the budget: the context length, minus the conversation so far, minus room for the
-// reply. Tokens are estimated as characters ÷ 4 (no server reports counts before a send).
+//   3. a list of the other files by name and size, so the model can ask for one, in a small fixed
+//      share of the window;
+// stopping at the budget (projectRoom). Both come from the window, not from how long the
+// conversation is: local servers reuse their work on a prompt only as far as it starts the same as
+// the last one, so this text must not change from turn to turn. Tokens are estimated as
+// characters ÷ 4 (no server reports counts before a send).
 import type { Settings } from "./types";
 
 export const DEFAULT_CONTEXT_TOKENS = 8192;
@@ -72,6 +75,18 @@ export function replyRoom(context: number) {
   return Math.min(2048, Math.floor(context / 4));
 }
 
+/** What a project may use: the window, minus the reply's room, the prompts, and a quarter kept for
+ *  the conversation (the least `respond` in chat-app.tsx leaves it). */
+export function projectRoom(context: number, promptTokens: number) {
+  return Math.max(0, context - replyRoom(context) - Math.floor(context / 4) - promptTokens);
+}
+
+/** The most the list of file names may take: about 8% of the window (some 50 names at 8k, 200 at
+ *  32k). Pinned files come first and may leave it less. */
+export function listRoom(context: number) {
+  return Math.floor(context * 0.08);
+}
+
 export type ContextSource = {
   /** A name, or a path relative to the project folder. */
   name: string;
@@ -121,12 +136,15 @@ export async function planContext({
   instructions,
   sources,
   budget,
+  listBudget = Infinity,
 }: {
   name: string;
   instructions: string;
   sources: ContextSource[];
   /** Tokens the project may use. */
   budget: number;
+  /** Tokens the list of names may use, out of `budget`. */
+  listBudget?: number;
 }): Promise<ContextPlan> {
   const parts: string[] = [];
   let tokens = 0;
@@ -167,31 +185,29 @@ export async function planContext({
   }
   if (blocks.length) parts.push(`Project files:\n\n${blocks.join("\n\n")}`);
 
-  // The rest, by name, as far as they fit.
-  const rest = sources.filter((s) => !sent.includes(s.name));
-  for (const s of rest) if (!left.includes(s.name)) left.push(s.name);
+  // The rest, by name, as far as they fit: pinned ones that didn't go in first.
+  // Sets, because a folder can list 2,000 files.
+  const went = new Set(sent);
+  const out = new Set(left);
+  const rest = sources.filter((s) => !went.has(s.name)).sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  for (const s of rest) if (!out.has(s.name)) left.push(s.name);
   let unlisted = 0;
   const listedNames = new Set<string>();
   if (rest.length) {
-    const lines: string[] = [];
-    let cost = estimateTokens("Other files in this project (not included; ask for one by name if you need it):\n");
-    for (const s of rest) {
-      const line = `- ${s.name} (${kb(s.size)})`;
-      const c = estimateTokens(line) + 1;
-      if (tokens + cost + c > budget) {
-        unlisted = rest.length - lines.length;
-        break;
-      }
-      lines.push(line);
-      listedNames.add(s.name);
-      cost += c;
+    const header = "Other files in this project (not included; ask for one by name if you need it):";
+    const more = (n: number) => `- … and ${n} more`;
+    const lines = rest.map((s) => `- ${s.name} (${kb(s.size)})`);
+    const costs = lines.map((l) => estimateTokens(l) + 1);
+    const room = Math.min(listBudget, budget - tokens) - estimateTokens(`${header}\n`) - 1;
+    let fit = lines.length;
+    // Not all of them: keep room to say how many are missing.
+    if (costs.reduce((n, c) => n + c, 0) > room) {
+      let used = estimateTokens(more(lines.length)) + 1;
+      for (fit = 0; fit < lines.length && used + costs[fit] <= room; fit++) used += costs[fit];
     }
-    if (lines.length) {
-      take(
-        `Other files in this project (not included; ask for one by name if you need it):\n${lines.join("\n")}` +
-          (unlisted ? `\n- … and ${unlisted} more` : ""),
-      );
-    }
+    unlisted = lines.length - fit;
+    for (const s of rest.slice(0, fit)) listedNames.add(s.name);
+    if (fit) take([header, ...lines.slice(0, fit), ...(unlisted ? [more(unlisted)] : [])].join("\n"));
   }
 
   const empty = !instructions.trim() && !sources.length;

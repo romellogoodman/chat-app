@@ -4,8 +4,10 @@ import {
   DEFAULT_CONTEXT_TOKENS,
   estimateTokens,
   modelLimitsVersion,
+  listRoom,
   noteModelLimits,
   planContext,
+  projectRoom,
   replyRoom,
   reportedContextLength,
   shortTokens,
@@ -169,11 +171,32 @@ describe("planContext", () => {
 });
 
 describe("planContext budget", () => {
-  // The "- … and N more" line is added after the names were fitted, and isn't counted against the
-  // budget, so a tight budget can be overrun by a few tokens.
-  it.fails("never plans more tokens than the budget, counting the '… and N more' line", async () => {
+  it("never plans more tokens than the budget, counting the '… and N more' line", async () => {
     const sources = Array.from({ length: 50 }, (_, i) => src(`file-${i}.md`, "", false, 10));
     const plan = await planContext({ name: "P", instructions: "", sources, budget: 30 });
     expect(plan.tokens).toBeLessThanOrEqual(30);
+  });
+});
+
+describe("the project's share of the window", () => {
+  it.each([4096, 8192, 32768])("leaves a quarter of %i for the conversation", (context) => {
+    expect(context - replyRoom(context) - projectRoom(context, 100) - 100).toBe(context / 4);
+  });
+
+  it("keeps the list of names to its own share, and says how many are missing", async () => {
+    const sources = Array.from({ length: 500 }, (_, i) => src(`file-${i}.md`, "", false, 10));
+    const plan = await planContext({ name: "P", instructions: "", sources, budget: 10_000, listBudget: listRoom(4096) });
+    expect(plan.tokens).toBeLessThanOrEqual(listRoom(4096) + 10);
+    expect(plan.unlisted).toBeGreaterThan(400);
+    expect(plan.text).toContain(`- … and ${plan.unlisted} more`);
+  });
+
+  it("gives pinned files their room before names, and names a left-out pinned file first", async () => {
+    const others = Array.from({ length: 100 }, (_, i) => src(`file-${i}.md`, "", false, 10));
+    const sources = [...others, src("fits.md", "a".repeat(2000)), src("huge.md", "b".repeat(9000))];
+    const plan = await planContext({ name: "P", instructions: "", sources, budget: 700, listBudget: 100 });
+    expect(plan.sent).toEqual(["fits.md"]);
+    expect(plan.text).toContain("if you need it):\n- huge.md");
+    expect(plan.tokens).toBeLessThanOrEqual(700);
   });
 });
