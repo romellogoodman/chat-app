@@ -5,6 +5,7 @@
 // theme from there before the page draws.
 import { useSyncExternalStore } from "react";
 import type {} from "../../desktop/bridge";
+import { clearDraft, deleteDraft, projectDraft, pruneDrafts, restoreDraft, setPrivateDraftCheck } from "./drafts";
 import { setStanding } from "./notices";
 import { PROMPT_PRESETS } from "./prompts";
 import { openStorage, type ChatStorage } from "./storage";
@@ -31,6 +32,7 @@ let state: State = { chats: [], projects: [], settings: DEFAULT_SETTINGS, loaded
 const listeners = new Set<() => void>();
 let viewing: string | null = null;
 const SERVER_STATE: State = state;
+setPrivateDraftCheck((id) => state.chats.some((c) => c.id === id && c.private));
 
 function load() {
   if (state.loaded || typeof window === "undefined") return;
@@ -69,6 +71,8 @@ async function openChats() {
     for (const p of state.projects) if (!projects.has(p.id)) projects.set(p.id, p);
     state = { ...state, chats: [...chats.values()].sort(byUpdated), projects: [...projects.values()], ready: true };
     storage.subscribe?.(applyRemote);
+    // Only after a good read: with no chats to go by, every draft would look left behind.
+    pruneDrafts((key) => chats.has(key) || [...projects.keys()].some((id) => projectDraft(id) === key));
   } catch (e) {
     console.warn("Couldn't read the chats", e);
     setStanding("storage", true);
@@ -154,6 +158,7 @@ function applyRemote(c: Changes) {
   for (const id of c.deletedChats) {
     savedChatById.delete(id);
     chats.delete(id);
+    deleteDraft(id);
   }
   for (const p of c.projects) {
     savedProjectById.set(p.id, p);
@@ -162,6 +167,7 @@ function applyRemote(c: Changes) {
   for (const id of c.deletedProjects) {
     savedProjectById.delete(id);
     projects.delete(id);
+    clearDraft(projectDraft(id));
   }
   state = { ...state, chats: [...chats.values()].sort(byUpdated), projects: [...projects.values()] };
   listeners.forEach((l) => l());
@@ -390,7 +396,11 @@ export const actions = {
   /** Forgets every incognito chat but the one on screen. */
   dropPrivateChats(keepId: string | null) {
     const { chats } = getState();
-    if (chats.some((c) => c.private && c.id !== keepId)) set({ chats: chats.filter((c) => !c.private || c.id === keepId) });
+    const dropped = chats.filter((c) => c.private && c.id !== keepId);
+    if (!dropped.length) return;
+    // While the chat is still here, so its draft is still known to be incognito.
+    for (const c of dropped) clearDraft(c.id);
+    set({ chats: chats.filter((c) => !c.private || c.id === keepId) });
   },
   /** Which chat is on screen (ChatApp says), so a reply landing there isn't called unread. */
   setViewing(id: string | null) {
@@ -412,6 +422,7 @@ export const actions = {
     });
   },
   deleteChat(id: string) {
+    deleteDraft(id);
     set({ chats: getState().chats.filter((c) => c.id !== id) });
   },
   /** Puts a deleted chat back where it was in the list (Undo). */
@@ -419,6 +430,7 @@ export const actions = {
     const chats = getState().chats;
     if (chats.some((c) => c.id === chat.id)) return;
     set({ chats: [...chats.slice(0, index), chat, ...chats.slice(index)] });
+    restoreDraft(chat.id);
   },
   setAgentStatus(chatId: string, status: AgentStatus | null) {
     const current = getState().agentStatus;
@@ -459,6 +471,7 @@ export const actions = {
   },
   /** Deletes the project; its chats stay, as loose chats. (Its files are removed by the caller.) */
   deleteProject(id: string) {
+    clearDraft(projectDraft(id));
     set({
       projects: getState().projects.filter((p) => p.id !== id),
       chats: getState().chats.map((c) => (c.projectId === id ? { ...c, projectId: undefined } : c)),
