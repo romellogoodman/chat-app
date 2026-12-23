@@ -39,6 +39,8 @@ type Props = {
   /** Changes each time a send was refused for want of a model: says so, and moves focus here. */
   nudge?: object | null;
   onChosen?: () => void;
+  /** Under the message box at the foot of a chat, it scrolls within this height. */
+  className?: string;
 };
 
 /** Nothing at all for someone with a model, and nothing until it's known that there's none. */
@@ -48,7 +50,7 @@ export function FirstModel(props: Props) {
   return <Choose {...props} />;
 }
 
-function Choose({ nudge, onChosen }: Props) {
+function Choose({ nudge, onChosen, className }: Props) {
   const [found, setFound] = useState<FoundServer[] | null>(null);
   const [looking, setLooking] = useState(false);
   // Installed but not running (desktop): the app can start these.
@@ -134,7 +136,7 @@ function Choose({ nudge, onChosen }: Props) {
   };
 
   return (
-    <section ref={ref} aria-label="Choose a model" className="mt-4 w-full max-h-[60vh] overflow-y-auto overscroll-contain px-1 text-sm">
+    <section ref={ref} data-first-model aria-label="Choose a model" className={cn("mt-4 w-full px-1 text-sm", className)}>
       <p role="status" className={cn("px-2 pb-2", nudge ? "text-foreground" : "text-muted-foreground")}>
         {nudge ? "Choose a model to send this. Your message stays in the box." : "Choose a model to start."}
       </p>
@@ -318,7 +320,7 @@ function Connect({
             </Button>
           </form>
           <p id={note} className="pt-1.5 text-xs text-faint">
-            The key is {(keysInKeychain() ? KEY_IN_KEYCHAIN : KEY_IN_BROWSER).replace(/^S/, "s")}
+            {keysInKeychain() ? KEY_IN_KEYCHAIN : KEY_IN_BROWSER}
           </p>
           {problem && (
             <p role="alert" className="pt-1.5 break-words text-destructive">
