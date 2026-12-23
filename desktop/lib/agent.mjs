@@ -38,6 +38,9 @@ const CLEAR_QUEUE_MS = 2000;
 const RESULT_MAX_CHARS = 64_000;
 /** The context window taken for a model whose size isn't known. */
 const DEFAULT_WINDOW = 32768;
+/** pi's CONTEXT_SAFETY_TOKENS, and the window from which it no longer matters (see marginFor). */
+const PI_MARGIN = 4096;
+const SMALL_WINDOW = 32768;
 
 export const INSTALL_HINT = "npm i -g @earendil-works/pi-coding-agent";
 
@@ -91,6 +94,16 @@ export function contextBudget(contextWindow = DEFAULT_WINDOW) {
   return { reserveTokens, keepRecentTokens, maxTokens: Math.min(8192, reserveTokens) };
 }
 
+/**
+ * pi asks a model for at most its window less the prompt less 4096 tokens to spare. On a small
+ * model that's next to nothing (one token on a 4k window, summaries for compaction included), so
+ * pi is told the window is that much larger. The reserve grows with it: compaction starts where it
+ * would have. From SMALL_WINDOW up there's room anyway.
+ */
+function marginFor(contextWindow) {
+  return contextWindow < SMALL_WINDOW ? PI_MARGIN : 0;
+}
+
 /** Puts the model's compaction settings in pi's settings.json, leaving the rest of it as it is. */
 function writeCompaction(agentDir, model, { reserveTokens, keepRecentTokens }) {
   const file = path.join(agentDir, "settings.json");
@@ -141,6 +154,7 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
   }
   const window = contextWindow || DEFAULT_WINDOW;
   const budget = contextBudget(window);
+  const margin = marginFor(window);
   const config = {
     providers: {
       chat: {
@@ -155,7 +169,7 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
             name: model,
             reasoning: true,
             input: ["text"],
-            contextWindow: window,
+            contextWindow: window + margin,
             maxTokens: budget.maxTokens,
           },
         ],
@@ -163,7 +177,7 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
     },
   };
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
-  writeCompaction(agentDir, model, budget);
+  writeCompaction(agentDir, model, { ...budget, reserveTokens: budget.reserveTokens + margin });
   return { provider: "chat", model };
 }
 
