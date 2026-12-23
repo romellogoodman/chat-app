@@ -3,7 +3,7 @@
 // A message just sent goes near the top instead, and its reply fills in below without moving
 // anything; pressing Latest, or scrolling down to the end, follows again. Nothing here runs React
 // per streamed token: sizes come from a ResizeObserver and only the two flags below are state.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { followAfterScroll, sentScrollTop, TOP_GAP } from "@/lib/scroll";
 import { findMatches, landingTop, markMatches, messageElement } from "./landing";
 
@@ -135,13 +135,9 @@ export function useThreadScroll() {
     step();
   }, []);
 
+  // The observer's first call, after the chat's first layout and before it's painted, also puts an
+  // opened chat at its end. Scrolling here instead would lay the whole chat out twice.
   useLayoutEffect(() => {
-    const el = scrollRef.current!;
-    el.scrollTop = el.scrollHeight;
-    s.current.last = el.scrollTop;
-  }, []);
-
-  useEffect(() => {
     const el = scrollRef.current!;
     const content = contentRef.current!;
     const state = s.current;
