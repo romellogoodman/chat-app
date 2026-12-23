@@ -36,6 +36,8 @@ const KILL_AFTER_MS = 6000;
 const CLEAR_QUEUE_MS = 2000;
 /** The most text of one tool result passed to the page. */
 const RESULT_MAX_CHARS = 64_000;
+/** The context window taken for a model whose size isn't known. */
+const DEFAULT_WINDOW = 32768;
 
 export const INSTALL_HINT = "npm i -g @earendil-works/pi-coding-agent";
 
@@ -77,6 +79,47 @@ export function findPi(loginPath) {
 }
 
 /**
+ * How much of a model's context window pi should keep free, how much of the conversation
+ * compaction should keep, and how long an answer may be. pi's defaults (16384 free, 20000 kept,
+ * answers of 8192) need a large window: on a 32k one compaction would keep more than it starts at.
+ * From about 66k up this gives those defaults back.
+ */
+export function contextBudget(contextWindow = DEFAULT_WINDOW) {
+  const reserveTokens = Math.min(16384, Math.floor(contextWindow / 4));
+  // Under half of where compaction starts, so there's room to work again after it.
+  const keepRecentTokens = Math.min(20000, Math.floor((contextWindow - reserveTokens) * 0.4));
+  return { reserveTokens, keepRecentTokens, maxTokens: Math.min(8192, reserveTokens) };
+}
+
+/** Puts the model's compaction settings in pi's settings.json, leaving the rest of it as it is. */
+function writeCompaction(agentDir, model, { reserveTokens, keepRecentTokens }) {
+  const file = path.join(agentDir, "settings.json");
+  const settings = readObject(file);
+  const compaction = objectOr(settings.compaction);
+  const modelOverrides = objectOr(compaction.modelOverrides);
+  modelOverrides[`chat/${model}`] = { reserveTokens, keepRecentTokens };
+  writeAtomic(file, { ...settings, compaction: { ...compaction, modelOverrides } });
+}
+
+const objectOr = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
+
+function readObject(file) {
+  try {
+    return objectOr(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch {
+    return {}; // none yet, or unreadable
+  }
+}
+
+/** Written whole or not at all (0600): another chat's pi may be reading it. */
+function writeAtomic(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  fs.chmodSync(file, 0o600);
+}
+
+/**
  * Writes pi's model config into <agentDir> and returns the provider to start pi with.
  * - OpenAI-compatible servers: models.json with one provider, "chat", for the chat's server and model.
  * - Anthropic: pi's built-in "anthropic" provider (it knows the models, and takes ids it doesn't
@@ -96,6 +139,8 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
     writeAuth(agentDir, { anthropic: { type: "api_key", key: apiKey } });
     return { provider: "anthropic", model };
   }
+  const window = contextWindow || DEFAULT_WINDOW;
+  const budget = contextBudget(window);
   const config = {
     providers: {
       chat: {
@@ -110,14 +155,15 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
             name: model,
             reasoning: true,
             input: ["text"],
-            contextWindow: contextWindow || 32768,
-            maxTokens: 8192,
+            contextWindow: window,
+            maxTokens: budget.maxTokens,
           },
         ],
       },
     },
   };
   fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
+  writeCompaction(agentDir, model, budget);
   return { provider: "chat", model };
 }
 
@@ -125,17 +171,7 @@ export function writeModelsConfig(agentDir, { provider = "openai", baseUrl, apiK
  *  so an entry is replaced, never removed. */
 function writeAuth(agentDir, entries) {
   const file = path.join(agentDir, "auth.json");
-  let auth = {};
-  try {
-    auth = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (!auth || typeof auth !== "object" || Array.isArray(auth)) auth = {};
-  } catch {
-    // none yet
-  }
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...auth, ...entries }, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
+  writeAtomic(file, { ...readObject(file), ...entries });
 }
 
 /** Where a chat's "Allow network" lives: a file chat-gate reads before each shell command. */

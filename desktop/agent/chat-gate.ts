@@ -31,8 +31,10 @@ export const TITLE_PREFIX = "chat-gate:";
 
 type ToolCallEvent = { toolName: string; toolCallId: string; input: Record<string, unknown> };
 type Ctx = { cwd?: string; ui: { select(title: string, options: string[]): Promise<string | undefined> } };
+type Model = { contextWindow?: number; maxTokens?: number };
 type Api = {
   on(event: "tool_call", handler: (event: ToolCallEvent, ctx: Ctx) => Promise<unknown>): void;
+  on(event: "before_provider_request", handler: (event: { payload: unknown }, ctx: { model?: Model }) => unknown): void;
   registerTool(tool: unknown): void;
 };
 
@@ -132,7 +134,24 @@ function sandboxBash(pi: Api, root: string) {
   );
 }
 
+/** Below this window, pi's own answer limit can come to almost nothing (see answerRoom). */
+const SMALL_WINDOW = 32768;
+
+/** pi asks for no more than the window less the prompt less 4096 tokens to spare, which on a small
+ *  model is next to nothing (one token on a 4k window). Compaction already keeps the model's
+ *  maxTokens free there, so ask for that. Returns the changed request, or nothing to leave it. */
+export function answerRoom(payload: unknown, model?: Model) {
+  if (!model?.maxTokens || !model.contextWindow || model.contextWindow >= SMALL_WINDOW) return undefined;
+  const request = payload as Record<string, unknown>;
+  for (const key of ["max_completion_tokens", "max_tokens"]) {
+    const asked = request?.[key];
+    if (typeof asked === "number" && asked < model.maxTokens) return { ...request, [key]: model.maxTokens };
+  }
+  return undefined;
+}
+
 export default function chatGate(pi: Api) {
+  pi.on("before_provider_request", (event, ctx) => answerRoom(event.payload, ctx.model));
   const root = realRoot();
   sandboxBash(pi, root);
   const mode = process.env.CHAT_GATE_MODE === "all" || process.env.CHAT_GATE_MODE === "edits" ? process.env.CHAT_GATE_MODE : "ask";
