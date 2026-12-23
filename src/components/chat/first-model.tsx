@@ -12,7 +12,6 @@ import {
   addressFrom,
   chosenSettings,
   firstRun,
-  needsFirstModel,
   offered,
   savedFor,
   scanLocal,
@@ -26,6 +25,8 @@ import { ANTHROPIC_DEFAULT_MODEL, inferProvider, providerInfo, type Provider } f
 import { cn } from "@/lib/utils";
 import type { ModelServer } from "../../../desktop/bridge";
 import { defaultModel } from "./model-picker";
+import { focusComposer } from "./composer";
+import { needsFirstModel } from "@/lib/types";
 
 type Choice = { provider: Provider; baseUrl: string; apiKey: string; model: string };
 
@@ -121,7 +122,7 @@ function Choose({ nudge, onChosen, className }: Props) {
     actions.setSettings(chosenSettings(getState().settings, provider, rest));
     onChosen?.();
     // Back to the words, one press from sending.
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("main textarea[name=message]")?.focus());
+    requestAnimationFrame(() => focusComposer());
   };
 
   const start = async (server: ModelServer) => {

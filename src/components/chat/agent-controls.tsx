@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
 import { shortTokens } from "@/lib/context";
 import { CANT_OPEN_FOLDER, NO_ANTHROPIC_KEY, NO_MODEL } from "@/lib/messages";
@@ -31,14 +32,19 @@ export function ChatAgentSwitch({ agent, onChange }: { agent: boolean; onChange:
       on ? "bg-card text-foreground shadow-[0_0_0_1px_var(--raise-line),0_1px_3px_var(--lift)]" : "text-muted-foreground hover:text-foreground",
     );
   return (
-    <div role="radiogroup" aria-label="Kind of chat" className="ml-2 flex rounded-[9px] bg-muted p-0.5">
-      <button type="button" role="radio" aria-checked={!agent} onClick={() => onChange(false)} className={seg(!agent)}>
+    <RadioGroup
+      aria-label="Kind of chat"
+      value={agent}
+      onValueChange={(v) => onChange(v)}
+      className="ml-2 flex rounded-[9px] bg-muted p-0.5"
+    >
+      <RadioGroupItem value={false} className={seg(!agent)}>
         <MessageSquare /> Chat
-      </button>
-      <button type="button" role="radio" aria-checked={agent} onClick={() => onChange(true)} className={seg(agent)}>
+      </RadioGroupItem>
+      <RadioGroupItem value={true} className={seg(agent)}>
         <Bot /> Agent
-      </button>
-    </div>
+      </RadioGroupItem>
+    </RadioGroup>
   );
 }
 

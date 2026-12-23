@@ -4,6 +4,7 @@
 import { Fragment, type ReactNode } from "react";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
 
 /** One setting. Sections build a list of these, so search can filter them across sections. */
@@ -175,20 +176,22 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-lg bg-foreground/[0.045] p-0.5 dark:bg-foreground/[0.07]">
+    <RadioGroup
+      aria-label={label}
+      value={value}
+      onValueChange={(v) => onChange(v)}
+      className="flex rounded-lg bg-foreground/[0.045] p-0.5 dark:bg-foreground/[0.07]"
+    >
       {choices.map((c) => (
-        <button
+        <RadioGroupItem
           key={c.value}
-          type="button"
-          role="radio"
-          aria-checked={c.value === value}
-          onClick={() => onChange(c.value)}
-          className="h-7 rounded-md px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-checked:bg-background aria-checked:text-foreground aria-checked:shadow-[0_1px_2px_rgb(0_0_0/0.08)] dark:aria-checked:bg-foreground/15"
+          value={c.value}
+          className="h-7 rounded-md px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-checked:bg-background data-checked:text-foreground data-checked:shadow-[0_1px_2px_rgb(0_0_0/0.08)] dark:data-checked:bg-foreground/15"
         >
           {c.label}
-        </button>
+        </RadioGroupItem>
       ))}
-    </div>
+    </RadioGroup>
   );
 }
 
@@ -197,38 +200,5 @@ export function Kbd({ children }: { children: ReactNode }) {
     <kbd className="rounded-md bg-foreground/[0.06] px-1.5 py-0.5 font-sans text-xs text-foreground dark:bg-foreground/10">
       {children}
     </kbd>
-  );
-}
-
-/** On or off (Dictate anywhere). */
-export function Switch({
-  checked,
-  onChange,
-  label,
-  disabled,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className="relative h-[22px] w-[38px] shrink-0 rounded-full bg-foreground/15 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 aria-checked:bg-primary"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "absolute top-[2px] left-[2px] size-[18px] rounded-full bg-background shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform motion-reduce:transition-none",
-          checked && "translate-x-4",
-        )}
-      />
-    </button>
   );
 }

@@ -1,9 +1,10 @@
 // Choosing a first model: when there's none, which local servers answer (a stand-in for the model
 // list, so nothing here touches a real server), and what a choice saves.
 import { describe, expect, it } from "vitest";
-import { addressFrom, chosenSettings, needsFirstModel, offered, scanLocal } from "@/lib/first-model";
+import { addressFrom, chosenSettings, offered, scanLocal } from "@/lib/first-model";
 import { cantReach, checkProblem, noLocalServer, noModelsOn, serverError } from "@/lib/messages";
 import { DEFAULT_SETTINGS, type Settings } from "@/lib/types";
+import { needsFirstModel } from "@/lib/types";
 
 const settings = (patch: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...patch });
 

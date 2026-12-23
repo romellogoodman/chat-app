@@ -3,13 +3,7 @@
 import { listModels } from "./client";
 import { chatModels, type ModelInfo } from "./openai";
 import { actions, getState } from "./store";
-import { needsModel, PROVIDERS, type Provider, type Settings } from "./types";
-
-/** No model to send to: one is needed and none is chosen. A chosen model whose server is down for
- *  now still counts as set up, as does a server that answers with whatever it has loaded. */
-export function needsFirstModel(settings: Pick<Settings, "provider" | "model">) {
-  return needsModel(settings) && !settings.model;
-}
+import { needsFirstModel, PROVIDERS, type Provider, type Settings } from "./types";
 
 /** The address, key and model last used with a provider. */
 export function savedFor(settings: Settings, id: Provider) {

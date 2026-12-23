@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 const SIZES = {
   sm: { box: "size-[18px] rounded-[5px] text-[9px]", icon: "size-3" },
-  md: { box: "size-6 rounded-md text-[11px]", icon: "size-3.5" },
+  md: { box: "size-6 rounded-md text-xs", icon: "size-3.5" },
   lg: { box: "size-9 rounded-[9px] text-sm", icon: "size-5" },
   xl: { box: "size-12 rounded-xl text-lg", icon: "size-6" },
 } as const;

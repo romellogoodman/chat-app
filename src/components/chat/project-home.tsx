@@ -7,7 +7,8 @@ import { Bot, ExternalLink, FileText, FolderOpen, GitBranch, MessageSquare, Penc
 import type { AgentPreflight, ProjectFolderListing } from "../../../desktop/bridge";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ACCEPT } from "@/lib/attachments";
-import { CANT_OPEN_FOLDER } from "@/lib/messages";
+import { fileSize, tildePath } from "@/lib/format";
+import { bridgeText, CANT_OPEN_FOLDER } from "@/lib/messages";
 import type { Chat, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { RefusedFile } from "@/lib/project-files";
@@ -25,10 +26,6 @@ export function when(t: number) {
   if (t >= startOfToday - 86_400_000) return "Yesterday";
   if (t >= startOfToday - 6 * 86_400_000) return new Date(t).toLocaleDateString([], { weekday: "short" });
   return new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
-}
-
-function size(bytes: number) {
-  return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function subtitle(c: Chat) {
@@ -177,7 +174,7 @@ export function ProjectHome({
                         <span className={cn("min-w-0 flex-1 truncate", !f.pinned && "text-muted-foreground")} title={f.name}>
                           {f.name}
                         </span>
-                        {f.size !== undefined && <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>}
+                        {f.size !== undefined && <span className="shrink-0 text-xs text-faint">{fileSize(f.size)}</span>}
                         <button
                           type="button"
                           onClick={() => (f.folder ? toggleFolderPin(project.id, f.id) : toggleFilePin(project.id, f.id))}
@@ -230,7 +227,7 @@ export function ProjectHome({
                     <p className="flex items-center gap-2 text-[13px]">
                       <FolderOpen className="size-3.5 shrink-0 text-faint" />
                       <span className="truncate" title={project.folder}>
-                        {project.folder.replace(/^\/Users\/[^/]+/, "~")}
+                        {tildePath(project.folder)}
                       </span>
                     </p>
                     {git && (
@@ -286,9 +283,7 @@ function FolderPicker({ project }: { project: Project }) {
     const desktop = window.chatAppDesktop;
     if (!desktop?.listProjectFiles) return setError("Folders need the Mac app.");
     setError(null);
-    desktop.listProjectFiles(project.id).then(setListing, (e: Error) =>
-      setError(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")),
-    );
+    desktop.listProjectFiles(project.id).then(setListing, (e) => setError(bridgeText(e)));
   };
 
   const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -373,7 +368,7 @@ function FolderPicker({ project }: { project: Project }) {
                       <span className={cn("truncate", !on && "text-muted-foreground")}>{f.path.slice(slash + 1)}</span>
                       {slash > 0 && <span className="ml-1.5 truncate text-xs text-faint">{f.path.slice(0, slash)}</span>}
                     </span>
-                    <span className="shrink-0 text-[11px] text-faint">{size(f.size)}</span>
+                    <span className="shrink-0 text-xs text-faint">{fileSize(f.size)}</span>
                     <Pin
                       className={cn(
                         "size-3.5 shrink-0",
@@ -387,7 +382,7 @@ function FolderPicker({ project }: { project: Project }) {
           </ul>
         )}
         {listing && (
-          <p className="shrink-0 border-t border-foreground/8 px-3 py-2 text-[11px] text-faint">
+          <p className="shrink-0 border-t border-foreground/8 px-3 py-2 text-xs text-faint">
             {listing.total} files
             {listing.ignored ? ` · ${listing.ignored} left out by .gitignore` : ""}
             {matches.length > shown.length ? ` · showing ${shown.length}` : ""} · pinned files go with every chat

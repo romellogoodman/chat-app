@@ -13,6 +13,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { tildePath } from "@/lib/format";
 import type { Chat, Project } from "@/lib/types";
 import { ProjectMark } from "./project-mark";
 import { when } from "./project-home";
@@ -147,9 +148,9 @@ export function ProjectsPage({
                         {count} {count === 1 ? "chat" : "chats"} · Updated {when(activity(p)).replace("Just now", "just now")}
                       </span>
                       {p.folder && (
-                        <span className="flex min-w-0 max-w-[55%] items-center gap-1 rounded-md bg-foreground/5 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground" title={p.folder}>
+                        <span className="flex min-w-0 max-w-[55%] items-center gap-1 rounded-md bg-foreground/5 px-1.5 py-0.5 font-mono text-xs text-muted-foreground" title={p.folder}>
                           <Folder className="size-3 shrink-0" />
-                          <span className="truncate">{p.folder.replace(/^\/Users\/[^/]+/, "~")}</span>
+                          <span className="truncate">{tildePath(p.folder)}</span>
                         </span>
                       )}
                     </span>

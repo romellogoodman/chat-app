@@ -8,7 +8,6 @@ import {
   Archive,
   Check,
   ChevronRight,
-  Copy,
   Cpu,
   FileText,
   Keyboard,
@@ -20,11 +19,13 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { listModels } from "@/lib/client";
 import { MEMORY_MAX_CHARS } from "@/lib/memory";
 import { bridgeText } from "@/lib/messages";
 import { CONTEXT_CHOICES, contextLength, shortTokens } from "@/lib/context";
 import { exportAllChats, importChatsFile } from "@/lib/files";
+import { chosenSettings, savedFor } from "@/lib/first-model";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
 import { chatModels, type ModelInfo } from "@/lib/openai";
 import { PROMPT_PRESETS } from "@/lib/prompts";
@@ -33,6 +34,7 @@ import { storageEstimate } from "@/lib/storage/indexeddb";
 import {
   ANTHROPIC_DEFAULT_MODEL,
   PROVIDERS,
+  needsFirstModel,
   needsModel,
   providerInfo,
   type ApprovalMode,
@@ -42,27 +44,24 @@ import {
   type Settings,
   type Theme,
 } from "@/lib/types";
+import { useCopied } from "@/lib/use-copied";
 import { cn } from "@/lib/utils";
 import type { DictateAnywhereStatus, ModelServer, ModelServerId, UpdateCheck } from "../../../../desktop/bridge";
+import { CopyIcon } from "../copy-icon";
+import { SECTIONS, type SectionId } from "./sections";
 import { useSyncRows } from "./sync";
-import { Kbd, Row, Segmented, Select, Switch, button, field, rowMatches, type RowSpec } from "./ui";
+import { Kbd, Row, Segmented, Select, button, field, rowMatches, type RowSpec } from "./ui";
 
-const SECTIONS = [
-  { id: "model", name: "Model", icon: Cpu, group: 0 },
-  { id: "prompts", name: "Prompts", icon: FileText, group: 0 },
-  { id: "replies", name: "Replies", icon: LayoutGrid, group: 0 },
-  { id: "chats", name: "Chats", icon: Archive, group: 1 },
-  { id: "appearance", name: "Appearance", icon: Palette, group: 1 },
-  { id: "agents", name: "Agent chats", icon: SquareTerminal, group: 2 },
-  { id: "shortcuts", name: "Shortcuts", icon: Keyboard, group: 2 },
-  { id: "updates", name: "Updates", icon: RefreshCw, group: 2 },
-] as const satisfies readonly { id: string; name: string; icon: ComponentType<{ className?: string }>; group: number }[];
-
-export type SectionId = (typeof SECTIONS)[number]["id"];
-
-export function isSection(value: string | null): value is SectionId {
-  return SECTIONS.some((s) => s.id === value);
-}
+const ICONS: Record<SectionId, ComponentType<{ className?: string }>> = {
+  model: Cpu,
+  prompts: FileText,
+  replies: LayoutGrid,
+  chats: Archive,
+  appearance: Palette,
+  agents: SquareTerminal,
+  shortcuts: Keyboard,
+  updates: RefreshCw,
+};
 
 export function SettingsPanel({
   section,
@@ -237,6 +236,7 @@ function Body({
           </div>
           <ul className="flex gap-0.5 overflow-x-auto px-3 pb-2 sm:flex-1 sm:flex-col sm:overflow-y-auto">
             {visible.map((s, i) => {
+              const Icon = ICONS[s.id];
               const count = hitCount(s.id);
               const dim = words.length > 0 && count === 0;
               const breakBefore = i > 0 && visible[i - 1].group !== s.group;
@@ -260,7 +260,7 @@ function Body({
                       dim && "text-faint",
                     )}
                   >
-                    <s.icon className={cn("size-4 shrink-0", dim ? "text-faint" : "text-muted-foreground")} />
+                    <Icon className={cn("size-4 shrink-0", dim ? "text-faint" : "text-muted-foreground")} />
                     <span className="flex-1 text-left">{s.name}</span>
                     {count > 0 && <span className="text-xs text-muted-foreground tabular-nums">{count}</span>}
                   </button>
@@ -352,7 +352,7 @@ function useModels(settings: Settings): Models {
           setError(null);
           // Where a model is required and none is chosen, start with the first one.
           const now = target.current;
-          if (!now.model && chat.length && needsModel(now)) actions.setSettings({ model: chat[0].id });
+          if (chat.length && needsFirstModel(now)) actions.setSettings({ model: chat[0].id });
         })
         .catch((e) => {
           if (id !== request.current) return;
@@ -388,20 +388,14 @@ function modelRows({
   const optional = !needsModel(settings);
   const chooseProvider = (id: Provider) => {
     if (id === settings.provider) return;
-    // Remember this provider's address, key and model, and bring back the other's.
-    const providers = {
-      ...settings.providers,
-      [settings.provider]: { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model },
-    };
-    const saved = providers[id];
+    // Bring back what was last used with it; this one's address, key and model are kept.
+    const saved = savedFor(settings, id);
     change(
-      {
-        provider: id,
-        providers,
+      chosenSettings(settings, id, {
         baseUrl: saved?.baseUrl || providerInfo(id).baseUrl,
         apiKey: saved?.apiKey ?? "",
         model: saved?.model ?? (id === "anthropic" ? ANTHROPIC_DEFAULT_MODEL : ""),
-      },
+      }),
       `Provider set to ${providerInfo(id).name}`,
     );
   };
@@ -884,19 +878,24 @@ function appearanceRows(settings: Settings, change: Change): RowSpec[] {
 
 type Desktop = Window["chatAppDesktop"];
 
-/** Errors from the app arrive as "Error invoking remote method '…': Error: <message>". */
-const plain = (e: unknown) => (e as Error).message.replace(/^.*Error: /, "");
-
 const INSTALL: Partial<Record<ModelServerId, string>> = {
   ollama: "brew install ollama",
   llamacpp: "brew install llama.cpp",
 };
 
+function CopyCommand({ text }: { text: string }) {
+  const { state, copy, label } = useCopied();
+  return (
+    <button type="button" onClick={() => void copy(text)} className={button}>
+      <CopyIcon state={state} /> {label("Copy command")}
+    </button>
+  );
+}
+
 function useServers(desktop: Desktop, onChange: () => void): { rows: RowSpec[] } {
   const [servers, setServers] = useState<ModelServer[] | null>(null);
   const [busy, setBusy] = useState<ModelServerId | null>(null);
   const [errors, setErrors] = useState<Partial<Record<ModelServerId, string>>>({});
-  const [copied, setCopied] = useState<ModelServerId | null>(null);
   useEffect(() => {
     desktop?.modelServers?.().then(setServers, () => setServers(null));
   }, [desktop]);
@@ -909,17 +908,11 @@ function useServers(desktop: Desktop, onChange: () => void): { rows: RowSpec[] }
       await (start ? desktop?.startModelServer?.(id) : desktop?.stopModelServer?.(id));
       onChange();
     } catch (e) {
-      setErrors((all) => ({ ...all, [id]: plain(e) }));
+      setErrors((all) => ({ ...all, [id]: bridgeText(e) }));
     } finally {
       setBusy(null);
       setServers((await desktop?.modelServers?.().catch(() => null)) ?? servers);
     }
-  };
-  const copy = (id: ModelServerId, text: string) => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(id);
-      setTimeout(() => setCopied((c) => (c === id ? null : c)), 1500);
-    });
   };
 
   return {
@@ -953,9 +946,7 @@ function useServers(desktop: Desktop, onChange: () => void): { rows: RowSpec[] }
               {canStart ? "Start" : "Stop"}
             </button>
           ) : !s.installed && install ? (
-            <button type="button" onClick={() => copy(s.id, install)} className={button}>
-              {copied === s.id ? <Check /> : <Copy />} {copied === s.id ? "Copied" : "Copy command"}
-            </button>
+            <CopyCommand text={install} />
           ) : undefined,
       };
     }),
@@ -1021,7 +1012,7 @@ function useShortcutRows(desktop: Desktop): RowSpec[] {
             try {
               setFinder(await desktop.setFinderServices!(!finder));
             } catch (e) {
-              setFinderError(plain(e));
+              setFinderError(bridgeText(e));
             } finally {
               setFinderBusy(false);
             }
@@ -1051,7 +1042,7 @@ function useDictateRows(desktop: Desktop): RowSpec[] {
     try {
       setStatus(await desktop.setDictateAnywhere!(on));
     } catch (e) {
-      setError(plain(e));
+      setError(bridgeText(e));
     } finally {
       setBusy(false);
     }
@@ -1066,7 +1057,7 @@ function useDictateRows(desktop: Desktop): RowSpec[] {
       keywords,
       note: error ?? status.problem,
       noteTone: "error",
-      control: <Switch label="Dictate anywhere" checked={status.on} disabled={busy} onChange={toggle} />,
+      control: <Switch aria-label="Dictate anywhere" checked={status.on} disabled={busy} onCheckedChange={toggle} />,
     },
   ];
   if (!status.on) return rows;
@@ -1121,7 +1112,7 @@ function useUpdateRows(desktop: Desktop): RowSpec[] {
     try {
       setCheck(await desktop.checkForUpdates!());
     } catch (e) {
-      setError(plain(e));
+      setError(bridgeText(e));
     } finally {
       setChecking(false);
     }
@@ -1132,7 +1123,7 @@ function useUpdateRows(desktop: Desktop): RowSpec[] {
     try {
       await desktop.installUpdate!();
     } catch (e) {
-      setError(plain(e));
+      setError(bridgeText(e));
       setInstalling(false);
     }
   };

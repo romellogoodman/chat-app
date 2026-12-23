@@ -225,6 +225,12 @@ export function needsModel(settings: Pick<Settings, "provider">) {
   return providerInfo(settings.provider).model === "required";
 }
 
+/** No model to send to: one is needed and none is chosen. A chosen model whose server is down for
+ *  now still counts as set up, as does a server that answers with whatever it has loaded. */
+export function needsFirstModel(settings: Pick<Settings, "provider" | "model">) {
+  return needsModel(settings) && !settings.model;
+}
+
 /** Guesses the provider from a server address (settings saved before providers existed). */
 export function inferProvider(baseUrl: string): Provider {
   let url: URL;
@@ -242,12 +248,6 @@ export function inferProvider(baseUrl: string): Provider {
   }
   return "custom";
 }
-
-/** The OpenAI-compatible servers, for finding a local server on first run. */
-export const PRESETS = PROVIDERS.filter((p) => p.id !== "anthropic" && p.id !== "custom").map((p) => ({
-  name: p.name,
-  baseUrl: p.baseUrl,
-}));
 
 export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
 

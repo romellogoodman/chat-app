@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { DictateCommand } from "../../../desktop/bridge";
 import { writeForApp } from "@/lib/dictate-anywhere";
+import { bridgeText } from "@/lib/messages";
 import { readSavedSettings } from "@/lib/store";
 import { localTranscriber, pickDictation, transcribeLocal, transcribeOpenAI } from "@/lib/transcribe";
 import { NOTHING_SETTLED } from "@/lib/whisper";
@@ -86,8 +87,6 @@ function record(): Recording {
   };
 }
 
-const plain = (e: unknown) => String((e as Error)?.message ?? e).replace(/^.*Error: /, "");
-
 export function DictateHud() {
   const [view, setView] = useState<View>({ kind: "idle" });
   // The take's recording; a promise because the microphone is asked for first.
@@ -140,7 +139,7 @@ export function DictateHud() {
         finish(c.take, text ? { text } : { error: "The model didn't write anything." });
       } catch (e) {
         if ((e as Error)?.name === "AbortError" || take.current !== c.take) return;
-        const said = plain(e);
+        const said = bridgeText(e);
         const error =
           c.mode !== "ask"
             ? `Couldn't transcribe: ${said}`

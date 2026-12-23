@@ -9,6 +9,7 @@ import type { AgentPreflight, ProjectFolderListing } from "../../../desktop/brid
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { ACCEPT } from "@/lib/attachments";
 import {
@@ -19,6 +20,8 @@ import {
   type RefusedFile,
 } from "@/lib/project-files";
 import { MODE_ABOUT, MODE_LABELS } from "@/lib/agent";
+import { fileSize, tildePath } from "@/lib/format";
+import { bridgeText } from "@/lib/messages";
 import { PROJECT_COLORS, PROJECT_ICONS, initials, projectIcon } from "@/lib/project-theme";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { actions, uid } from "@/lib/store";
@@ -27,7 +30,6 @@ import { cn } from "@/lib/utils";
 import { ProjectMark } from "./project-mark";
 
 const CANT_OPEN_FOLDER_HERE = "Chat couldn't open the folder. It may have been moved or deleted: choose it again here.";
-const desktopError = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 // ── File actions, shared with the project page's rail ───────────────────────────────────────────
 
@@ -160,7 +162,7 @@ export function ProjectForm({
       const pre = await desktop?.agentPreflight?.(newId, { baseUrl: "", model: "" }).catch(() => null);
       setFolderInfo(pre?.git ?? null);
     } catch (e) {
-      setFolderError(desktopError(e));
+      setFolderError(bridgeText(e));
     }
   };
 
@@ -295,7 +297,7 @@ export function ProjectForm({
                     {folder ? (
                       <>
                         <span className="block truncate font-mono text-xs text-muted-foreground">
-                          {folder.replace(/^\/Users\/[^/]+/, "~")}
+                          {tildePath(folder)}
                         </span>
                         {folderInfo && (
                           <span className="block truncate text-xs text-faint">
@@ -391,23 +393,25 @@ export function ProjectForm({
         {desktop?.startAgent && (project?.folder || (source === "folder" && folder)) && (
           <div className="grid gap-2">
             <Label id="agent-mode-label">Agent chats</Label>
-            <div role="radiogroup" aria-labelledby="agent-mode-label" className="flex flex-wrap gap-1.5">
+            <RadioGroup
+              aria-labelledby="agent-mode-label"
+              value={mode}
+              onValueChange={(m) => {
+                setMode(m);
+                if (project) actions.updateProject(project.id, (p) => ({ ...p, approvalMode: m }));
+              }}
+              className="flex flex-wrap gap-1.5"
+            >
               {(Object.keys(MODE_LABELS) as ApprovalMode[]).map((m) => (
-                <button
+                <RadioGroupItem
                   key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === m}
-                  onClick={() => {
-                    setMode(m);
-                    if (project) actions.updateProject(project.id, (p) => ({ ...p, approvalMode: m }));
-                  }}
+                  value={m}
                   className={cn("rounded-lg border px-3 py-1 text-sm hover:bg-foreground/5", mode === m && "border-foreground/30 bg-foreground/6")}
                 >
                   {MODE_LABELS[m]}
-                </button>
+                </RadioGroupItem>
               ))}
-            </div>
+            </RadioGroup>
             <p className="text-xs text-muted-foreground">{MODE_ABOUT[mode]}.</p>
           </div>
         )}
@@ -456,22 +460,6 @@ export function ProjectForm({
   );
 }
 
-/** Arrow keys through a radio group laid out in `cols` columns: focus moves and picks, like
- *  native radios. Returns the index to go to, or null for other keys. */
-function arrowTo(key: string, at: number, count: number, cols: number) {
-  const to =
-    key === "ArrowRight" ? at + 1
-    : key === "ArrowLeft" ? at - 1
-    : key === "ArrowDown" ? at + cols
-    : key === "ArrowUp" ? at - cols
-    : key === "Home" ? 0
-    : key === "End" ? count - 1
-    : null;
-  return to === null ? null : Math.max(0, Math.min(count - 1, to));
-}
-
-const ICON_COLS = 8;
-
 /** The mark is the button: a compact popover with a row of color swatches (or none), a search
  *  field and a grid of the curated icons (or the initials). Pointing at a choice previews it on
  *  the mark; arrow keys move through each group, Enter in the search takes the first icon found. */
@@ -493,7 +481,6 @@ function LookPicker({
   // What the pointer is on, shown on the mark until it moves off.
   const [hover, setHover] = useState<{ icon?: string | null; color?: string | null }>({});
   const search = useRef<HTMLInputElement>(null);
-  const colorsRef = useRef<HTMLDivElement>(null);
   const iconsRef = useRef<HTMLDivElement>(null);
 
   const colors: (string | undefined)[] = [undefined, ...PROJECT_COLORS.map((c) => c.id)];
@@ -504,19 +491,6 @@ function LookPicker({
   ];
   const shownIcon = hover.icon === undefined ? icon : (hover.icon ?? undefined);
   const shownColor = hover.color === undefined ? color : (hover.color ?? undefined);
-  const iconAt = Math.max(0, icons.indexOf(icon));
-  const colorAt = Math.max(0, colors.indexOf(color));
-
-  const keys = (e: React.KeyboardEvent, group: "color" | "icon", at: number) => {
-    const list = group === "color" ? colors : icons;
-    const to = arrowTo(e.key, at, list.length, group === "color" ? list.length : ICON_COLS);
-    if (to === null) return;
-    e.preventDefault();
-    if (group === "color") onColor(colors[to]);
-    else onIcon(icons[to]);
-    const box = group === "color" ? colorsRef.current : iconsRef.current;
-    box?.querySelectorAll<HTMLButtonElement>("[role=radio]")[to]?.focus();
-  };
 
   const cell =
     "flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-ring/60";
@@ -538,27 +512,23 @@ function LookPicker({
       </PopoverTrigger>
       <PopoverContent initialFocus={search} className="w-[316px] p-3">
         <PopoverTitle className="sr-only">Icon and color</PopoverTitle>
-        <div
-          ref={colorsRef}
-          role="radiogroup"
+        {/* "" stands for none: a radio needs a value. */}
+        <RadioGroup
           aria-label="Color"
+          value={color ?? ""}
+          onValueChange={(c) => onColor(c || undefined)}
           className="flex justify-between"
           onPointerLeave={() => setHover((h) => ({ ...h, color: undefined }))}
         >
-          {colors.map((c, i) => {
+          {colors.map((c) => {
             const label = c ? PROJECT_COLORS.find((p) => p.id === c)!.name : "No color";
             const on = c === color;
             return (
-              <button
+              <RadioGroupItem
                 key={c ?? "none"}
-                type="button"
-                role="radio"
-                aria-checked={on}
+                value={c ?? ""}
                 aria-label={label}
                 title={label}
-                tabIndex={i === colorAt ? 0 : -1}
-                onClick={() => onColor(c)}
-                onKeyDown={(e) => keys(e, "color", i)}
                 onPointerEnter={() => setHover((h) => ({ ...h, color: c ?? null }))}
                 className={cn(cell, "size-[22px] rounded-full")}
               >
@@ -570,10 +540,10 @@ function LookPicker({
                     on && "ring-2 ring-foreground/75 ring-offset-2 ring-offset-popover",
                   )}
                 />
-              </button>
+              </RadioGroupItem>
             );
           })}
-        </div>
+        </RadioGroup>
 
         <label className="mt-3 flex h-8 items-center gap-2 rounded-lg bg-foreground/5 px-2.5 focus-within:ring-2 focus-within:ring-ring/50">
           <Search className="size-3.5 shrink-0 text-faint" />
@@ -587,7 +557,8 @@ function LookPicker({
                 if (icons.length) onIcon(icons[0]);
               } else if (e.key === "ArrowDown") {
                 e.preventDefault();
-                iconsRef.current?.querySelector<HTMLButtonElement>("[tabindex='0']")?.focus();
+                const box = iconsRef.current;
+                (box?.querySelector<HTMLElement>("[data-checked]") ?? box?.querySelector<HTMLElement>("[role=radio]"))?.focus();
               }
             }}
             placeholder="Search icons"
@@ -596,28 +567,36 @@ function LookPicker({
           />
         </label>
 
-        <div
+        <RadioGroup
           ref={iconsRef}
-          role="radiogroup"
           aria-label="Icon"
+          value={icon ?? ""}
+          onValueChange={(id) => onIcon(id || undefined)}
+          // The group's own arrows go to the next and previous icon; in a grid, up and down are a row.
+          onKeyDownCapture={(e) => {
+            const row = e.key === "ArrowDown" ? 8 : e.key === "ArrowUp" ? -8 : 0;
+            if (!row) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const cells = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=radio]")];
+            const to = cells.indexOf(e.target as HTMLElement) + row;
+            if (!cells[to]) return;
+            onIcon(icons[to]);
+            cells[to].focus();
+          }}
           className="mt-2 grid grid-cols-8 gap-0.5"
           onPointerLeave={() => setHover((h) => ({ ...h, icon: undefined }))}
         >
-          {icons.map((id, i) => {
+          {icons.map((id) => {
             const meta = projectIcon(id);
             const label = meta?.name ?? "Initials";
             const on = id === icon;
             return (
-              <button
+              <RadioGroupItem
                 key={id ?? "initials"}
-                type="button"
-                role="radio"
-                aria-checked={on}
+                value={id ?? ""}
                 aria-label={label}
                 title={label}
-                tabIndex={i === (icons.includes(icon) ? iconAt : 0) ? 0 : -1}
-                onClick={() => onIcon(id)}
-                onKeyDown={(e) => keys(e, "icon", i)}
                 onPointerEnter={() => setHover((h) => ({ ...h, icon: id ?? null }))}
                 data-project-color={on ? color : undefined}
                 className={cn(
@@ -627,22 +606,14 @@ function LookPicker({
                 )}
               >
                 {meta ? <meta.Icon className="size-[17px]" /> : <span className="text-xs font-semibold">{initials(name || "?")}</span>}
-              </button>
+              </RadioGroupItem>
             );
           })}
-        </div>
+        </RadioGroup>
         {icons.length === 0 && <p className="py-3 text-center text-[13px] text-faint">No icons match “{q.trim()}”.</p>}
       </PopoverContent>
     </Popover>
   );
-}
-
-function size(bytes: number) {
-  return bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${Math.round(bytes / 1024)} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 const iconButton =
@@ -706,7 +677,7 @@ function ProjectFiles({ project }: { project: Project }) {
               <li key={f.id} className="flex items-center gap-2 rounded-md py-1 pr-1 pl-2.5 text-sm hover:bg-foreground/4">
                 <FileText className="size-4 shrink-0 text-faint" />
                 <span className={cn("min-w-0 flex-1 truncate", !f.pinned && "text-muted-foreground")}>{f.name}</span>
-                <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>
+                <span className="shrink-0 text-xs text-faint">{fileSize(f.size)}</span>
                 <button
                   type="button"
                   onClick={() => toggleFilePin(project.id, f.id)}
@@ -750,7 +721,7 @@ function ProjectFolder({ project }: { project: Project }) {
         setListing(l);
         setError(null);
       },
-      (e) => live && setError(desktopError(e)),
+      (e) => live && setError(bridgeText(e)),
     );
     return () => {
       live = false;
@@ -764,7 +735,7 @@ function ProjectFolder({ project }: { project: Project }) {
       const picked = await desktop.pickProjectFolder!(project.id);
       if (picked) actions.updateProject(project.id, (p) => ({ ...p, folder: picked, folderPins: [] }));
     } catch (e) {
-      setError(desktopError(e));
+      setError(bridgeText(e));
     }
   };
   const remove = async () => {
@@ -837,7 +808,7 @@ function ProjectFolder({ project }: { project: Project }) {
                 {files.map((f) => (
                   <li key={f.path} className="flex items-center gap-2 rounded-md py-0.5 pr-1 pl-2.5 text-sm hover:bg-foreground/4">
                     <span className={cn("min-w-0 flex-1 truncate", !pins.has(f.path) && "text-muted-foreground")}>{f.path}</span>
-                    <span className="shrink-0 text-xs text-faint">{size(f.size)}</span>
+                    <span className="shrink-0 text-xs text-faint">{fileSize(f.size)}</span>
                     <button
                       type="button"
                       onClick={() => toggleFolderPin(project.id, f.path)}
