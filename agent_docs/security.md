@@ -12,6 +12,8 @@ Everything a model writes is untrusted, and so are files, pasted links and other
   answer 403 on Vercel (`src/lib/proxy.ts`), and never use the machine's own credentials there. Leave
   `CHAT_APP_PROXY` unset on a public deployment.
 - **The local server** is started on `127.0.0.1` only (`desktop/lib/server.mjs`).
+- **Other sites' pages** get a 403 from every `/api` route (`src/proxy.ts`, rules in
+  `src/lib/request-guard.ts`): the request must come from our own page, under a name only this machine has.
 - **Keys**: in the desktop app they are encrypted with a key from the macOS Keychain
   (`desktop/lib/secrets.mjs`), and pages can't read names that start with `app.`. On the website they stay
   in that browser's localStorage.
@@ -38,6 +40,6 @@ Everything a model writes is untrusted, and so are files, pasted links and other
 
 ## When you add something
 
-- An API route: call `proxyEnabled()` first, and assume a page on another site can send it a request.
+- An API route: keep it under `/api`, where `src/proxy.ts` covers it, and call `proxyEnabled()` first.
 - A bridge method: check the sender and every argument in `main.mjs`, and give the page no paths or secrets.
 - Anything that draws model output: Markdown through the existing renderer, HTML only in the preview.
