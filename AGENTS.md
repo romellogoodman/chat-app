@@ -6,6 +6,7 @@ website (chat.romellogoodman.com, on Vercel) and the inside of a macOS Electron 
 
 Before changing `desktop/`, or how the page behaves inside it, read `agent_docs/desktop.md`: running
 a test copy, starting the server, sync, agents, Dictate anywhere.
+Before changing an API route, the bridge, previews or what an agent may do, read `agent_docs/security.md`.
 
 ## Verify a change
 
